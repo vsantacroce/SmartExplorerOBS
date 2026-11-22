@@ -1,0 +1,13 @@
+# Python
+__pycache__/
+*.pyc
+
+# Fichiers créés par l'installateur ou à l'exécution (jamais dans le dépôt)
+config.json
+programme/relais.cmd
+programme/relais_manifeste.json
+tessdata/
+
+# Bacs à sable des tests
+tests/bac*/
+tests/*.cmd

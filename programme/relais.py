@@ -1,0 +1,266 @@
+"""relais.py — hôte « native messaging » appelé par l'extension Brave.
+
+Protocole Chromium : chaque message = 4 octets de longueur (little-endian) + JSON UTF-8.
+L'extension envoie un message, le relais répond une fois et se termine.
+
+Actions :
+  etat       → cours du vault, notes en cours / prêtes / en erreur, archive récente
+  envoyer    → enregistre le fichier reçu et lance la conversion en arrière-plan
+  placer     → appelle Placer (seul code qui écrit dans le vault)
+  ecarter    → met une note de côté (rien n'est supprimé)
+  signaler   → enregistre un défaut constaté sur un document
+  ouvrir     → ouvre la note dans Obsidian, la source ou le dossier du document
+"""
+import base64
+import json
+import os
+import struct
+import subprocess
+import sys
+import traceback
+
+import commun
+import placer
+import squelette
+
+ICI = os.path.dirname(os.path.abspath(__file__))
+TAILLE_MAX_REPONSE = 900_000          # Chromium refuse une réponse de plus de 1 Mo
+
+
+def lire_message():
+    brut = sys.stdin.buffer.read(4)
+    if len(brut) < 4:
+        return None
+    n = struct.unpack("<I", brut)[0]
+    return json.loads(sys.stdin.buffer.read(n).decode("utf-8"))
+
+
+def repondre(obj):
+    data = json.dumps(obj, ensure_ascii=False).encode("utf-8")
+    sys.stdout.buffer.write(struct.pack("<I", len(data)) + data)
+    sys.stdout.buffer.flush()
+
+
+# ── Actions ──────────────────────────────────────────────────────
+
+def resume_fiche(f):
+    cles = ("id", "etat", "type", "titre", "url", "nom_fichier", "nom_propose", "cours_propose", "nom", "cours",
+            "recu_le", "termine_le", "place_le", "erreur", "alertes", "a_verifier", "resume", "mesures",
+            "chemin_vault", "remarques_placement", "signalements", "etape", "pages", "scan", "debut_conversion",
+            "squelette")
+    return {k: f.get(k) for k in cles if f.get(k) is not None}
+
+
+def decrire_pdf(chemin):
+    """Nombre de pages et PDF scanné ou non (peu de texte natif), pour l'estimation du temps."""
+    try:
+        import fitz
+        with fitz.open(chemin) as doc:
+            n = doc.page_count
+            echantillon = [doc[i].get_text() for i in range(min(n, 10))]
+        texte_moyen = sum(len(t.strip()) for t in echantillon) / max(1, len(echantillon))
+        return n, texte_moyen < 80
+    except Exception:
+        return None, None
+
+
+def action_etat(cfg, msg):
+    fiches = commun.toutes_les_fiches(cfg)
+    actives = []
+    for f in fiches:
+        if f.get("etat") not in ("recu", "en_conversion", "prete", "erreur"):
+            continue
+        r = resume_fiche(f)
+        if f.get("etat") in ("recu", "en_conversion"):
+            r["progression"] = commun.progression(cfg, f)
+            r["estimation"] = commun.estimation(cfg, f, fiches)
+        actives.append(r)
+    archive = [resume_fiche(f) for f in fiches if f.get("etat") == "placee"][: int(msg.get("archive_max", 40))]
+    rep = {"ok": True, "cours": commun.liste_cours(cfg), "depot": cfg["dossier_depot"],
+           "vault_ok": os.path.isdir(cfg["vault"]), "actives": actives, "archive": archive}
+    while len(json.dumps(rep, ensure_ascii=False).encode("utf-8")) > TAILLE_MAX_REPONSE and rep["archive"]:
+        rep["archive"] = rep["archive"][:-5]
+    return rep
+
+
+def lancer_conversion(cfg, ident):
+    """Processus détaché : la conversion survit à la fermeture du relais."""
+    journal_conv = open(commun.dossier(cfg, ident, "conversion.log"), "ab")
+    args = [sys.executable, os.path.join(ICI, "convertir.py"), ident]
+    base = 0
+    if os.name == "nt":
+        base = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW
+    for flags in ((base | 0x01000000), base):     # 0x01000000 = CREATE_BREAKAWAY_FROM_JOB
+        try:
+            subprocess.Popen(args, cwd=ICI, stdin=subprocess.DEVNULL, stdout=journal_conv, stderr=journal_conv,
+                             creationflags=flags, close_fds=True)
+            return
+        except OSError:
+            continue
+    raise RuntimeError("impossible de lancer la conversion")
+
+
+def action_envoyer(cfg, msg):
+    ident = commun.nouvel_id()
+    src = commun.dossier(cfg, ident, "source")
+    os.makedirs(src)
+    typ = msg.get("type")
+    if typ in ("pdf", "pptx", "fichier"):
+        nom = commun.nettoyer_nom(msg.get("nom_fichier") or "document.pdf") or "document.pdf"
+        donnees = base64.b64decode(msg["donnees"])
+        if len(donnees) < 100:
+            raise ValueError("fichier vide ou illisible")
+        if typ == "pdf" and not donnees.startswith(b"%PDF"):
+            raise ValueError("le fichier reçu n'est pas un PDF (page de connexion ?)")
+        if not os.path.splitext(nom)[1]:
+            nom += ".pdf"
+        with open(os.path.join(src, nom), "wb") as f:
+            f.write(donnees)
+    elif typ == "web":
+        nom = "page.html"
+        with open(os.path.join(src, nom), "w", encoding="utf-8") as f:
+            f.write(msg.get("html") or "")
+        if not (msg.get("html") or "").strip():
+            raise ValueError("page vide")
+        d_img = os.path.join(src, "images")
+        os.makedirs(d_img)
+        for img in msg.get("images", []):
+            n = commun.nettoyer_nom(img.get("nom", ""))
+            if n and img.get("donnees"):
+                with open(os.path.join(d_img, n), "wb") as f:
+                    f.write(base64.b64decode(img["donnees"]))
+    else:
+        raise ValueError("type inconnu : " + str(typ))
+
+    indices = msg.get("indices") or {}
+    pages, scan = decrire_pdf(os.path.join(src, nom)) if typ == "pdf" else (None, None)
+    fiche = {"id": ident, "etat": "recu", "type": typ, "titre": msg.get("titre"), "url": msg.get("url"),
+             "nom_fichier": nom, "indices": indices, "recu_le": commun.maintenant(), "pages": pages, "scan": scan,
+             "cours_propose": commun.proposer_cours(cfg, {**indices, "titre": msg.get("titre"), "url": msg.get("url"),
+                                                          "fichier": nom})}
+    if typ == "pdf":                       # squelette « titres seulement » : prêt en quelques secondes
+        try:
+            nom_sq = commun.nettoyer_nom(os.path.splitext(msg.get("titre") or nom)[0]) or "Notes"
+            texte, _, libelle = squelette.creer(os.path.join(src, nom), ident, nom_sq, msg.get("url"))
+            with open(commun.dossier(cfg, ident, "squelette.md"), "w", encoding="utf-8") as f:
+                f.write(texte)
+            fiche["squelette"] = {"etat": "pret", "nom_propose": nom_sq, "libelle": libelle}
+        except Exception as e:
+            fiche["squelette"] = {"etat": "impossible", "erreur": str(e)[:200]}
+    commun.ecrire_fiche(cfg, fiche)
+    commun.journal(cfg, "envois", f"{ident}\t{typ}\t{msg.get('url') or nom}")
+    lancer_conversion(cfg, ident)
+    return {"ok": True, "id": ident}
+
+
+def action_placer_squelette(cfg, msg):
+    try:
+        fiche = placer.placer_squelette(cfg, msg["id"], msg.get("nom", ""), msg.get("cours", ""))
+    except placer.Refus as e:
+        return {"ok": False, "refus": str(e)}
+    sq = fiche["squelette"]
+    lien = placer.lien_obsidian(cfg, {"chemin_vault": sq["chemin_vault"]})
+    if msg.get("ouvrir", True):
+        try:
+            os.startfile(lien)
+        except OSError:
+            pass
+    return {"ok": True, "fiche": resume_fiche(fiche), "lien": lien}
+
+
+def action_placer(cfg, msg):
+    try:
+        fiche = placer.placer(cfg, msg["id"], msg.get("nom", ""), msg.get("cours", ""),
+                              ignorer_squelette=bool(msg.get("ignorer_squelette")))
+    except placer.Refus as e:
+        return {"ok": False, "refus": str(e)}
+    lien = placer.lien_obsidian(cfg, fiche)
+    if msg.get("ouvrir", True):
+        try:
+            os.startfile(lien)
+        except OSError:
+            pass
+    return {"ok": True, "fiche": resume_fiche(fiche), "lien": lien}
+
+
+def action_ecarter(cfg, msg):
+    fiche = commun.lire_fiche(cfg, msg["id"])
+    if fiche.get("etat") == "placee":
+        return {"ok": False, "refus": "document déjà placé"}
+    fiche["etat"] = "ecartee"
+    fiche["ecarte_le"] = commun.maintenant()
+    commun.ecrire_fiche(cfg, fiche)
+    commun.journal(cfg, "envois", f"{msg['id']}\técartée")
+    return {"ok": True}
+
+
+def action_signaler(cfg, msg):
+    fiche = commun.lire_fiche(cfg, msg["id"])
+    s = {"le": commun.maintenant(), "page": str(msg.get("page") or "")[:40],
+         "type": str(msg.get("type_defaut") or "autre")[:40], "texte": str(msg.get("texte") or "")[:2000],
+         "statut": "a_traiter"}
+    if not s["texte"].strip():
+        return {"ok": False, "refus": "décrivez le défaut en une phrase"}
+    fiche.setdefault("signalements", []).append(s)
+    commun.ecrire_fiche(cfg, fiche)
+    commun.journal(cfg, "signalements", f"{msg['id']}\t{fiche.get('nom') or fiche.get('nom_propose')}\t"
+                                        f"p.{s['page']}\t{s['type']}\t{s['texte']}")
+    return {"ok": True, "nombre": len(fiche["signalements"])}
+
+
+def action_ouvrir(cfg, msg):
+    fiche = commun.lire_fiche(cfg, msg["id"])
+    quoi = msg.get("quoi", "note")
+    if quoi == "squelette":
+        p = placer.trouver_squelette(cfg, fiche)
+        if not p:
+            return {"ok": False, "refus": "squelette introuvable dans le vault"}
+        cible = placer.lien_obsidian(cfg, {"chemin_vault": os.path.relpath(p, os.path.realpath(cfg["vault"]))})
+    elif quoi == "note" and fiche.get("chemin_vault"):
+        cible = placer.lien_obsidian(cfg, fiche)
+    elif quoi == "note":
+        liv = commun.dossier(cfg, fiche["id"], "livraison")
+        notes = [f for f in os.listdir(liv) if f.endswith(".md")] if os.path.isdir(liv) else []
+        if not notes:
+            return {"ok": False, "refus": "pas encore de note"}
+        cible = os.path.join(liv, notes[0])
+    elif quoi == "source":
+        cible = commun.dossier(cfg, fiche["id"], "source", fiche["nom_fichier"])
+    else:
+        cible = commun.dossier(cfg, fiche["id"])
+    os.startfile(cible)
+    return {"ok": True}
+
+
+ACTIONS = {"etat": action_etat, "envoyer": action_envoyer, "placer": action_placer, "ecarter": action_ecarter,
+           "placer_squelette": action_placer_squelette,
+           "signaler": action_signaler, "ouvrir": action_ouvrir, "ping": lambda c, m: {"ok": True, "pong": True}}
+
+
+def main():
+    msg = lire_message()
+    if msg is None:
+        return
+    try:
+        cfg = commun.charger_config()
+        os.makedirs(cfg["arrivee"], exist_ok=True)
+        fn = ACTIONS.get(msg.get("action"))
+        rep = fn(cfg, msg) if fn else {"ok": False, "erreur": "action inconnue"}
+    except Exception as e:                       # le menu affiche l'erreur au lieu de rester muet
+        try:
+            commun.journal(commun.charger_config(), "erreurs_relais", traceback.format_exc().replace("\n", " | "))
+        except Exception:
+            pass
+        rep = {"ok": False, "erreur": f"{type(e).__name__}: {e}"}
+    repondre(rep)
+
+
+if __name__ == "__main__":
+    if "--test" in sys.argv:                      # contrôle par l'installateur, hors de Brave
+        cfg = commun.charger_config()
+        os.makedirs(cfg["arrivee"], exist_ok=True)
+        r = action_etat(cfg, {"archive_max": 0})
+        sys.stdout.reconfigure(encoding="utf-8")
+        print(json.dumps({"ok": r["ok"], "vault_ok": r["vault_ok"], "cours": r["cours"]}, ensure_ascii=False))
+    else:
+        main()

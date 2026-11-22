@@ -1,0 +1,649 @@
+# charte.yaml — source unique des règles du convertisseur PDF/PPTX → Markdown Obsidian
+# Lue par les scripts (application et contrôle) et utilisée pour générer les instructions des agents.
+# Une règle n'existe qu'ici. Ne jamais la recopier ailleurs.
+
+version: 1
+langue_interface: fr          # libellés, légendes, titres de callouts
+langue_contenu: source        # le contenu reste dans la langue du document, jamais traduit
+
+# ─────────────────────────────────────────────────────────────
+# 1. NOMMAGE ET LIVRAISON
+# ─────────────────────────────────────────────────────────────
+nommage:
+  # Deux modes. Le mode « cours » s'applique seulement si un cours est indiqué ; sinon mode « document ».
+  separateur: " - "
+  cours:
+    note: "{cours} - Cours S{nn}.md"               # nn sur 2 chiffres : S02
+    dossier: "{cours}"
+    dossier_images: "Attachments - {cours}"     # 2026-10-19 : « Attachments » en tête du nom (demande de Vincent)
+    prefixe: "{sigle}-{deck}"                      # ex. RF-Eval-P2
+  document:                                        # étude, article, cas, rapport… sans cours ni plan
+    note: "{titre}.md"                             # titre du document (1er titre trouvé), sinon nom du fichier
+    dossier: "{titre}"
+    dossier_images: "Attachments - {titre}"
+    prefixe: "{sigle}"                             # sigle tiré du titre : Automation Consulting Services → ACS
+  image: "{prefixe}_fig{num:02d}_p{page:02d}.png"  # p = page ou slide source
+  unicite_image: vault                             # jamais deux images du même nom
+
+livraison:
+  ecrit_dans_vault: false        # le programme ne touche jamais au vault
+  format: zip
+  zip_outil: python_zipfile      # drapeau UTF-8 ; jamais la commande zip
+  contenu_zip: ["{note}", "{dossier_images}/"]   # 2026-10-11 : à la racine du ZIP, sans dossier parent (demande de Vincent)
+  rapport: hors_zip              # livré à part, dans la conversation
+
+yaml:                            # propriétés en tête de la note, selon le mode
+  cours:
+    type: seance
+    cours: '"[[{cours} - HUB]]"'
+    date: "{date_iso}"           # AAAA-MM-JJ
+    semestre: "{semestre}"
+    statut: "à traiter"          # à traiter | traité | révisé
+    source: "{nom_fichier_source}"
+  document:
+    type: document
+    titre: '"{titre}"'
+    date: "{date_iso}"           # date de conversion
+    statut: "à traiter"
+    source: "{nom_fichier_source}"
+
+# ─────────────────────────────────────────────────────────────
+# 2. TYPES DE DOCUMENT ET DÉTECTION
+# ─────────────────────────────────────────────────────────────
+types_document:
+  slides_pdf:   "PDF exporté d'une présentation"
+  slides_pptx:  "fichier PowerPoint"
+  texte_long:   "article, étude de cas, chapitre (prose, notes de bas de page, exhibits)"
+  scan:         "document imprimé puis scanné, éventuellement annoté à la main"
+
+detection_page_scannee:          # appliqué page par page, jamais au document entier
+  couverture_image_min: 0.95     # une image couvre ≥ 95 % de la page
+  ou:
+    - texte_invisible: true      # texte en mode de rendu 3 (OCR caché du photocopieur)
+    - caracteres_max: 50         # ou quasi aucun texte
+  ocr_majoritaire:               # scan d'archive (JSTOR…) : image ~70 % de la page + bandeau visible (défaut D7)
+    couverture_image_min: 0.60
+    part_texte_invisible_min: 0.80   # ≥ 80 % des caractères de la page sont l'OCR caché (mode 3)
+  diaporama:                     # support de diapositives (défaut D17) : toutes les pages en paysage
+    ratio_min: 1.25              # largeur / hauteur de chaque page
+    texte_visible_min: 0.5       # et au moins la moitié des pages ont du texte natif visible (un scan de livre n'en a pas)
+    pages_min: 8                 # ou PDF produit par PowerPoint, Keynote, Impress, Beamer, Google Slides
+    regle: "photo plein cadre + texte natif visible = diapositive native, pas un scan ; jamais coupée en deux demi-pages"
+  consequence:
+    source_texte: vision         # la couche OCR n'est JAMAIS utilisée comme texte source
+    ocr_cache: double_lecture    # elle sert uniquement de seconde lecture au contrôle
+
+double_page:                     # scan d'un livre ouvert : 2 pages par feuille
+  detection: "reliure verticale au centre + rapport largeur/hauteur > 1.2"
+  ordre: [gauche, droite]           # feuille paysage
+  feuille_portrait: "coupée haut / bas seulement si une des moitiés est pivotée"
+  moitie_vide: ignorer           # couverture unie, verso blanc
+
+orientation:
+  outil: tesseract_osd
+  niveau: demi_page              # redressement par moitié de feuille, pas par feuille
+  avant: [lecture, capture]
+
+# ─────────────────────────────────────────────────────────────
+# 3. ZONES (produites par l'inventaire, jamais par un agent)
+# ─────────────────────────────────────────────────────────────
+identifiant_zone: "p{page:02d}{cote}-z{num:02d}"   # cote : g | d (gauche/droite), h | b (haut/bas), vide si page simple. ex. p04g-z03
+ordre_lecture: "colonnes de gauche à droite, puis haut → bas dans chaque colonne"
+
+types_zone:
+  titre:            { traite_par: agent_texte }
+  texte:            { traite_par: agent_texte }
+  liste:            { traite_par: agent_texte }
+  note_bas_de_page: { traite_par: agent_texte }
+  tableau:          { traite_par: agent_images }    # toujours screenshot
+  figure:           { traite_par: agent_images }    # schéma, graphique, photo, organigramme
+  image_texte:      { traite_par: agent_images }    # image qui contient du texte
+  formule:          { traite_par: agent_formules }
+  annotation_pdf:   { traite_par: script }          # encre / surlignage numériques, lus tels quels
+  manuscrit:        { traite_par: agent_manuscrit } # écriture et marques au stylo aplaties dans l'image
+  notes_orateur:    { traite_par: script }          # PPTX : recopiées telles quelles
+  repetee:          { traite_par: script, action: retirer }
+
+# ─────────────────────────────────────────────────────────────
+# 4. RETRAITS (seuls éléments autorisés à disparaître)
+# ─────────────────────────────────────────────────────────────
+retraits:
+  repetition_min_pages: 0.5      # présent sur ≥ 50 % des pages, même position → retiré
+  detection: [hash_perceptuel_image, texte_repete]
+  toujours_retirer:
+    - en_tete
+    - pied_de_page
+    - numero_de_page
+    - logo
+    - filigrane                  # ex. « For the exclusive use of… », « This document is authorized… »
+    - gribouillis                # essais de stylo, traits sans contenu
+    - moitie_vide
+  journal: rejets.json           # tout retrait y est inscrit, avec sa zone et sa raison
+  exclusions_par_cours: validees_une_fois   # hashes de logos validés au 1er deck, puis appliqués
+
+animations_progressives:         # slides répétées avec une ligne de plus à chaque fois
+  detection: "hash perceptuel proche ET texte de N entièrement contenu dans N+1"
+  action: fusionner_dans_la_derniere
+
+# ─────────────────────────────────────────────────────────────
+# 5. TEXTE ET MISE EN FORME
+# ─────────────────────────────────────────────────────────────
+texte:
+  source_natif: identique        # recopié par script, fautes de frappe comprises
+  agent_peut_modifier: false     # l'agent ne donne que la structure
+  gras: source_uniquement        # le gras ne reproduit que le gras du document d'origine
+  surlignage: "==texte=="        # réservé aux marques de l'étudiant (soulignements, cercles, notes d'appui)
+
+titres:
+  numerotation: script           # 1, 1.1, 1.1.1 calculée, jamais écrite par un agent
+  niveau_max: 4
+  plan_document:                 # sommaire ou slide « plan » présent dans le document
+    source: extrait_par_script   # jamais retapé
+    usage: titres_a_l_identique
+    interdit: [ajout_de_titre, renommage, changement_d_ordre]
+  sans_plan: "titres du document inchangés + plan généré en tête de note : callout « Plan (généré : absent du document) » listant les titres (niveaux 1 à 3) en liens cliquables ; rien n'est inventé, seuls les titres existants sont repris"
+  detection_plan: "par le CONTENU : l'Agent Texte marque role: plan la liste qui annonce les parties du document, quel que soit son titre (Agenda, Plan du cours, Aujourd'hui, Déroulé, Au programme…, ou aucun titre). Liste de mots-clés (agenda, plan, sommaire…) seulement en secours. Si le plan est répété avant chaque partie, la 1re occurrence fait foi et les suivantes servent d'indices de début de partie."
+  insertion: "chaque intitulé du plan devient un titre de niveau 1 posé avant le titre où sa partie commence (choisi par l'Agent Plan, ordre croissant vérifié par script) ; les titres suivants descendent d'un niveau"
+
+callouts:                        # callouts natifs Obsidian uniquement
+  concept:   { syntaxe: "> [!info] {titre}",    titre: nom_du_concept,  placement: sur_place }
+  formule:   { syntaxe: "> [!success] {titre}", titre: nom_de_la_formule, placement: sur_place }
+  manuscrit: { syntaxe: "> [!quote] Note manuscrite", placement: apres_paragraphe_cible }
+  point_cle: { syntaxe: "> [!danger] {titre}",  titre: ce_qui_est_important, placement: fin_de_section }
+  notes_orateur: { syntaxe: "> [!note]- Notes de l'orateur", placement: fin_de_slide }
+  # sur_place = le callout entoure le contenu là où il est ; l'ordre de la source ne change pas
+
+images:
+  regle: screenshot_toujours     # tableaux, figures, schémas : jamais recréés
+  dpi: 200
+  format: png
+  insertion: "![[{fichier}]]"
+  legende: "*Figure {n} — {legende}*"
+  doute_decoratif: garder        # en cas de doute, l'image est informative
+  image_texte: screenshot_plus_transcription   # transcription sous l'image si lisible
+  bloc_figure: "légende imprimée + image + transcription repliée + notes de la figure, produits ensemble depuis la même capture, posés en un seul bloc"
+  transcription: "callout replié [!abstract]- sous l'image (tableau_md, texte_figure, transcription)"
+  renvois: "« Exhibit N » dans le texte → lien [[#^exhibit-N|Exhibit N]] vers le bloc ; les figures restent à leur place dans le document"
+
+formules:
+  lisible: latex                 # $...$ en ligne, $$...$$ en bloc
+  doute: capture
+  pptx_natif: conversion_script_a_tester
+
+manuscrit:
+  lisible: texte                 # français propre, sens conservé
+  illisible: photo               # recadrage de l'annotation, rien d'autre
+  validation_utilisateur: false
+  note_de_marge:
+    appui: surligner_cible       # la note pointe un élément du texte → on surligne l'élément, on ne recopie pas la note
+    supplementaire: callout_manuscrit
+    doute: callout_manuscrit     # jamais d'information perdue
+  soulignement: surligner
+  cercle: surligner
+  trait_marge: capture_paragraphe   # traits horizontaux dans la marge = passage important : texte gardé + PNG du paragraphe marqué
+  important_examen: point_cle    # « important », « exam », étoile, encadré insistant
+
+# ─────────────────────────────────────────────────────────────
+# 6. AGENTS — schémas de sortie (validés par script, relance si invalide)
+# ─────────────────────────────────────────────────────────────
+agents:
+  relances_max: 2
+
+  agent_texte:
+    instructions: agents/texte.md
+    recoit: [titre, texte, liste, note_bas_de_page, pages_scannees]
+    schema:
+      type: object
+      additionalProperties: false
+      required: [zones]
+      properties:
+        zones:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [zone, role, source, texte, callout]
+            properties:
+              zone:   { type: string }
+              role:   { enum: [titre, paragraphe, liste, plan, note_bas_de_page, legende, citation, grille, retirer] }   # retirer = filigrane, en-tête, n° de page mal lus par l'OCR
+              niveau: { type: [integer, "null"] }            # titres 1-4 ; listes : profondeur
+              source: { enum: [natif, vision] }
+              texte:  { type: [string, "null"] }             # null si natif (le script recopie) ; rempli si vision
+              callout:
+                type: [object, "null"]
+                additionalProperties: false
+                required: [type, titre]
+                properties:
+                  type:  { enum: [concept, formule, point_cle] }
+                  titre: { type: string }
+              entete: { type: [array, "null"], items: { type: string } }                      # grille : une cellule par colonne, [] ou null si le tableau n'a pas d'en-tête
+              lignes: { type: array, items: { type: array, items: { type: string } } }        # grille : une rangée = ses cellules, autant que de colonnes
+              doute:  { type: boolean }                      # passage vision peu lisible
+
+  agent_images:
+    instructions: agents/images.md
+    recoit: [tableau, figure, image_texte]
+    schema:
+      type: object
+      additionalProperties: false
+      required: [zones]
+      properties:
+        zones:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [zone, classe, nature, legende, transcription]
+            properties:
+              zone:    { type: string }
+              classe:  { enum: [informative, decorative] }
+              nature:  { enum: [tableau, figure, schema, graphique, organigramme, photo, image_texte, capture_logiciel] }
+              legende: { type: [string, "null"] }            # null si décorative
+              transcription: { type: [string, "null"] }      # seulement pour image_texte lisible
+              titre_document: { type: [string, "null"] }     # légende imprimée visible DANS l'image (« Exhibit 3 … »), sinon null
+              tableau_md:   { type: [string, "null"] }       # tableau recopié en Markdown, valeurs exactes, depuis CETTE capture
+              texte_figure: { type: [string, "null"] }       # STRUCTURE de la figure : arbre en liste imbriquée, schéma en chaînes A → B, libellés exacts, sous-arbres répétés écrits en entier
+
+  agent_formules:
+    instructions: agents/formules.md
+    recoit: [formule]
+    schema:
+      type: object
+      additionalProperties: false
+      required: [zones]
+      properties:
+        zones:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [zone, lisible, latex, affichage, nom]
+            properties:
+              zone:      { type: string }
+              lisible:   { type: boolean }
+              latex:     { type: [string, "null"] }          # null si non lisible → capture
+              affichage: { enum: [ligne, bloc] }
+              nom:       { type: [string, "null"] }          # nom de la formule s'il figure dans le document
+
+  agent_manuscrit:
+    instructions: agents/manuscrit.md
+    recoit: [manuscrit]
+    schema:
+      type: object
+      additionalProperties: false
+      required: [marques]
+      properties:
+        marques:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [zone, type, lisible, texte, role, cible_zone, cible_texte, important]
+            properties:
+              zone:        { type: string }
+              type:        { enum: [note_marge, annotation, soulignement, cercle, trait_marge, fleche, gribouillis] }
+              lisible:     { type: boolean }
+              texte:       { type: [string, "null"] }        # transcription si lisible
+              role:        { enum: [appui, supplementaire, doute, sans_objet] }
+              cible_zone:  { type: [string, "null"] }        # zone de texte concernée
+              cible_texte: { type: [string, "null"] }        # mots marqués, tels qu'imprimés ; recalés par script
+              important:   { type: boolean }                 # marqué important pour l'examen
+
+  agent_plan:
+    instructions: agents/plan.md
+    recoit: [plan_du_document, titres_du_document]
+    schema:
+      type: object
+      additionalProperties: false
+      required: [plan_choisi, debuts]
+      properties:
+        plan_choisi: { type: integer }                     # numéro du candidat qui structure le document
+        debuts:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [item, zone_debut]
+            properties:
+              item:       { type: string }                   # intitulé du plan, recopié tel quel
+              zone_debut: { type: [string, "null"] }         # titre où commence cette partie ; null si introuvable
+
+  agent_verification:                                    # arbitrage des chiffres que l'OCR n'a pas confirmés
+    instructions: agents/verification.md
+    recoit: [capture_tableau, valeurs_douteuses]
+    schema:
+      type: object
+      additionalProperties: false
+      required: [valeurs]
+      properties:
+        valeurs:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [fichier, valeur, lu, conforme]
+            properties:
+              fichier:  { type: string }
+              valeur:   { type: string }                     # valeur de la transcription, recopiée telle quelle
+              lu:       { type: [string, "null"] }           # valeur lue sur l'image
+              conforme: { type: boolean }
+  agent_diapo:                                           # mode diapositive : structure de lecture d'une slide à mise en page non linéaire
+    instructions: agents/diapo.md
+    recoit: [image_diapositive, blocs_texte_natif]
+    schema:
+      type: object
+      additionalProperties: false
+      required: [zones]
+      properties:
+        zones:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [zone, elements]
+            properties:
+              zone: { type: string }                     # identifiant de la diapositive (ex. p24)
+              elements:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [role]
+                  properties:
+                    role:   { enum: [titre, sous_titre, paragraphe, liste, grille, retirer] }
+                    blocs:  { type: array, items: { type: string } }          # titre, sous_titre, paragraphe, retirer
+                    items:  { type: array, items: { type: array, items: { type: string } } }   # liste : un item = ses blocs
+                    entete: { type: [array, "null"], items: { type: array, items: { type: string } } }   # grille : une cellule par colonne
+                    lignes: { type: array, items: { type: array, items: { type: array, items: { type: string } } } }   # grille : rangées → cellules → blocs
+                    raison: { type: [string, "null"] }                       # retirer : obligatoire
+
+# ─────────────────────────────────────────────────────────────
+# 6 bis. SUPPORTS DE COURS EN DIAPOSITIVES (scripts/assemble_slides.py)
+# ─────────────────────────────────────────────────────────────
+# S'applique UNIQUEMENT aux supports de cours (PDF/PPTX de slides d'un cours).
+# Papers, recherches, cas, scans : flux normal, rien ne change.
+diaporama:
+  detection: "PPTX ; ou PDF dont toutes les pages sont en paysage (ratio > 1.25) et produit par PowerPoint, Keynote, Impress, Beamer ou Google Slides, ou ≥ 8 pages ; ce que dit Vincent l'emporte"
+  format_par_diapo:              # dans cet ordre, pour chaque diapositive, dans l'ordre du support
+    - "titre : « Diapo N — titre de la slide » (titre = plus grande police du quart supérieur)"
+    - "PNG entier de la slide (largeur 1600 px), jamais découpé"
+    - "UN SEUL callout replié [!abstract]- Graphiques et tableaux, seulement s'il y a des graphiques ou tableaux : par figure, « Description » (1 à 2 phrases) en haut, puis « Structure » (organigramme / arbre en liste imbriquée, schéma en chaînes A → B), « Tableau » (Markdown exact) ou « Texte » ; plusieurs figures = blocs séparés d'une ligne vide"
+    - "texte de la slide recopié mot pour mot : titres, puces (une puce par élément), gras de la source"
+    - "notes de l'orateur en callout replié si présentes ; slide masquée signalée"
+  texte:
+    ordre: "par hauteur ; blocs côte à côte (écart vertical ≤ 15 pt) de gauche à droite"
+    blocs: "lignes fusionnées en zones de texte (recouvrement horizontal ≥ 30 %, écart ≤ 0.8 interligne, taille ±1.5)"
+    controle_structure: "organigramme / schéma / figure à texte natif : chaque mot du PDF situé dans la figure, autant de fois qu'imprimé, doit figurer dans la structure ; alors ce texte quitte le verbatim (il est dans la structure) ; sinon il reste dans le verbatim et la ligne « ⚠ À vérifier sur l'image » liste les mots manquants ; mots de la structure absents du texte PDF relus par OCR sur l'image de la figure : lus → pas d'alerte (libellé dessiné), non lus → signalés de même ; jamais de correction (rapport_slides.json › controle_structure)"
+    exclus: "pied de page (10 % inférieurs et taille ≤ 12), petits textes répétés, texte situé dans un graphique ou tableau (déjà dans le callout) — journalisés dans rapport_slides.json"
+  plans:
+    nombre: "plusieurs possibles, n'importe où dans le support"
+    detection: "liste d'au moins 3 éléments courts (≤ 9 mots, débuts distincts) dont ≥ 2 correspondent à des titres de slides suivantes (mots communs ≥ 0.8, ou même numéro de section « 4. » ↔ « 1.4. ») ; plans répétés dédoublonnés ; premier élément en chiffre romain = en-tête du plan"
+    rendu: "callout « Plan du support (diapo N) » avec liens vers les parties ; partie sans slide → « (pas dans ce support) » ; parties en titres # / ## et diapos en ## / ### en dessous"
+  structure:
+    declenchement: "diapositive non scannée d'au moins 3 blocs, avec deux blocs côte à côte (même hauteur à 3 % près, sans recouvrement) ou un bloc de 3 caractères au plus"
+    agent: "Agent Diapo (lots de 6) : renvoie l'ordre, les regroupements et le rôle des blocs par identifiant (titre, sous_titre, paragraphe, liste, grille, retirer), jamais de texte"
+    garanties: "chaque bloc une fois exactement ; retirer seulement un bloc de 3 caractères au plus (journalisé dans structure_diapos.json) ; mots de la note = mots des blocs non retirés, sinon structure ignorée et ordre du script gardé"
+    grille: "tableau Markdown : en-tête = une cellule par colonne, une ligne par rangée, blocs d'une cellule séparés par <br>"
+  etapes_sautees: [plan.py, assemble.py, controle.py]
+
+# ─────────────────────────────────────────────────────────────
+# 7. CONTRÔLE (scripts, règles de type 1)
+# ─────────────────────────────────────────────────────────────
+controle:
+  completude: "chaque zone de la carte est dans la note ou dans rejets.json"
+  texte_natif: "identique mot à mot et dans l'ordre (après retrait de [[ ]], ==, **, syntaxe Markdown)"
+  texte_scan:
+    methode: double_lecture      # transcription vision vs OCR caché
+    seuil_divergence: 0.35       # au-delà, le passage est signalé dans le rapport
+  surlignage: "cible_texte recalée sur la transcription finale (correspondance approximative ≥ 0.85, puis extrait exact de la transcription) ; sinon → callout manuscrit"
+  images: "toutes présentes, à leur ancre, fichiers non vides, noms uniques"
+  plan: "titres identiques au plan extrait, même ordre, aucun ajout ni renommage"
+  yaml: "propriétés de yaml_seance présentes et valides"
+  callouts: "seuls les types déclarés dans callouts"
+  chiffres: "valeurs des tableaux lus sur image relues par OCR (4 passes + zoom) et par les totaux ; ce qui reste douteux est relu à l'image par l'Agent Vérification ; ⚠ seulement si l'agent ne confirme pas"
+  totaux: "colonne Total = somme de la ligne ; ligne Total = somme du bloc ou depuis le total précédent ; tolérance d'arrondi d'une demi-unité par terme ; écart = incohérence de la source, jamais corrigée"
+  echec: "zones fautives renvoyées à leur agent (relances_max), sinon signalées au rapport"
+
+rapport:
+  sections:
+    - ecarts_restants
+    - elements_retires
+    - pages_scannees_et_divergences
+    - notes_manuscrites_en_photo
+    - pages_mise_en_page_ambigue
+
+# ─────────────────────────────────────────────────────────────
+# 8. DÉFAUTS CONNUS (détectés par controle.py › defauts_connus)
+# ─────────────────────────────────────────────────────────────
+# Défauts déjà constatés. controle.py en reconnaît la signature à chaque conversion (sauf « detecteur: non »).
+# statut « surveille » : correctif programme pas encore fait. À la première récidive, ALERTE, puis :
+#   1. corriger le document en cours (correctif_document), sans changer un mot du texte ;
+#   2. mettre en place correctif_programme, le tester sur le document qui a récidivé
+#      et sur le document de la première constatation, l'enregistrer (Maintenance du programme) ;
+#   3. passer le statut à « corrige » avec la date ; le détecteur reste actif (régression).
+# statut « corrige » : une détection est une régression → même procédure.
+defauts_connus:
+  D1_tableau_filets_horizontaux:
+    constate: "2026-10-05 — scan « Investment Centers (A) », p03g (problème 4) ; récidive 2026-10-05 « TRANSFER PRICING » p01d (ligne d'en-tête du tableau coupée), « ID-ANTIQUE », Simons 1994 (Tables 2, 3, 4) ; régression 2026-10-19 Picker et al., « Applying IFRS » ch. 7, p35 et p37 (Tables 7.8 et 7.10 continued : tableaux à deux colonnes dont les cases sont de la prose ; la règle D2 « la prose coupe la chaîne de filets » cassait la chaîne à chaque ligne du tableau) ; fausse alerte p40 (encadrés « Exercise 7.3 / 7.4 » séparés par un filet, ce sont des énoncés, pas un tableau)"
+    statut: surveille
+    corrige_le: "2026-10-19 — inventaire_pdf.tables_par_filets + filets_verticaux : une zone de prose ne coupe plus la chaîne si un filet vertical (séparateur de colonnes) relie les deux filets horizontaux — la prose est alors dans une case. Testé sur 16 pages du chapitre (images de page reconstituées, PDF original indisponible) : Table 7.6 (p29) en une capture au lieu de deux, Table 7.8 (p35) et 7.10 (p37) capturées sur la plus grande partie, 13 autres pages inchangées. Correctif PARTIEL : sur ce test, le haut de p35 et le bas de p37 restent en texte (le filet vertical n'est pas continu à travers les bandeaux « Credit risk » / « Liquidity risk ») → statut laissé à surveille. Document corrigé à la main (zones remplacées par une capture). 2026-10-05 — inventaire_pdf.tables_par_filets : une suite de filets horizontaux alignés (recouvrement ≥ 60 %, écart ≤ 60 % de la page) délimite un tableau même sans filet vertical ; lignes d'en-tête juste au-dessus du 1er filet reprises ; testé sur TRANSFER PRICING, ID-ANTIQUE, Simons 1994 et 1991"
+    signature: "zones de texte d'une page scannée prises entre deux filets horizontaux longs, hors capture"
+    correctif_document: "remplacer ces zones par une zone figure couvrant les deux filets (inventaire.json), relancer les lots concernés"
+    correctif_programme: "inventaire_pdf.tables_par_filets (voir corrige_le)"
+  D2_paragraphe_dans_capture:
+    constate: "2026-10-05 — scan « Investment Centers (A) », p03d (énoncé du problème 6) ; récidive 2026-10-05 « TRANSFER PRICING » (énoncés 2, 3 et paragraphe de capacité), « ID-ANTIQUE » (phrases d'introduction des tableaux, « Required: ») ; fausse alerte 2026-10-10 « Citibank Performance Evaluation » (Exhibits 3 et 5 : phrases de la colonne de commentaires d'une fiche de score, dans une case du tableau)"
+    statut: corrige
+    corrige_le: "2026-10-10 — controle.py (détecteur D2, dans_cellule) : un bloc de prose situé dans une case de tableau n'est plus signalé — filet vertical juste à sa gauche sur toute sa hauteur, ou filets horizontaux minces (≤ 14 px, scan incliné toléré) juste au-dessus et au-dessous ; un paragraphe collé au bord gauche sans filets reste signalé (test synthétique : prose du cas HBS posée au-dessus du tableau Compagnie du Froid → détecté). Non-régression : cas HBS (Automation Consulting Services) inchangé, Birch Paper inchangé ; sur l'ancien run Compagnie du Froid l'alerte D2 de p04g-z03 disparaît — c'était des libellés de lignes (« 100 gr. ») pris pour une phrase, pas de la prose. 2026-10-05 — inventaire_pdf : est_prose (≥ 15 mots avec fin de phrase, ou phrase terminée d'au moins 6 mots) ; la prose n'est jamais absorbée (candidats_figures, texte collé, en-têtes de tableau), elle arrête l'extension des captures et coupe une chaîne de filets ; la dernière ligne d'un paragraphe (« follows: ») reste du texte ; testé sur TRANSFER PRICING et ID-ANTIQUE"
+    signature: "bloc OCR de prose (≥ 15 mots, < 20 % de chiffres) dans le tiers haut d'une capture, hors case de tableau"
+    correctif_document: "découper : zone texte pour le paragraphe, zone figure à partir du premier filet du tableau"
+    correctif_programme: "inventaire_pdf (voir corrige_le) ; détecteur affiné le 2026-10-10 dans controle.py (voir corrige_le)"
+  D3_titre_classe_marge:
+    constate: "2026-10-05 — scan « Investment Centers (A) », p03d (« Questions ») ; récidive 2026-10-05 « Compagnie du Froid, S.A. » (France, Italy, Spain) ; régression 2026-10-05 « TRANSFER PRICING » (« Case 1 », « Case 2 » refusés à cause du chiffre, « follows: »)"
+    statut: corrige
+    corrige_le: "2026-10-05 — inventaire_pdf (typage 2b) : intertitre court à OCR net, chiffres admis après le 1er mot (« Case 1 ») ; dernière ligne d'un paragraphe sous un bloc de la colonne gardée en texte ; détecteur aligné ; testé sur TRANSFER PRICING (Case 1, Case 2, follows: gardés) et ID-ANTIQUE (Required:)"
+    signature: "zone « marge » retirée, dans la zone imprimée de la feuille, OCR propre (confiance ≥ 80) d'un mot à majuscule, sans marque manuscrite"
+    correctif_document: "repasser la zone en type texte, relancer le lot texte de la page"
+    correctif_programme: "inventaire_pdf (typage 2b) (voir corrige_le)"
+  D4_paragraphe_colle:
+    constate: "2026-10-05 — scan « Investment Centers (A) », « 4. The G Division… » et « Situation 1 : … » ; récidive 2026-10-05 Simons 1994 (12 citations collées au paragraphe suivant) ; fausse alerte 2026-10-10 « Teaching Variance Analysis » (notes de bas de page « 1. … » à « 4. … » écrites entre <small>…</small> : le détecteur prenait la balise pour du texte devant l'énumération)"
+    statut: corrige
+    corrige_le: "2026-10-11 — controle.py (détecteur D4) et 2026-10-05 — assemble.suite_de_paragraphe"
+    signature: "zone dont le texte commence par une énumération trouvée au milieu d'une ligne de la note"
+    correctif_document: "insérer un saut de paragraphe avant l'énumération"
+    correctif_programme: "assemble.suite_de_paragraphe (voir corrige_le)"
+  D5_texte_en_double:
+    constate: "2026-10-05 — scan « Investment Centers (A) », p02d ; récidive 2026-10-19 Picker ch. 7"
+    statut: surveille
+    corrige_le: "2026-10-19 — assemble.py et controle.py"
+    signature: "ligne de transcription d'une capture présente aussi dans le corps de la note (hors titres de section)"
+    correctif_document: "garder une seule zone"
+    correctif_programme: "inventaire_pdf, assemble.py, controle.py"
+  D6_niveaux_titres_freres:
+    constate: "2026-10-05 — scan « Compagnie du Froid, S.A. »"
+    statut: corrige
+    corrige_le: "2026-10-08 — assemble.py (harmoniser_niveaux)"
+    signature: "intertitres frères à des niveaux différents"
+    correctif_document: "aligner le niveau sur celui des frères"
+    correctif_programme: "assemble.harmoniser_niveaux"
+  D7_scan_non_reconnu:
+    constate: "2026-10-05 — Simons 1994 (JSTOR)"
+    statut: corrige
+    corrige_le: "2026-10-05 — inventaire_pdf.est_scannee ; 2026-10-10 — inventaire_pdf.figures_vectorielles"
+    signature: "page native dont la seule zone est une capture couvrant ≥ 80 % de la page"
+    correctif_programme: "inventaire_pdf.est_scannee, inventaire_pdf.figures_vectorielles"
+  D8_colonne_classee_marge:
+    constate: "2026-10-05 — Simons 1994"
+    statut: corrige
+    corrige_le: "2026-10-05 — inventaire_pdf.colonnes_de"
+    signature: "zone « marge » retirée dont l'OCR compte au moins 12 mots"
+    correctif_programme: "inventaire_pdf.colonnes_de"
+  D9_page_pivotee_coupee:
+    constate: "2026-10-05 — Simons 1994 p05"
+    statut: corrige
+    corrige_le: "2026-10-05 — inventaire_pdf"
+    signature: "deux demi-pages haut / bas avec la même rotation non nulle"
+    correctif_programme: "inventaire_pdf"
+  D10_filet_de_notes_figure:
+    detecteur: non
+    constate: "2026-10-05 — Simons 1994"
+    statut: corrige
+    corrige_le: "2026-10-05 — inventaire_pdf (tableau sans filets)"
+    signature: "capture dont l'OCR est surtout de la prose ou des références"
+  D11_totaux_entete_vide:
+    detecteur: non
+    constate: "2026-10-05 — « ID-ANTIQUE »"
+    statut: corrige
+    corrige_le: "2026-10-05 — controle.lignes_tableau"
+    signature: "incohérence de source sur un tableau dont la 1re ligne est vide"
+  D12_en_tete_page_unique:
+    detecteur: non
+    constate: "2026-10-05 — « ID-ANTIQUE » p01"
+    statut: corrige
+    corrige_le: "2026-10-05 — inventaire_pdf"
+    signature: "texte du bandeau haut au-dessus d'un filet pleine largeur"
+  D13_etiquette_hors_zone:
+    detecteur: non
+    constate: "2026-10-05 — « TRANSFER PRICING » p01d"
+    statut: corrige
+    corrige_le: "2026-10-05 — inventaire_pdf (2c)"
+    signature: "liste « a) b) c) » incomplète dans la note"
+  D14_figure_de_scan_non_detectee:
+    detecteur: non
+    constate: "2026-10-05 — Simons 1994 p06"
+    statut: corrige
+    corrige_le: "2026-10-05 — inventaire_pdf.figures_graphiques"
+    signature: "plusieurs zones de texte courtes sous une légende « Figure N »"
+  D15_bloc_natif_multi_paragraphes:
+    detecteur: non
+    constate: "2026-10-06 — « CS_2026 Séances 07-08 Instructions »"
+    statut: corrige
+    corrige_le: "2026-10-06 — inventaire_pdf.zones_natives, ordonner, assemble"
+    signature: "titre de niveau 1 de plus de 15 mots"
+  D16_legende_dans_capture:
+    detecteur: non
+    constate: "2026-10-06 — Simons 1994 p06"
+    statut: corrige
+    corrige_le: "2026-10-06 — inventaire_pdf.sortir_legende"
+    signature: "légende imprimée tronquée juste après une capture"
+  D17_diapositive_photo_prise_pour_scan:
+    detecteur: non
+    constate: "2026-10-06 — PwC UNIL Seminar"
+    statut: corrige
+    corrige_le: "2026-10-06 — inventaire_pdf"
+    signature: "unités « g »/« d » sur un PDF de diapositives"
+  D18_boite_image_inversee:
+    detecteur: non
+    constate: "2026-10-06 — PwC UNIL Seminar p19, p49"
+    statut: corrige
+    corrige_le: "2026-10-06 — inventaire_pdf.zones_natives"
+    signature: "zone dont x1 ≤ x0 ou y1 ≤ y0"
+  D19_diapositives_titres_plan_doublons:
+    detecteur: non
+    constate: "2026-10-06 — PwC UNIL Seminar"
+    statut: corrige
+    corrige_le: "2026-10-06 et 2026-10-20 — assemble_slides"
+    signature: "« (sans titre) » ou bandeau répété ou tableau en double"
+  D20_ordre_lecture_diapositive:
+    detecteur: non
+    constate: "2026-10-06 — PwC UNIL Seminar diapo 24"
+    statut: corrige
+    corrige_le: "2026-10-06 — assemble_slides + Agent Diapo"
+    signature: "slide à blocs côte à côte dont le texte sort dans l'ordre du script"
+  D21_deux_colonnes_lues_en_bloc:
+    constate: "2026-10-10 — scan MAQ 2003, p06g"
+    statut: corrige
+    corrige_le: "2026-10-10 — inventaire_pdf.separer_colonnes"
+    signature: "zones texte larges qui se chevauchent en chaîne"
+  D22_references_prises_pour_tableau:
+    constate: "2026-10-10 — MAQ 2003, p06d"
+    statut: corrige
+    corrige_le: "2026-10-10 — inventaire_pdf"
+    signature: "sans détecteur"
+  D23_page_paysage_coupee_en_demi_pages:
+    constate: "2026-10-11 — Kaplan & Norton 2001"
+    statut: corrige
+    corrige_le: "2026-10-11 — inventaire_pdf"
+    signature: "sans détecteur"
+  D24_image_de_fond_pleine_page:
+    constate: "2026-10-11 — IESE Insight 2015"
+    statut: corrige
+    corrige_le: "2026-10-11 — inventaire_pdf.zones_natives"
+    signature: "page native dont la seule zone est une capture couvrant ≥ 80 % de la page"
+  D25_tableau_a_filets_avale_les_titres:
+    constate: "2026-10-12 — « Descriptif de cours MCCF 2026-2027 »"
+    statut: corrige
+    corrige_le: "2026-10-12 — inventaire_pdf.fusionner_boites, zones_natives"
+    signature: "deux captures emboîtées ou titre absent au-dessus d'un tableau"
+  D25bis_page_entiere_prise_pour_un_tableau:
+    constate: "2026-10-12 — « Evaluation - Théorie - Partie 1 »"
+    statut: corrige
+    corrige_le: "2026-10-12 — inventaire_pdf.zones_natives (fausse_table)"
+    signature: "page native dont la seule zone est une capture couvrant ≥ 80 %"
+  D26_lignes_de_diapositive_melangees:
+    constate: "2026-10-12 — « Présentation du cours MCCF 26-27 » diapo 4"
+    statut: corrige
+    corrige_le: "2026-10-12 — assemble_slides.fusionner_blocs, ordre_lecture"
+    signature: "texte de diapositive entrecoupé"
+  D27_numero_de_diapositive_laisse_dans_le_texte:
+    constate: "2026-10-13 — « CS 2026 Séance 09 Info et contrôle »"
+    statut: corrige
+    corrige_le: "2026-10-13 — assemble_slides.blocs_pdf"
+    signature: "nombre isolé à la fin d'une diapositive"
+  D28_rotation_180_inventee:
+    constate: "2026-10-19 — Picker et al. (scan de 41 pages)"
+    statut: corrige
+    corrige_le: "2026-10-19 — inventaire_pdf.orientation, lisibilite"
+    signature: "unité scannée dont la confiance OCR médiane < 40"
+  D29_blocs_ocr_qui_se_chevauchent:
+    constate: "2026-10-19 — même document"
+    statut: corrige
+    corrige_le: "2026-10-19 — inventaire_pdf.fusionner_zones_ocr"
+    signature: "plus de 2 paires de zones texte qui se recouvrent à 30 %"
+  D30_plan_secours_sur_un_verbe:
+    detecteur: non
+    constate: "2026-10-19 — Picker ch. 7"
+    statut: surveille
+    signature: "plan candidat issu du secours mot-clé dont la ligne dépasse 4 mots"
+  D31_repetition_quadratique:
+    detecteur: non
+    constate: "2026-10-19 — « IFRS 9 – Part A » (164 pages)"
+    statut: corrige
+    corrige_le: "2026-10-19 — inventaire_pdf (semblable)"
+    signature: "inventaire d'un long PDF natif qui ne se termine pas"
+  D32_boucle_absorption_etiquettes:
+    detecteur: non
+    constate: "2026-10-19 — « IFRS 9 – Part A » p68"
+    statut: corrige
+    corrige_le: "2026-10-19 — inventaire_pdf.zones_natives"
+    signature: "inventaire bloqué dans zones_natives"
+  D33_harmonisation_aplatit_hierarchie:
+    detecteur: non
+    constate: "2026-10-19 — « IFRS 9 – Part A »"
+    statut: corrige
+    corrige_le: "2026-10-19 — assemble.profondeur_numero, harmoniser_niveaux"
+    signature: "titre contenant deux numérotations ou sous-titres au même niveau que les chapitres"
+  D34_tableau_du_corps_aplati_en_lignes:
+    constate: "2026-10-19 — Picker et al. ch. 7"
+    statut: corrige
+    corrige_le: "2026-10-19 — rôle grille ajouté à l'Agent Texte"
+    signature: "suite de lignes Dr/Cr ou cellules séparées par des barres hors tableau"
+  D35_ecriture_sans_relecture_de_la_reference:
+    constate: "2026-10-19 — correctif du rôle grille enregistré sans relecture"
+    statut: corrige
+    corrige_le: "2026-10-19 — SKILL.md, section Maintenance du programme"
+    signature: "écriture project_write sans lecture Artifact"
+  D36_conversion_lancee_sur_un_skill_perime:
+    constate: "2026-10-21 — trois supports « Accounting For Financial Instruments »"
+    statut: corrige
+    corrige_le: "2026-10-21 — SKILL.md étape 1"
+    signature: "$SKILL utilisé sans lecture du projet ni de l'artifact"
+  D37_phrase_coupee_par_le_retour_a_la_ligne:
+    constate: "2026-11-10 — trois supports « Théorie »"
+    statut: corrige
+    corrige_le: "2026-11-10 — agents/images.md règle 4 et controle.py"
+    signature: "puce finissant sans point suivie d'une ligne commençant par une minuscule"
+  D38_mot_mal_lu_ecrit_avec_assurance:
+    constate: "2026-11-10 — support « Théorie - Transformation »"
+    statut: corrige
+    corrige_le: "2026-11-10 — agents/images.md règle 9"
+    signature: "groupe de lettres sans voyelle ou absent de la langue de la figure"

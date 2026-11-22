@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <title>Envoyer vers Obsidian</title>
+  <link rel="stylesheet" href="menu.css">
+</head>
+<body>
+  <nav class="onglets">
+    <button class="onglet actif" data-vue="envoyer">Envoyer</button>
+    <button class="onglet" data-vue="archive">Archive</button>
+  </nav>
+
+  <section id="vue-envoyer">
+    <div class="carte" id="page">
+      <div class="ligne"><span class="pastille" id="page-type">…</span><span class="titre" id="page-titre"></span></div>
+      <button class="principal" id="btn-convertir">Convertir cette page</button>
+      <div class="statut" id="statut-envoi"></div>
+    </div>
+
+    <h2>Notes <span id="compte-actives"></span></h2>
+    <div id="actives"><p class="vide">Chargement…</p></div>
+  </section>
+
+  <section id="vue-archive" hidden>
+    <input type="search" id="recherche" placeholder="Rechercher par nom ou cours">
+    <div id="archive"></div>
+  </section>
+
+  <div class="erreur-relais" id="erreur-relais" hidden></div>
+
+  <template id="modele-prete">
+    <div class="carte note">
+      <div class="ligne"><span class="pastille ok">Prête</span><span class="petit date"></span></div>
+      <label>Nom<input class="nom" type="text"></label>
+      <label>Cours<select class="cours"></select></label>
+      <div class="petit mesures"></div>
+      <div class="petit alertes"></div>
+      <div class="boutons">
+        <button class="principal envoyer">Envoyer</button>
+        <button class="apercu">Aperçu</button>
+        <button class="ecarter discret">Écarter</button>
+      </div>
+      <div class="statut"></div>
+    </div>
+  </template>
+
+  <template id="modele-signalement">
+    <form class="signalement">
+      <div class="ligne2">
+        <label>Page<input class="page" type="text" placeholder="ex. 12"></label>
+        <label>Type<select class="type">
+          <option value="texte_manquant">Texte manquant</option>
+          <option value="texte_desordre">Texte en désordre</option>
+          <option value="titre_faux">Titre faux</option>
+          <option value="tableau_faux">Tableau faux</option>
+          <option value="chiffre_faux">Chiffre faux</option>
+          <option value="image_manquante">Image manquante</option>
+          <option value="image_en_trop">Image en trop</option>
+          <option value="autre">Autre</option>
+        </select></label>
+      </div>
+      <label>Description<textarea class="texte" rows="3" placeholder="Une phrase : ce qui est faux et où"></textarea></label>
+      <div class="boutons"><button class="principal" type="submit">Enregistrer le défaut</button><button type="button" class="annuler discret">Annuler</button></div>
+      <div class="statut"></div>
+    </form>
+  </template>
+
+  <script src="menu.js"></script>
+</body>
+</html>

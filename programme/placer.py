@@ -1,0 +1,309 @@
+"""placer.py — le SEUL code qui écrit dans le vault. Aucune IA.
+
+Appelé par le relais quand Vincent clique « Envoyer » dans le menu de l'extension.
+Règles fixes :
+  1. Toutes les retouches (nom, propriétés, images en conflit) se font dans le dossier
+     d'arrivée, hors du vault.
+  2. Destination unique : <vault>/<dossier_depot> (SmartExplorer), à plat.
+  3. Ajout seulement : rien n'est remplacé, modifié ni supprimé dans le vault.
+     Si un nom existe déjà, Placer s'arrête et le dit.
+  4. Chaque placement est journalisé.
+"""
+import os
+import re
+import shutil
+import time
+import urllib.parse
+
+import commun
+import squelette
+
+IMAGES = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp")
+LIEN = re.compile(r"!\[\[([^\]|#]+)([^\]]*)\]\]")
+
+
+class Refus(Exception):
+    """Placement refusé : rien n'a été copié."""
+
+
+def _dans(chemin, parent):
+    chemin, parent = os.path.realpath(chemin), os.path.realpath(parent)
+    return os.path.commonpath([chemin, parent]) == parent
+
+
+def trouver_note(livraison):
+    notes = [f for f in os.listdir(livraison) if f.lower().endswith(".md")]
+    if len(notes) != 1:
+        raise Refus(f"la livraison doit contenir une seule note .md (trouvé : {len(notes)})")
+    dossiers = [d for d in os.listdir(livraison) if os.path.isdir(os.path.join(livraison, d))]
+    return notes[0], dossiers
+
+
+def lire_proprietes(texte):
+    """Sépare l'en-tête YAML (lignes) du corps. Sans en-tête : liste vide."""
+    if texte.startswith("---"):
+        fin = texte.find("\n---", 3)
+        if fin != -1:
+            entete = texte[3:fin].strip("\n").split("\n")
+            corps = texte[fin + 4:].lstrip("\n")
+            return entete, corps
+    return [], texte
+
+
+def poser_propriete(entete, cle, valeur):
+    v = '"' + valeur.replace('"', "'") + '"'
+    for i, ligne in enumerate(entete):
+        if re.match(rf"{re.escape(cle)}\s*:", ligne):
+            entete[i] = f"{cle}: {v}"
+            return
+    entete.append(f"{cle}: {v}")
+
+
+def images_du_vault(vault):
+    noms = set()
+    for base, dirs, fichiers in os.walk(vault):
+        dirs[:] = [d for d in dirs if not d.startswith(".")]
+        for f in fichiers:
+            if f.lower().endswith(IMAGES):
+                noms.add(f.casefold())
+    return noms
+
+
+def preparer(cfg, fiche, nom, cours):
+    """Retouches dans le dossier d'arrivée. Retourne (note, dossier_images, remarques)."""
+    livraison = commun.dossier(cfg, fiche["id"], "livraison")
+    note, dossiers = trouver_note(livraison)
+    remarques = []
+    ancien = note[:-3]
+
+    # 1. Nom
+    if nom != ancien:
+        os.replace(os.path.join(livraison, note), os.path.join(livraison, nom + ".md"))
+        note = nom + ".md"
+    att = None
+    if dossiers:
+        att = next((d for d in dossiers if d == f"Attachments - {ancien}"), dossiers[0])
+        voulu = f"Attachments - {nom}"
+        if att != voulu:
+            os.replace(os.path.join(livraison, att), os.path.join(livraison, voulu))
+            att = voulu
+        if len(dossiers) > 1:
+            remarques.append("plusieurs dossiers dans la livraison : seul « " + att + " » est placé")
+
+    chemin_note = os.path.join(livraison, note)
+    with open(chemin_note, encoding="utf-8") as f:
+        texte = f.read()
+
+    # 2. Images déjà présentes ailleurs dans le vault : renommées ici, liens mis à jour
+    if att:
+        existantes = images_du_vault(cfg["vault"])
+        dossier_att = os.path.join(livraison, att)
+        for img in sorted(os.listdir(dossier_att)):
+            if img.casefold() not in existantes:
+                continue
+            base, ext = os.path.splitext(img)
+            n = 2
+            while f"{base}-{n}{ext}".casefold() in existantes or os.path.exists(os.path.join(dossier_att, f"{base}-{n}{ext}")):
+                n += 1
+            neuf = f"{base}-{n}{ext}"
+            os.replace(os.path.join(dossier_att, img), os.path.join(dossier_att, neuf))
+            texte = re.sub(r"(!\[\[)" + re.escape(img) + r"(?=[\]|#])", lambda m: m.group(1) + neuf, texte)
+            remarques.append(f"image renommée (nom déjà pris dans le vault) : {img} → {neuf}")
+
+    # 3. Propriétés
+    entete, corps = lire_proprietes(texte)
+    poser_propriete(entete, "cours", cours)
+    poser_propriete(entete, "conversion", fiche["id"])
+    if any(re.match(r"titre\s*:", l) for l in entete) and nom != ancien:
+        poser_propriete(entete, "titre", nom)
+    if fiche.get("url"):
+        if not any(re.match(r"url\s*:", l) for l in entete):
+            poser_propriete(entete, "url", fiche["url"])
+    texte = "---\n" + "\n".join(entete) + "\n---\n\n" + corps
+    with open(chemin_note, "w", encoding="utf-8") as f:
+        f.write(texte)
+
+    # 4. Liens d'images : chacun doit pointer vers un fichier livré
+    livres = set()
+    if att:
+        livres = {f.casefold() for f in os.listdir(os.path.join(livraison, att))}
+    manquants = [m.group(1).strip() for m in LIEN.finditer(texte)
+                 if m.group(1).strip().lower().endswith(IMAGES) and m.group(1).strip().casefold() not in livres]
+    if manquants:
+        raise Refus("liens d'images sans fichier : " + ", ".join(sorted(set(manquants))[:5]))
+    return note, att, remarques
+
+
+def _verifier_nom_cours(cfg, nom, cours):
+    nom = commun.nettoyer_nom(nom)
+    if not nom:
+        raise Refus("le nom est vide")
+    if cours not in commun.liste_cours(cfg):
+        raise Refus("cours inconnu dans le vault : " + str(cours))
+    vault = os.path.realpath(cfg["vault"])
+    depot = os.path.join(vault, cfg["dossier_depot"])
+    return nom, vault, depot
+
+
+def placer_squelette(cfg, ident, nom, cours):
+    """Place la note « titres seulement » dans SmartExplorer, pour prendre des notes. Ajout seulement."""
+    fiche = commun.lire_fiche(cfg, ident)
+    sq = fiche.get("squelette") or {}
+    if sq.get("etat") != "pret":
+        raise Refus("pas de squelette à placer pour ce document")
+    nom, vault, depot = _verifier_nom_cours(cfg, nom, cours)
+    dest = os.path.join(depot, nom + ".md")
+    if not _dans(dest, depot):
+        raise Refus("destination hors du dossier " + cfg["dossier_depot"])
+    if os.path.exists(dest):
+        raise Refus(f"une note « {nom} » existe déjà dans {cfg['dossier_depot']} : choisissez un autre nom")
+    with open(commun.dossier(cfg, ident, "squelette.md"), encoding="utf-8") as f:
+        texte = f.read()
+    entete, corps = lire_proprietes(texte)
+    poser_propriete(entete, "titre", nom)
+    poser_propriete(entete, "cours", cours)
+    corps = re.sub(r"^# .*$", lambda m: "# " + nom, corps, count=1, flags=re.M)
+    os.makedirs(depot, exist_ok=True)
+    with open(dest, "x", encoding="utf-8") as f:                       # « x » : jamais d'écrasement
+        f.write("---\n" + "\n".join(entete) + "\n---\n\n" + corps)
+    sq.update(etat="place", nom=nom, cours=cours, chemin_vault=os.path.relpath(dest, vault), place_le=commun.maintenant())
+    fiche["squelette"] = sq
+    commun.ecrire_fiche(cfg, fiche)
+    commun.journal(cfg, "places", f"{ident}\tsquelette\t{nom}\t{cours}\t{dest}")
+    return fiche
+
+
+def trouver_squelette(cfg, fiche):
+    """Chemin du squelette dans le vault : là où il a été placé, sinon recherché par sa propriété conversion."""
+    vault = os.path.realpath(cfg["vault"])
+    sq = fiche.get("squelette") or {}
+    if sq.get("chemin_vault"):
+        p = os.path.join(vault, sq["chemin_vault"])
+        if os.path.isfile(p):
+            return p
+    marque = f'conversion: "{fiche["id"]}"'
+    archive = os.path.join(vault, cfg["dossier_depot"], "Archiver")
+    for base, dirs, fichiers in os.walk(vault):
+        dirs[:] = [d for d in dirs if not d.startswith(".") and os.path.join(base, d) != archive]
+        for f in fichiers:
+            if f.endswith(".md"):
+                p = os.path.join(base, f)
+                try:
+                    with open(p, encoding="utf-8") as h:
+                        debut = h.read(2000)
+                except OSError:
+                    continue
+                if marque in debut and "squelette: true" in debut:
+                    return p
+    return None
+
+
+def placer(cfg, ident, nom, cours, ignorer_squelette=False):
+    fiche = commun.lire_fiche(cfg, ident)
+    if fiche.get("etat") != "prete":
+        raise Refus("cette note n'est pas prête (état : " + str(fiche.get("etat")) + ")")
+    nom, vault, depot = _verifier_nom_cours(cfg, nom, cours)
+
+    # Squelette déjà placé : vos notes sont reprises, puis le squelette est rangé dans SmartExplorer/Archiver
+    sq = fiche.get("squelette") or {}
+    chemin_sq = None
+    if sq.get("etat") == "place" and not ignorer_squelette:
+        chemin_sq = trouver_squelette(cfg, fiche)
+        if not chemin_sq:
+            raise Refus("squelette introuvable dans le vault (déplacé ou supprimé ?) : placez la note sans fusion")
+        if time.time() - os.path.getmtime(chemin_sq) < 20:
+            raise Refus("le squelette vient d'être modifié : terminez votre phrase, attendez 20 secondes, puis recliquez")
+
+    dest_note = os.path.join(depot, nom + ".md")
+    dest_att = os.path.join(depot, f"Attachments - {nom}")
+    for p in (dest_note, dest_att):
+        if not _dans(p, depot):
+            raise Refus("destination hors du dossier " + cfg["dossier_depot"])
+    meme_place = chemin_sq and os.path.normcase(os.path.realpath(chemin_sq)) == os.path.normcase(os.path.realpath(dest_note))
+    if os.path.exists(dest_note) and not meme_place:
+        raise Refus(f"une note « {nom} » existe déjà dans {cfg['dossier_depot']} : choisissez un autre nom")
+    if os.path.exists(dest_att):
+        raise Refus(f"un dossier « Attachments - {nom} » existe déjà dans {cfg['dossier_depot']} : choisissez un autre nom")
+
+    note, att, remarques = preparer(cfg, fiche, nom, cours)
+    livraison = commun.dossier(cfg, ident, "livraison")
+
+    # Fusion des notes (dans le dossier d'arrivée, hors vault), puis vérification ligne à ligne
+    if chemin_sq:
+        with open(chemin_sq, encoding="utf-8") as f:
+            texte_sq = f.read()
+        shutil.copy2(chemin_sq, commun.dossier(cfg, ident, "squelette_avec_notes.md"))   # copie de sécurité
+        notes, generales = squelette.extraire_notes(texte_sq)
+        chemin_note = os.path.join(livraison, note)
+        with open(chemin_note, encoding="utf-8") as f:
+            final = f.read()
+        final, annotees, non_rattachees = squelette.fusionner(final, notes, generales)
+        manquantes = squelette.verifier(final, notes, generales)
+        if manquantes:
+            raise Refus("fusion incomplète, rien n'a été placé. Lignes non retrouvées : " + " | ".join(manquantes[:3]))
+        with open(chemin_note, "w", encoding="utf-8") as f:
+            f.write(final)
+        remarques.append(f"vos notes reprises : {annotees} diapositive(s)"
+                         + (", plus vos notes générales" if generales else "")
+                         + (f" ; non rattachées (en fin de note) : {non_rattachees}" if non_rattachees else ""))
+
+    # Rangement du squelette : SmartExplorer/Archiver, sans jamais écraser
+    archive_sq = None
+    if chemin_sq:
+        dossier_archive = os.path.join(depot, "Archiver")
+        os.makedirs(dossier_archive, exist_ok=True)
+        base = os.path.splitext(os.path.basename(chemin_sq))[0] + " (squelette)"
+        archive_sq = os.path.join(dossier_archive, base + ".md")
+        n = 2
+        while os.path.exists(archive_sq):
+            archive_sq = os.path.join(dossier_archive, f"{base} {n}.md")
+            n += 1
+        os.replace(chemin_sq, archive_sq)
+        remarques.append("squelette rangé dans " + os.path.relpath(archive_sq, vault))
+
+    # Copie : images d'abord, note ensuite. Ajout seulement.
+    os.makedirs(depot, exist_ok=True)
+    copies = []
+    try:
+        if att:
+            # Le dossier d'images est d'abord copié complet hors du vault, puis déplacé d'un seul coup
+            # dans le vault. Copier 50 images une à une directement dans le vault fait perdre à Obsidian
+            # une partie des avis de création de fichiers (il ne « voit » alors pas toutes les images).
+            attente = commun.dossier(cfg, ident, "_a_placer")
+            if os.path.exists(attente):
+                shutil.rmtree(attente)
+            os.makedirs(attente)
+            shutil.copytree(os.path.join(livraison, att), os.path.join(attente, att))
+            if os.path.exists(dest_att):
+                raise Refus(f"un dossier « Attachments - {nom} » existe déjà")
+            shutil.move(os.path.join(attente, att), dest_att)       # même disque : un simple renommage
+            shutil.rmtree(attente, ignore_errors=True)
+            copies.append(dest_att)
+            time.sleep(1)                                            # laisser Obsidian lire le dossier avant la note
+        with open(os.path.join(livraison, note), "rb") as src, open(dest_note, "xb") as dst:   # « x » : échoue si le fichier existe
+            shutil.copyfileobj(src, dst)
+        copies.append(dest_note)
+    except Exception:
+        if archive_sq and not os.path.exists(chemin_sq):              # remettre le squelette en place
+            os.replace(archive_sq, chemin_sq)
+        raise
+
+    # Relecture
+    if os.path.getsize(dest_note) != os.path.getsize(os.path.join(livraison, note)):
+        raise Refus("la copie de la note est incomplète : vérifiez " + dest_note)
+
+    if chemin_sq:
+        sq.update(etat="archive", archive_vault=os.path.relpath(archive_sq, vault))
+        fiche["squelette"] = sq
+    fiche.update(etat="placee", nom=nom, cours=cours, place_le=commun.maintenant(),
+                 chemin_vault=os.path.relpath(dest_note, vault), remarques_placement=remarques)
+    commun.ecrire_fiche(cfg, fiche)
+    commun.journal(cfg, "places", f"{ident}\t{nom}\t{cours}\t" + " | ".join(copies)
+                   + (f"\tsquelette archivé : {archive_sq}" if archive_sq else ""))
+    return fiche
+
+
+def lien_obsidian(cfg, fiche):
+    vault_nom = os.path.basename(os.path.normpath(cfg["vault"]))
+    fichier = fiche["chemin_vault"].replace("\\", "/")
+    return "obsidian://open?vault=" + urllib.parse.quote(vault_nom) + "&file=" + urllib.parse.quote(fichier)
