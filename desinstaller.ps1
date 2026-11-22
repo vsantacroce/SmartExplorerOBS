@@ -1,6 +1,6 @@
 ﻿# desinstaller.ps1 — retire la liaison Brave et le programme. Les documents (dossier d'arrivée) et le vault ne sont jamais touchés.
 $ErrorActionPreference = 'Stop'
-$Prog     = Join-Path $env:LOCALAPPDATA 'EnvoyerObsidian'
+$Prog     = Join-Path $env:LOCALAPPDATA 'SmartExplorerOBS'
 $HostName = 'com.envoyer_obsidian.relais'
 
 foreach ($base in @('HKCU:\Software\BraveSoftware\Brave-Browser\NativeMessagingHosts', 'HKCU:\Software\Google\Chrome\NativeMessagingHosts')) {

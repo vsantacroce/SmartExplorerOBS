@@ -1,9 +1,9 @@
-﻿# saisir_cle_api.ps1 — enregistre la clé API Anthropic pour « Envoyer vers Obsidian ».
+﻿# saisir_cle_api.ps1 — enregistre la clé API Anthropic pour « SmartExplorerOBS ».
 # La clé est tapée ici, masquée, et stockée dans une variable d'environnement de VOTRE compte Windows
 # (ANTHROPIC_API_KEY). Elle n'est écrite dans aucun fichier, ni affichée.
 
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
-$Prog   = Join-Path $env:LOCALAPPDATA 'EnvoyerObsidian'
+$Prog   = Join-Path $env:LOCALAPPDATA 'SmartExplorerOBS'
 $Config = Join-Path $Prog 'config.json'
 
 function Poser-Facturation($mode) {
@@ -18,7 +18,7 @@ function Poser-Facturation($mode) {
 }
 
 Write-Host ""
-Write-Host "Clé API Anthropic — Envoyer vers Obsidian" -ForegroundColor Cyan
+Write-Host "Clé API Anthropic — SmartExplorerOBS" -ForegroundColor Cyan
 Write-Host "Créez une clé sur https://platform.claude.com (Settings > API keys), puis collez-la ici."
 Write-Host "La saisie est masquée. Laissez vide pour ne rien changer ; tapez « abonnement » pour revenir à l'abonnement Claude."
 Write-Host ""

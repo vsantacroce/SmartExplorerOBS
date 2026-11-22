@@ -1,13 +1,13 @@
 ---
 type: document
-titre: "Feuille de route — Envoyer vers Obsidian"
+titre: "Feuille de route — SmartExplorerOBS"
 date: 2026-11-17
 statut: "phase 0 à lancer"
 ---
 
-# Feuille de route — Envoyer vers Obsidian
+# Feuille de route — SmartExplorerOBS
 
-> Ordre de travail pour construire le système décrit dans `Workflow_Envoyer_vers_Obsidian.md` (version 2).
+> Ordre de travail pour construire le système décrit dans `Workflow.md` (version 2).
 > Règle : **rien n'est construit avant que son test de faisabilité ait réussi.** Un test qui échoue entraîne une solution de repli, notée ici, ou une décision de Vincent.
 
 ## Vue d'ensemble

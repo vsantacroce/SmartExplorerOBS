@@ -1,12 +1,12 @@
 ---
 type: document
-titre: "Workflow théorique — Envoyer vers Obsidian"
+titre: "Workflow théorique — SmartExplorerOBS"
 date: 2026-11-17
 version: 2
 statut: "à valider après les tests de faisabilité"
 ---
 
-# Workflow théorique — Envoyer vers Obsidian
+# Workflow théorique — SmartExplorerOBS
 
 > Ce document décrit le système **cible**, tel qu'il devrait fonctionner une fois construit. Rien n'est encore construit. Chaque élément nouveau est d'abord soumis à un test de faisabilité (voir `Feuille_de_route.md`, phase 0) ; un élément dont le test échoue est revu avant d'être construit.
 > Il complète `claude/Pipeline_conversion_Obsidian.md` (la conversion elle-même) et le remplacera en partie au lot 0.
@@ -52,7 +52,7 @@ flowchart TD
 
 | # | Composant | Technologie | Droits | Rôle |
 |---|---|---|---|---|
-| ① | Extension Brave « Envoyer vers Obsidian » | Manifest V3 (JavaScript) | Onglet actif, téléchargements, native messaging | Capturer PDF ou page web, menu (envoi, notes prêtes, archive, signalement) |
+| ① | Extension Brave « SmartExplorerOBS » | Manifest V3 (JavaScript) | Onglet actif, téléchargements, native messaging | Capturer PDF ou page web, menu (envoi, notes prêtes, archive, signalement) |
 | ② | Relais local | Python, hôte native messaging (registre Windows) | `Obsidian-Arrivée` en écriture ; vault en lecture seule (liste des cours) | Recevoir, lancer la conversion, suivre l'état, mesurer durée et coût |
 | ③ | Conversion | `claude -p` + skill, agents à modèle choisi | Dossier de travail uniquement | Produire la note selon la charte |
 | ④ | Menu « Notes prêtes » | Partie du menu de l'extension | Aucun droit propre | Corriger nom et cours, déclencher Placer |

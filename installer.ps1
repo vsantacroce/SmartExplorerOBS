@@ -1,10 +1,10 @@
-﻿# installer.ps1 — installe « Envoyer vers Obsidian » (MVP) pour l'utilisateur courant.
+﻿# installer.ps1 — installe « SmartExplorerOBS » (MVP) pour l'utilisateur courant.
 # Aucun droit administrateur requis. Relançable sans risque : la configuration et les documents sont conservés.
 
 $ErrorActionPreference = 'Stop'
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $Source   = $PSScriptRoot
-$Prog     = Join-Path $env:LOCALAPPDATA 'EnvoyerObsidian'
+$Prog     = Join-Path $env:LOCALAPPDATA 'SmartExplorerOBS'
 $HostName = 'com.envoyer_obsidian.relais'
 $ExtId    = 'bifccdcndghdcckjmpfmkebfnfgjknmh'
 $Utf8     = New-Object System.Text.UTF8Encoding $false
@@ -21,7 +21,7 @@ function Demander($q, $defautOui = $true) {
 }
 function Ecrire($chemin, $texte) { [System.IO.File]::WriteAllText($chemin, $texte, $Utf8) }
 
-Write-Host "Installation de « Envoyer vers Obsidian » (MVP)" -ForegroundColor Cyan
+Write-Host "Installation de « SmartExplorerOBS » (MVP)" -ForegroundColor Cyan
 Write-Host "Programme : $Prog"
 
 # ── 1. Python ─────────────────────────────────────────────────────
@@ -40,6 +40,12 @@ Ok "Python $version : $py"
 # ── 2. Copie du programme ─────────────────────────────────────────
 Titre "Copie du programme"
 New-Item -ItemType Directory -Force $Prog | Out-Null
+$AncienProg = Join-Path $env:LOCALAPPDATA 'EnvoyerObsidian'          # nom de la version 0.1 avant renommage
+if ((Test-Path (Join-Path $AncienProg 'config.json')) -and -not (Test-Path (Join-Path $Prog 'config.json'))) {
+    Copy-Item (Join-Path $AncienProg 'config.json') $Prog
+    if (Test-Path (Join-Path $AncienProg 'tessdata')) { Copy-Item -Recurse (Join-Path $AncienProg 'tessdata') $Prog }
+    Info "Configuration reprise de l'ancienne installation ($AncienProg) ; ce dossier peut ensuite être supprimé."
+}
 foreach ($d in @('programme', 'extension', 'docs')) {
     $cible = Join-Path $Prog $d
     if (Test-Path $cible) { Remove-Item -Recurse -Force $cible }
@@ -183,7 +189,7 @@ Titre "Liaison Brave ↔ relais"
 $cmd = Join-Path $Prog 'programme\relais.cmd'
 Ecrire $cmd ("@echo off`r`n`"$py`" -u `"%~dp0relais.py`" %*`r`n")
 $manifeste = Join-Path $Prog 'programme\relais_manifeste.json'
-$m = [ordered]@{ name = $HostName; description = 'Relais Envoyer vers Obsidian'; path = $cmd; type = 'stdio'; allowed_origins = @("chrome-extension://$ExtId/") }
+$m = [ordered]@{ name = $HostName; description = 'Relais SmartExplorerOBS'; path = $cmd; type = 'stdio'; allowed_origins = @("chrome-extension://$ExtId/") }
 Ecrire $manifeste ($m | ConvertTo-Json -Depth 3)
 foreach ($base in @('HKCU:\Software\BraveSoftware\Brave-Browser\NativeMessagingHosts', 'HKCU:\Software\Google\Chrome\NativeMessagingHosts')) {
     $cle = "$base\$HostName"
@@ -207,7 +213,7 @@ Write-Host "  2. Activez « Mode développeur » (en haut à droite)."
 Write-Host "  3. Cliquez « Charger l'extension non empaquetée » et choisissez :"
 Write-Host "       $extDir" -ForegroundColor Cyan
 Write-Host "     (ce chemin est déjà copié : collez-le avec Ctrl+V dans la fenêtre de choix)"
-Write-Host "  4. Cliquez sur la pièce de puzzle, puis sur l'épingle à côté de « Envoyer vers Obsidian »."
+Write-Host "  4. Cliquez sur la pièce de puzzle, puis sur l'épingle à côté de « SmartExplorerOBS »."
 Write-Host "  5. Pour les PDF ouverts depuis votre disque : dans les détails de l'extension, activez « Autoriser l'accès aux URL de fichier »."
 Write-Host ""
 Write-Host "Installation terminée." -ForegroundColor Green

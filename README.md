@@ -1,4 +1,4 @@
-# Envoyer vers Obsidian — MVP 0.1
+# SmartExplorerOBS — MVP 0.1
 
 Extension Brave + relais local (Windows) qui envoie un PDF ou une page web au convertisseur Obsidian (skill `convertisseur-obsidian`, exécuté par Claude Code), puis place la note dans le vault sur un clic.
 
@@ -25,7 +25,7 @@ Envoie le PDF ou la page web ouverte dans Brave au convertisseur Obsidian (Claud
    - vérifie Python et installe les modules du convertisseur ;
    - propose d'installer Tesseract (OCR des scans), Git, LibreOffice (PowerPoint seulement) et Claude Code s'ils manquent ;
    - trouve votre vault Obsidian ;
-   - copie le programme dans `%LOCALAPPDATA%\EnvoyerObsidian` et le relie à Brave.
+   - copie le programme dans `%LOCALAPPDATA%\SmartExplorerOBS` et le relie à Brave.
 2. Dans Brave : `brave://extensions` → « Mode développeur » → « Charger l'extension non empaquetée » → collez le chemin affiché (déjà copié).
 3. Épinglez l'icône (pièce de puzzle → épingle).
 

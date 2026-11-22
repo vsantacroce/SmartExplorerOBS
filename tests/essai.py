@@ -2,7 +2,7 @@
 import base64, json, os, shutil, struct, subprocess, sys, time
 
 ICI = os.path.dirname(os.path.abspath(__file__))
-SRC = sys.argv[1]                                   # dossier EnvoyerObsidian
+SRC = sys.argv[1]                                   # dossier SmartExplorerOBS
 BASE = os.path.join(ICI, "bac")
 if os.path.exists(BASE):
     shutil.rmtree(BASE)
