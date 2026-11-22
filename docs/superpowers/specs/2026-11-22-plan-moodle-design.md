@@ -1,0 +1,310 @@
+# Option « Plan » de SmartExplorerOBS — conception
+
+Date : 22.11.2026. Statut : en relecture, pas encore approuvé.
+
+## 1. Intention
+
+Vincent suit plusieurs cours dont les ressources (diapositives, lectures, liens) sont publiées semaine après semaine sur Moodle. Chaque professeur annonce la structure de son cours à sa manière (syllabus, première ou deuxième séance, rappels « où en sommes-nous » en tête de séance), souvent à plusieurs endroits, et la change parfois en route. Les ressources sont rangées par semaine sur Moodle, mais leur contenu intervient ailleurs dans le cours : à un ou plusieurs endroits, des semaines plus tard, dans d'autres séances.
+
+L'option « Plan » doit donner trois choses, par cours, lisibles dans Obsidian :
+
+1. **La carte Moodle** : tout ce qui est publié sur la page du cours, section par section, et pour chaque ressource si SmartExplorerOBS l'a reçue et si une copie existe dans le vault. C'est la liste de contrôle de ce qui a pu être oublié.
+2. **Un résumé par document exporté** : ce que c'est, ce qu'il couvre, où il s'insère dans le plan du cours, avec des étiquettes cohérentes posées en tête de la note.
+3. **Le plan du cours** : la structure intellectuelle de la matière, qui part de ce que le professeur annonce, suit ce qui est réellement traité séance après séance, et absorbe les changements de structure sans se perdre.
+
+Le « document ultime » du cours (fusion de tous les supports et ressources) est hors périmètre. Le plan et les résumés en sont la préparation.
+
+## 2. Objectifs, non-objectifs, anti-objectifs
+
+**Objectifs**
+
+- Savoir en un coup d'œil, par cours et par semaine, ce qui est publié, ce qui a été reçu, ce qui est dans le vault, ce qui manque.
+- Relancer la cartographie chaque semaine et voir seulement ce qui a changé.
+- Obtenir, à chaque export, un résumé et des étiquettes sans action supplémentaire.
+- Tenir un plan par cours qui distingue « prévu » et « fait », rattache chaque ressource à sa ou ses parties, et garde l'historique des changements de structure.
+- Ne jamais trancher une divergence automatiquement : le programme la détecte, propose une lecture, Vincent décide.
+
+**Non-objectifs**
+
+- Produire le document ultime du cours.
+- Télécharger ou convertir automatiquement toutes les ressources d'un cours en lot (version ultérieure possible ; dans cette version, Plan dit quoi envoyer, Vincent ouvre et clique Convertir).
+- Écrire dans la partie du vault que Vincent gère lui-même.
+
+**Anti-objectifs** (ce qui ferait de l'outil un échec même s'il fonctionne)
+
+- Un plan réécrit entièrement par l'IA, impossible à vérifier et qui change sans qu'on sache pourquoi.
+- Une écriture dans le vault sans clic de Vincent, ou en dehors de `SmartExplorer`.
+- Un coût d'IA à chaque relance de la cartographie. La cartographie est gratuite ; seuls le résumé et la réconciliation du plan appellent Claude.
+- Une liste de contrôle qui dit « reçu » sur une simple ressemblance de nom.
+
+## 3. Contraintes
+
+- Même architecture que l'existant : extension Brave → relais Python (stdlib) → `claude -p` en arrière-plan → Placer. Fiches JSON dans `Documents\Obsidian-Arrivée`.
+- La conversion, le résumé et la réconciliation ne connaissent jamais le chemin du vault.
+- Seul Placer écrit dans le vault, sur clic, et seulement sous `SmartExplorer`. Jusqu'ici Placer n'ajoute que des fichiers neufs. Cette conception introduit une exception unique et bornée : les notes générées de `SmartExplorer\Plan\` peuvent être remplacées.
+- Vincent ne modifie jamais les notes de `SmartExplorer\Plan\` : elles sont entièrement générées, aucune section manuelle à préserver. Ses propres notes vivent dans sa partie du vault.
+- La page Moodle est lue avec la session de Vincent dans Brave (même capture HTML que pour une page web). Aucun identifiant Moodle n'est stocké.
+- Moodle UNIL (Moodle 4.x). La structure HTML attendue est décrite au point 6.1 ; le constructeur la vérifie sur une page réelle avant de coder le parseur.
+- Faits confirmés par Vincent le 22.11.2026 : une page Moodle = un cours, et toutes les séances d'un cours sont sur cette seule page (pas d'affichage « une section par page »). Un cours du vault correspond donc à exactement une page Moodle. Quand on clique un PDF sur Moodle, soit le PDF s'ouvre tout de suite, soit un onglet intermédiaire s'ouvre puis arrive au PDF.
+- Les trois chantiers sont livrés dans l'ordre et chacun est utilisable seul.
+
+## 4. Approches envisagées
+
+**A — le plan est une note Markdown que Claude réécrit.** À chaque export, Claude reçoit la note du plan et le nouveau résumé, et renvoie la note corrigée. Simple à construire, mais une note réécrite en bloc est invérifiable ligne à ligne et rien ne garantit la cohérence des étiquettes. Écartée.
+
+**B — le plan est une donnée structurée, la note est générée.** Le plan vit dans un `plan.json` par cours, hors du vault. Claude ne réécrit jamais le plan : il propose des opérations précises, affichées une par une dans le menu, acceptées ou refusées par Vincent. « Mettre à jour » génère les notes dans `SmartExplorer\Plan\`. Plus long à construire, mais chaque changement est petit, lisible et réversible. **Retenue par Vincent le 22.11.2026.**
+
+**C — étiquettes seules et vue Dataview dans Obsidian.** Gratuit, sans écriture, mais ne représente ni « prévu contre fait », ni les changements de structure, ni la place pour trancher. Écartée.
+
+## 5. Vue d'ensemble
+
+```
+Brave : page Moodle du cours ──[Planifier]──▶ relais : cartographier (script, sans IA)
+                                                  │  carte.json (par cours), différences depuis la dernière fois
+                                                  ▼
+Brave : PDF / page ──[Convertir]──▶ conversion ──▶ résumé (claude -p, modèle léger)
+                                                  │  resume_contenu.json dans la fiche du document
+                                                  ▼
+                                        réconciliation (claude -p) ──▶ propositions d'opérations sur plan.json
+                                                  │
+                        menu, onglet Plan : accepter / refuser chaque proposition, trancher les divergences
+                                                  │
+                                 [Mettre à jour] ──▶ Placer génère et remplace, dans <vault>\SmartExplorer\Plan\ :
+                                                     « Moodle — <cours>.md » et « Plan — <cours>.md »
+```
+
+Dossier de travail par cours : `Documents\Obsidian-Arrivée\cours\<slug du cours>\` avec `carte.json`, `plan.json`, `historique\` (une copie datée de chaque carte et de chaque plan), `journal.log`.
+
+Lien entre un cours Moodle et un cours du vault : à la première cartographie, le relais propose un cours du vault (fonction `proposer_cours` existante, sur le nom du cours Moodle), Vincent confirme dans le menu, le choix est écrit dans `carte.json`. Le `slug` est le nom du cours du vault nettoyé (`nettoyer_nom`).
+
+## 6. Chantier 1 — la carte Moodle
+
+### 6.1 Capture et analyse
+
+- Dans l'onglet Envoyer, un bouton **Planifier** apparaît quand l'adresse de l'onglet actif contient `/course/view.php`. Ailleurs il est absent.
+- Le clic capture le HTML de la page (mécanisme de capture web existant, images exclues) et l'envoie au relais, action `cartographier`.
+- Le relais analyse le HTML en Python stdlib (`html.parser`). Éléments attendus sur Moodle 4 :
+  - section : `li.section` (ou `li[data-for="section"]`), identifiant `data-id` ou `id="section-N"`, titre dans `.sectionname` ou `h3`, résumé dans `.summarytext` ;
+  - activité : `li.activity` avec `data-id` (course module id, **cmid**, stable), type dans la classe `modtype_<type>` (`resource`, `url`, `folder`, `page`, `assign`, `quiz`, `forum`, `label`, `book`, `lesson`, `hvp`, autres), nom dans `.activityname a` ou `.instancename`, adresse dans le lien `mod/<type>/view.php?id=<cmid>`, dates dans `.activity-dates` (texte brut, par exemple « À rendre : lundi 1 décembre 2025, 23:59 »), description dans `.activity-altcontent` ou `.contentafterlink` ;
+  - liens dans les résumés de section et dans les descriptions (adresses `href`), fichiers directs (`pluginfile.php`).
+- Le constructeur enregistre une page réelle en HTML (fournie par Vincent : Ctrl+S, « Page web complète », déposée dans `tests\moodle\`) et vérifie ces sélecteurs avant d'écrire le parseur. Le fichier de test est anonymisé de tout nom de personne avant d'être committé, ou exclu du dépôt.
+- Si la page ne contient aucune section ou aucune activité, le relais répond une erreur lisible : « Cette page ne ressemble pas à une page de cours Moodle. »
+
+### 6.2 `carte.json`
+
+```json
+{
+  "cours_moodle": {"id": 12345, "nom": "Fiscalité des entreprises", "url": "https://moodle.unil.ch/course/view.php?id=12345"},
+  "cours_vault": "MAS1_Séminaire de restructuration",
+  "derniere_carte": "2026-11-22T10:15:00",
+  "sections": [{"id": "s-1", "ordre": 1, "titre": "Semaine 1 — Introduction", "resume": "...", "liens": ["https://..."]}],
+  "ressources": {
+    "98765": {
+      "cmid": 98765, "type": "resource", "nom": "Slides séance 1", "url": "https://moodle.unil.ch/mod/resource/view.php?id=98765",
+      "section": "s-1", "dates": ["Ouvert le : 15 septembre 2025"], "description": "",
+      "premiere_vue": "2026-09-16T...", "derniere_vue": "2026-11-22T...", "disparue_le": null,
+      "etat": {"recu": "20261118-143012-ab12", "place": "SmartExplorer/Slides séance 1.md", "copie_vault": null}
+    }
+  },
+  "differences": [{"date": "2026-11-22T...", "type": "nouvelle|disparue|deplacee|renommee|date_changee", "cmid": 98765, "detail": "..."}]
+}
+```
+
+- La clé d'une ressource est son **cmid**. Une ressource qui n'apparaît plus est marquée `disparue_le`, jamais effacée.
+- Les différences sont calculées par rapport à la carte précédente et conservées ; l'historique garde chaque carte datée.
+
+### 6.3 État de chaque ressource (liste de contrôle)
+
+Trois niveaux, calculés par le relais sans IA, à chaque cartographie et à chaque ouverture de l'onglet Plan :
+
+1. **reçue** : une fiche de document porte le même `cmid` (voir 6.5) ou la même adresse source (`fiche.source.url`, déjà enregistrée pour les PDF et pages).
+2. **placée** : cette fiche est à l'état `place` ; le chemin de la note placée est connu.
+3. **copie dans le vault** (branche de Vincent) : une note du vault, hors `SmartExplorer`, porte la propriété `source:` égale à l'adresse Moodle de la ressource, ou la propriété `moodle: <cmid>`. Le relais lit seulement l'en-tête YAML des notes du vault (lecture seule, cache indexé par date de modification). Une ressemblance de nom sans propriété n'est jamais comptée ; elle est seulement proposée en gris : « ressemble à : <note> ».
+
+### 6.4 Note générée « Moodle — <cours>.md »
+
+```
+---
+type: carte-moodle
+cours: "MAS1_Séminaire de restructuration"
+source: "https://moodle.unil.ch/course/view.php?id=12345"
+mise_a_jour: "22.11.2026 10:15"
+---
+# Moodle — MAS1 Séminaire de restructuration
+
+> 14 ressources · 11 reçues · 9 placées · **3 à envoyer**
+
+## À envoyer
+- [ ] [Lecture obligatoire chap. 4](https://moodle.unil.ch/mod/resource/view.php?id=98770) — Semaine 5, PDF
+- [ ] ...
+
+## Semaine 1 — Introduction
+- [x] Slides séance 1 → [[Slides séance 1]] · placée le 18.11.2026
+- [x] Syllabus → [[Syllabus Fiscalité]] · copie dans le vault
+- [ ] Vidéo d'introduction — lien externe, non convertible
+
+## Semaine 2 — ...
+
+## Changements depuis la dernière carte (15.11.2026)
+- Nouvelle : « Corrigé exercice 3 » en Semaine 4
+- Déplacée : « TVA » de Semaine 6 à Semaine 9
+```
+
+Les types non convertibles (`forum`, `quiz`, `assign` sans fichier, `url` externe) sont listés avec leur nature et jamais comptés dans « à envoyer » ; les devoirs gardent leur date de rendu en clair.
+
+### 6.5 Lien entre un export et une ressource Moodle
+
+- Quand Vincent clique **Convertir** sur un PDF ou une page ouverte depuis Moodle, l'extension transmet l'adresse de la page d'origine (déjà le cas) et, si elle le connaît, le `cmid`. Le relais l'écrit dans la fiche : `fiche.moodle = {"cmid": ..., "cours": <slug>}`.
+- Comment l'extension connaît le `cmid` (choix du concepteur, après la réponse de Vincent : le PDF s'ouvre soit directement, soit après un onglet intermédiaire) : `fond.js` écoute les navigations (permission `webNavigation`, événement `onBeforeNavigate`, qui voit l'adresse `mod/<type>/view.php?id=<cmid>` même quand Moodle redirige aussitôt vers le fichier `pluginfile.php`). Il tient une table onglet → dernier `cmid` vu dans `chrome.storage.session` (survit au redémarrage du service worker). Un onglet ouvert depuis un autre hérite du `cmid` de son ouvreur (`openerTabId`). Le bouton **Ouvrir** de l'onglet Plan écrit lui-même le `cmid` de l'onglet qu'il crée. Si aucun `cmid` n'est connu, la fiche n'en a pas et le rattachement manuel du dernier alinéa s'applique.
+- Pour un **dossier Moodle** (`folder`, un `cmid` pour plusieurs fichiers), la ressource garde une liste de fichiers (nom et adresse `pluginfile.php`, lus dans la section si le dossier est affiché en ligne, sinon à la première ouverture de `mod/folder/view.php` par Vincent, captée par le même écouteur) et `etat.recu` devient une liste de fiches, une par fichier reçu, rapprochées par nom de fichier source. Le dossier est « complet » quand tous ses fichiers connus sont reçus ; la note « Moodle — » liste les fichiers du dossier en sous-points. Choix du concepteur.
+- Placer pose la propriété `moodle: <cmid>` sur la note placée, en plus de `cours`, `conversion`, `titre`, `url`.
+- Depuis l'onglet Plan, chaque ressource « à envoyer » a un bouton **Ouvrir** qui ouvre son adresse Moodle dans un nouvel onglet ; Vincent clique ensuite Convertir normalement. Le `cmid` suit.
+- Pour les fichiers déjà convertis avant cette version (sans `cmid`), l'onglet Plan propose un rattachement manuel : « Cette ressource correspond à … » avec la liste des notes placées du même cours.
+
+### 6.6 Menu, onglet Plan (partie chantier 1)
+
+- Liste des cours cartographiés, avec pour chacun : date de la dernière carte, compteurs (reçues / placées / à envoyer), bouton **Mettre à jour** actif si la note générée est plus ancienne que la carte ou le plan.
+- Détail d'un cours : les différences depuis la dernière mise à jour, puis la liste « À envoyer » avec boutons **Ouvrir**.
+- **Mettre à jour** envoie l'action `mettre_a_jour` au relais : Placer génère les notes dans un dossier temporaire hors du vault, puis les remplace d'un coup dans `<vault>\SmartExplorer\Plan\` (`os.replace`). Le journal note chaque mise à jour. Si `SmartExplorer\Plan\` n'existe pas, Placer le crée.
+
+### 6.7 Règle de remplacement de Placer
+
+Placer accepte de **remplacer** un fichier seulement si : le chemin est sous `<vault>\SmartExplorer\Plan\`, le nom est exactement « Moodle — <cours>.md » ou « Plan — <cours>.md » pour un cours connu, et le fichier existant porte la propriété `type: carte-moodle` ou `type: plan-cours` (un fichier étranger n'est jamais écrasé ; dans ce cas Placer refuse avec un message). Toute autre écriture reste en mode « ajout seulement ».
+
+## 7. Chantier 2 — le résumé à l'export
+
+### 7.1 Déclenchement
+
+- À la fin d'une conversion réussie (document ou page), `convertir.py` lance un second `claude -p`, détaché, action « résumer ». Le résumé s'attache à la fiche quand il arrive.
+- La note peut être placée sans attendre le résumé. Placer ne retouche jamais une note déjà placée (règle « ajout seulement » hors de `SmartExplorer\Plan\`) : si la note est placée avant la fin du résumé, les étiquettes du résumé manquent sur la note et ne figurent que dans le plan ; le menu l'indique sur la carte archivée (« résumé arrivé après le placement »). Pour éviter ce cas, la carte prête affiche « Résumé en cours… » tant qu'il n'est pas arrivé, le bouton Envoyer restant actif.
+- Cours connu au moment du résumé (choix du concepteur) : si la fiche porte `moodle.cours` (document ouvert depuis une page Moodle déjà cartographiée), le résumé reçoit le vocabulaire du `plan.json` de ce cours. Sinon le résumé se fait sans vocabulaire et tous les sujets sont `connu: false`. La **réconciliation du plan (chantier 3) ne part qu'au clic Envoyer**, lancée par le relais dans `action_placer`, quand le cours est fixé pour de bon ; elle ne dépend donc jamais d'un cours deviné. Si Vincent choisit au placement un cours différent de `moodle.cours`, le relais le note dans le journal et la réconciliation utilise le cours choisi.
+- Modèle : `config.modele_resume`, par défaut un modèle léger (Haiku ou Sonnet de la génération courante, laissé au constructeur avec un essai de coût sur deux documents). Entrée : le texte Markdown de la note seulement (sans images), tronqué au-delà de 60'000 caractères avec mention.
+
+### 7.2 Sortie `resume_contenu.json` (dans `travail\` de la fiche)
+
+```json
+{
+  "nature": "cours|syllabus|lecture|cas|exercice|corrige|article|autre",
+  "resume": "5 à 10 lignes : ce que c'est, ce qu'il couvre, pour quoi il sert dans le cours",
+  "sujets": [{"titre": "Impôt sur le revenu", "connu": true}, {"titre": "Fraude carrousel", "connu": false}],
+  "seance": {"numero": 3, "date": "06.10.2025", "indice": "« Séance 3 » en page 1"},
+  "structure_annoncee": [{"ordre": 1, "titre": "Introduction", "seances": [1]}, ...],
+  "position": "« Où en sommes-nous » page 2 : parties 1 et 2 faites, partie 3 commence",
+  "renvois": ["mentionne le chapitre 4 du code", "renvoie aux slides de la séance 1"],
+  "divergences": ["la partie « TVA » annoncée en séance 6 n'est pas mentionnée"]
+}
+```
+
+- `sujets` : Claude reçoit la liste des parties déjà dans `plan.json` du cours (titres et identifiants) et doit d'abord réutiliser ce vocabulaire (`connu: true`) ; tout nouveau sujet est marqué `connu: false`.
+- `structure_annoncee` n'est remplie que si le document annonce un plan (syllabus, première séance, sommaire). `position` que s'il contient un « où en sommes-nous ».
+
+### 7.3 Étiquettes posées par Placer
+
+En plus des propriétés existantes : `nature`, `seance` (numéro), `date_seance`, `sujets` (liste), `moodle` (cmid), `resume` (le paragraphe, entre guillemets). Toutes viennent de la fiche ; Vincent peut corriger `nature`, `seance` et `sujets` dans la carte prête du menu avant d'envoyer (champs texte pré-remplis).
+
+## 8. Chantier 3 — le plan du cours
+
+### 8.1 `plan.json`
+
+```json
+{
+  "cours_vault": "MAS1_Séminaire de restructuration",
+  "parties": [
+    {"id": "p1", "ordre": 1, "titre": "Introduction et principes", "parent": null,
+     "prevu": [1], "fait": [1, 2], "statut": "fait|en_cours|prevu|repousse|supprime",
+     "ressources": [{"ref": "fiche:20261118-143012-ab12", "role": "support|lecture|complement|exercice", "note": "aussi utile en partie 4"}],
+     "source_annonce": "fiche:... (syllabus, p. 2)"}
+  ],
+  "seances": [{"numero": 1, "date": "15.09.2025", "titre": "Introduction", "fiche": "20261118-..."}],
+  "journal": [{"date": "15.11.2026", "texte": "« TVA » passe de la séance 6 à la séance 9", "source": "fiche:... (S05, p. 2)", "decision": "acceptée"}],
+  "propositions": [ ... opérations en attente, voir 8.2 ... ]
+}
+```
+
+### 8.2 Réconciliation : propositions d'opérations
+
+- Au clic **Envoyer** (placement), le relais lance en arrière-plan un `claude -p`, action « réconcilier », avec `plan.json` du cours choisi et `resume_contenu.json` de la fiche en entrée (jamais le vault). Si le résumé n'est pas encore arrivé, la réconciliation attend sa fin (même processus détaché, qui enchaîne). Modèle : `config.modele_plan`, par défaut le modèle de conversion (raisonnement nécessaire). Si `plan.json` n'existe pas et que le résumé n'a pas de `structure_annoncee`, la réconciliation est sautée et le menu indique « Plan : en attente d'un syllabus ou d'une première séance ».
+- Sortie : une liste d'opérations, chacune avec une justification en une phrase et l'extrait du document qui la fonde :
+  - `ajouter_partie {titre, ordre, parent, prevu}`
+  - `renommer_partie {id, titre}`
+  - `deplacer_partie {id, ordre, parent}`
+  - `marquer_fait {id, seance}`
+  - `rattacher_ressource {id, ref, role, note}`
+  - `ajouter_seance {numero, date, titre, fiche}`
+  - `divergence {id, constat, lectures: [{type: "sous_point|repousse|supprime|autre", detail}], lecture_proposee}`
+- Rien n'est appliqué automatiquement. Les opérations vont dans `propositions`.
+
+### 8.3 Validation dans le menu
+
+- L'onglet Plan montre, par cours, les propositions en attente, une carte par opération : la phrase en clair (« Rattacher “Code fiscal chap. 3” à la partie 4 (lecture) »), la justification, l'extrait, boutons **Accepter** / **Refuser**. Pour une divergence : les trois lectures en boutons (« Sous-point de la partie 2 », « Repoussée », « Supprimée ») plus « Ignorer pour l'instant ».
+- Une opération acceptée est appliquée à `plan.json` par script, et une ligne va au journal avec la décision. Une refusée est archivée avec la mention « refusée » pour que la même ne soit pas reproposée (la réconciliation reçoit la liste des refus récents).
+- **Mettre à jour** (le même bouton qu'au chantier 1) régénère les deux notes.
+
+### 8.4 Note générée « Plan — <cours>.md »
+
+```
+---
+type: plan-cours
+cours: "MAS1_Séminaire de restructuration"
+mise_a_jour: "22.11.2026 10:15"
+---
+# Plan — MAS1 Séminaire de restructuration
+
+> 7 parties · 3 faites · 1 en cours · 1 repoussée · 2 propositions en attente dans SmartExplorerOBS
+
+## 1. Introduction et principes ✅
+> **Prévu :** séance 1. **Fait :** séances 1 et 2.
+> **Supports :** [[S01 Introduction]], [[S02 Principes]]
+> **Lectures :** [[Code fiscal — chap. 3]] (aussi utile en partie 4)
+> **Résumé :** une ligne reprise des résumés des supports.
+
+## 2. Impôt sur le revenu ⏳
+> **Prévu :** séances 2 et 3. **Fait :** séance 3, en cours.
+> ...
+
+## 6. TVA ↪ repoussée à la séance 9
+> ...
+
+## Séances
+| N° | Date | Titre | Support | Parties traitées |
+|---|---|---|---|---|
+| 1 | 15.09.2025 | Introduction | [[S01 Introduction]] | 1 |
+
+## Changements de structure
+- 15.11.2026 — « TVA » passe de la séance 6 à la séance 9 (annoncé dans [[S05]], p. 2). Acceptée.
+```
+
+Les liens `[[...]]` pointent vers les notes placées (nom de fichier connu de la fiche). Une ressource reçue mais non placée est écrite en texte simple avec « (non placée) » ; une ressource non reçue avec son lien Moodle.
+
+## 9. Sécurité et coût
+
+- Cartographie, liste de contrôle, application des opérations, génération des notes : scripts sans IA, gratuits.
+- Résumé : un appel léger par document. Réconciliation : un appel par document ayant un résumé. Les deux sont mesurés (durée, coût) et ajoutés à `suivi.csv` avec leur type (`resume`, `plan`), et affichés dans l'archive à côté du coût de conversion.
+- Les trois appels Claude travaillent dans le dossier de la fiche ou du cours sous Obsidian-Arrivée, en lecture-écriture limitée (mêmes garde-fous que la conversion : `--add-dir`, règle « ne lis et n'écris jamais en dehors de … »).
+- Le relais ne lit dans le vault que les en-têtes YAML (liste de contrôle), jamais le corps des notes.
+
+## 10. Ordre de livraison et tests
+
+1. **Chantier 1** : parseur Moodle + `carte.json` + état des ressources + note « Moodle — » + onglet Plan (liste, Ouvrir, Mettre à jour) + règle de remplacement de Placer. Tests : parseur sur la page de test, différences entre deux cartes, états reçue/placée/copie, refus de remplacer un fichier étranger, génération de la note.
+2. **Chantier 2** : résumé après conversion + étiquettes + affichage et correction dans la carte prête. Tests : faux Claude renvoyant un `resume_contenu.json`, propriétés posées, cas « résumé après placement ».
+3. **Chantier 3** : `plan.json`, réconciliation, cartes de propositions, application, note « Plan — ». Tests : application de chaque type d'opération, refus mémorisés, divergence à trois lectures, génération.
+
+Le faux Claude de `tests\` est étendu pour répondre aux trois consignes selon un argument. Chaque chantier se termine par un essai réel sur un cours de Vincent.
+
+## 11. Choix du concepteur à vérifier par Vincent
+
+Ces points n'ont pas été discutés ; ils sont marqués « choix du concepteur » dans le texte.
+
+1. Le `cmid` est capté par un écouteur de navigation (`webNavigation`), avec héritage de l'onglet ouvreur (6.5).
+2. Un dossier Moodle est une ressource à plusieurs fichiers, complète quand tous sont reçus (6.5).
+3. Le résumé part dès la conversion, avec le vocabulaire du plan seulement si le cours est déjà connu ; la réconciliation ne part qu'au clic Envoyer (7.1, 8.2).
+4. Les notes générées sont les seules que Placer peut remplacer, sous condition de nom, de dossier et de propriété `type` (6.7).
+5. Sans `plan.json`, la note « Plan — » n'est pas générée et le menu indique « en attente d'un syllabus ou d'une première séance » (8.2).
+
+## 12. Laissé au constructeur
+
+- Sélecteurs HTML exacts après lecture de la page de test ; stratégie de repli si Moodle change de thème (au minimum : liens `mod/*/view.php?id=` et titres de section).
+- Formulation finale des trois consignes (`CONSIGNE_RESUME`, `CONSIGNE_PLAN`) dans l'esprit des consignes existantes.
+- Choix du modèle léger par défaut pour le résumé, après mesure du coût sur deux documents.
+- Mise en page détaillée de l'onglet Plan dans `menu.html` / `menu.css`, dans le style existant.
+- Format du cache des en-têtes YAML du vault.
