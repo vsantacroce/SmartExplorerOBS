@@ -193,6 +193,38 @@ except placer.Refus: verif("refus : type différent", open(dest_plan, encoding="
 avant = open(dest, encoding="utf-8").read()
 try: placer.placer_genere(CFG, "MAS1_IA", {nom: md.replace("**0 à envoyer**", "**9 à envoyer**"), nom_plan: md}); verif("tout ou rien", False)
 except placer.Refus: verif("tout ou rien", open(dest, encoding="utf-8").read() == avant)
+# type: cherché dans l'en-tête YAML seulement, pas dans le corps
+sans_entete = "# Mes notes\n\ntype: carte-moodle\n"
+open(etranger, "w", encoding="utf-8").write(sans_entete)
+try: placer.placer_genere(CFG, "MAS1_Séminaire de restructuration", {os.path.basename(etranger): md.replace("MAS1_IA", "MAS1_Séminaire de restructuration")}); verif("refus : type: dans le corps, sans en-tête", False)
+except placer.Refus: verif("refus : type: dans le corps, sans en-tête", open(etranger, encoding="utf-8").read() == sans_entete)
+# Plan\ en jonction vers un dossier hors de SmartExplorer : refusé, rien n'est écrit dehors
+import _winapi
+plan_dir = os.path.join(VAULT, "SmartExplorer", "Plan")
+dehors = os.path.join(BASE, "dehors")
+os.makedirs(dehors)
+os.replace(plan_dir, plan_dir + "_reel")
+try:
+    _winapi.CreateJunction(dehors, plan_dir)
+    try: placer.placer_genere(CFG, "MAS1_IA", {nom: md}); verif("refus : Plan en jonction hors du dépôt", False)
+    except placer.Refus: verif("refus : Plan en jonction hors du dépôt", os.listdir(dehors) == [], os.listdir(dehors))
+finally:
+    if os.path.isdir(plan_dir):
+        os.rmdir(plan_dir)                       # retire la jonction seulement
+    os.replace(plan_dir + "_reel", plan_dir)
+# Placer pose la propriété moodle: sur la note placée (spec 6.5)
+def livrer(ident, texte, **champs):
+    poser_fiche(ident, etat="prete", **champs)
+    os.makedirs(commun.dossier(CFG, ident, "livraison"))
+    open(commun.dossier(CFG, ident, "livraison", "note.md"), "w", encoding="utf-8").write(texte)
+livrer("20261123-100000-a020", "---\ntitre: \"x\"\n---\n\n# x\n", url="https://moodle.test/pluginfile.php/9/a.pdf", moodle={"cmid": "104", "cours": "MAS1_IA"})
+placer.placer(CFG, "20261123-100000-a020", "Note Moodle", "MAS1_IA")
+texte_place = open(os.path.join(VAULT, "SmartExplorer", "Note Moodle.md"), encoding="utf-8").read()
+verif("placer : propriété moodle posée", 'moodle: "104"' in placer.lire_proprietes(texte_place)[0], texte_place[:200])
+livrer("20261123-100000-a021", "---\ntitre: \"y\"\n---\n\n# y\n")
+placer.placer(CFG, "20261123-100000-a021", "Note sans Moodle", "MAS1_IA")
+verif("placer : pas de propriété moodle sans ressource Moodle", "moodle:" not in open(os.path.join(VAULT, "SmartExplorer", "Note sans Moodle.md"), encoding="utf-8").read())
+
 
 # Pages réelles (hors dépôt) : seulement si présentes
 REEL = os.path.join(ICI, "moodle")

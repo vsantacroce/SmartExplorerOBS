@@ -9,7 +9,7 @@ Règles fixes :
      Si un nom existe déjà, Placer s'arrête et le dit.
      Seule exception, bornée (placer_genere) : « Moodle — <cours>.md » et « Plan — <cours>.md »
      dans <vault>/<dossier_depot>/Plan, remplaçables seulement si le fichier existant porte
-     la même propriété `type:` (carte-moodle ou plan-cours).
+     la même propriété `type:` dans son en-tête YAML (carte-moodle ou plan-cours).
   4. Chaque placement est journalisé.
 """
 import os
@@ -122,7 +122,11 @@ def preparer(cfg, fiche, nom, cours):
     if fiche.get("url"):
         if not any(re.match(r"url\s*:", l) for l in entete):
             poser_propriete(entete, "url", fiche["url"])
-    texte = "---\n" + "\n".join(entete) + "\n---\n\n" + corps
+    m = fiche.get("moodle")
+    cmid = str(m.get("cmid") or "") if isinstance(m, dict) else ""
+    if re.fullmatch(r"[0-9]{1,12}", cmid):                       # ressource Moodle d'origine (spec 6.5)
+        poser_propriete(entete, "moodle", cmid)
+    texte ="---\n" + "\n".join(entete) + "\n---\n\n" + corps
     with open(chemin_note, "w", encoding="utf-8") as f:
         f.write(texte)
 
@@ -330,7 +334,8 @@ def placer_genere(cfg, slug, textes):
         raise Refus("cours inconnu dans le vault : " + str(slug))
     autorises = {"Moodle — " + slug + ".md", "Plan — " + slug + ".md"}
     vault = os.path.realpath(cfg["vault"])
-    dossier = os.path.join(vault, cfg["dossier_depot"], "Plan")
+    depot = os.path.join(vault, cfg["dossier_depot"])
+    dossier = os.path.join(depot, "Plan")
     prevus = []
     for nom, texte in textes.items():
         if nom not in autorises:
@@ -339,15 +344,16 @@ def placer_genere(cfg, slug, textes):
         if not type_:
             raise Refus("« " + nom + " » n'est pas une note générée (type: carte-moodle ou plan-cours attendu)")
         dest = os.path.join(dossier, nom)
-        if not _dans(dest, dossier):
+        if not _dans(dest, dossier) or not _dans(dest, depot):      # Plan\ en jonction vers ailleurs : refusé
             raise Refus("destination hors du dossier " + os.path.join(cfg["dossier_depot"], "Plan"))
         if os.path.exists(dest):
             try:
                 with open(dest, "rb") as f:
-                    debut = f.read(2048).decode("utf-8", errors="replace")
+                    debut = f.read(8192).decode("utf-8", errors="replace")
             except OSError as e:
                 raise Refus("« " + nom + " » existe déjà et n'est pas lisible : " + str(e))
-            if not re.search(r"^type:\s*" + re.escape(type_) + r"\s*$", debut, flags=re.M):
+            entete, _ = lire_proprietes(debut)                       # en-tête YAML seulement, jamais le corps
+            if not any(re.fullmatch(r"type:\s*" + re.escape(type_) + r"\s*", l) for l in entete):
                 raise Refus("« " + nom + " » existe déjà dans " + os.path.join(cfg["dossier_depot"], "Plan")
                             + " et n'est pas une note générée du même type : rien n'est remplacé")
         prevus.append((nom, texte, dest))
