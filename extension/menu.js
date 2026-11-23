@@ -165,7 +165,7 @@ function blocResume(d, f) {
   champs.className = "champs-resume";
   const nat = document.createElement("select");
   for (const n of NATURES) { const o = document.createElement("option"); o.value = n; o.textContent = n; if (n === c.nature) o.selected = true; nat.appendChild(o); }
-  const seance = document.createElement("input"); seance.type = "text"; seance.inputMode = "numeric"; seance.maxLength = 1; seance.placeholder = "1 à 4";
+  const seance = document.createElement("input"); seance.type = "text"; seance.inputMode = "numeric"; seance.maxLength = 4; seance.placeholder = "ex. 10";
   const date = document.createElement("input"); date.type = "text"; date.placeholder = "JJ.MM.AAAA";
   const sujets = document.createElement("input"); sujets.type = "text";
   sujets.value = (c.sujets || []).map((s) => s.titre).filter(Boolean).join(", ");
@@ -223,7 +223,7 @@ function cartePrete(f) {
     if (sansResume) msg.sans_resume = true;
     else if (f.contenu_etat === "pret") {
       const date = $(".res-date", d).value.trim(), sea = $(".res-seance", d).value.trim();
-      if (sea && !/^[1-4]$/.test(sea)) { poserStatut(st, "Séance : un chiffre de 1 à 4 attendu.", "err"); verifier(); return; }
+      if (sea && !/^[0-9]{1,4}$/.test(sea)) { poserStatut(st, "Séance : un nombre de 1 à 4 chiffres attendu.", "err"); verifier(); return; }
       if (date && !FORMAT_DATE.test(date)) { poserStatut(st, "Date de la séance : format JJ.MM.AAAA attendu.", "err"); verifier(); return; }
       msg.etiquettes = etiquettesSaisies(d);
     }
