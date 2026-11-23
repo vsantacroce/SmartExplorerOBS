@@ -521,17 +521,25 @@ def besoin_structure(d):
 
 def lots_diapo(travail, source, chemin_charte):
     """Crée les lots de l'Agent Diapo (après l'Agent Images : les cellules de tableaux en sont exclues)."""
-    charte = yaml.safe_load(open(chemin_charte, encoding="utf-8"))
+    with open(chemin_charte, encoding="utf-8") as f:
+        charte = yaml.safe_load(f)
     index_chemin = os.path.join(travail, "lots", "index.json")
-    index = [x for x in json.load(open(index_chemin, encoding="utf-8")) if "agent_diapo" not in os.path.basename(x)]
-    json.dump(index, open(index_chemin, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
-    for ancien in glob.glob(os.path.join(travail, "lots", "agent_diapo_*")):   # relance : anciens lots remplacés
-        shutil.rmtree(ancien)
+    # relance : anciens lots remplacés ; les lots de l'Agent Formules dépendent de la sortie de l'Agent Diapo,
+    # ils partent aussi (index filtré écrit avant de supprimer les dossiers)
+    aval = ("agent_diapo", "agent_formules")
+    with open(index_chemin, encoding="utf-8") as f:
+        index = [x for x in json.load(f) if not os.path.basename(x).startswith(aval)]
+    with open(index_chemin, "w", encoding="utf-8") as f:
+        json.dump(index, f, ensure_ascii=False, indent=1)
+    for prefixe in aval:
+        for ancien in glob.glob(os.path.join(travail, "lots", prefixe + "_*")):
+            shutil.rmtree(ancien)
     inv, rejets, s = charger(travail)
     pptx = source.lower().endswith((".pptx", ".ppt"))
     diapos, _, _ = contenu_diapos(inv, rejets, s, source, pptx)
     choisies = [d for d in diapos if besoin_structure(d)]
-    regles = open(os.path.join(ICI, "..", charte["agents"]["agent_diapo"]["instructions"]), encoding="utf-8").read()
+    with open(os.path.join(ICI, "..", charte["agents"]["agent_diapo"]["instructions"]), encoding="utf-8") as f:
+        regles = f.read()
     schema = json.dumps(charte["agents"]["agent_diapo"]["schema"], ensure_ascii=False, indent=1)
     for k in range(0, len(choisies), LOT_DIAPO):
         dossier = os.path.join(travail, "lots", f"agent_diapo_{k // LOT_DIAPO + 1:02d}")
@@ -557,11 +565,13 @@ def lots_diapo(travail, source, chemin_charte):
         lignes += ["Les chemins d'images sont relatifs à ce dossier : " + os.path.abspath(dossier), "",
                    "## Schéma de sortie (JSON Schema)", "", "```json", schema, "```", "",
                    f"Écris ta réponse, et rien d'autre, dans : {os.path.abspath(os.path.join(dossier, 'sortie.json'))}"]
-        open(os.path.join(dossier, "consigne.md"), "w", encoding="utf-8").write("\n".join(lignes))
-        json.dump({"agent": "agent_diapo", "zones": [e[0] for e in entrees], "blocs": blocs_lot},
-                  open(os.path.join(dossier, "lot.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+        with open(os.path.join(dossier, "consigne.md"), "w", encoding="utf-8") as f:
+            f.write("\n".join(lignes))
+        with open(os.path.join(dossier, "lot.json"), "w", encoding="utf-8") as f:
+            json.dump({"agent": "agent_diapo", "zones": [e[0] for e in entrees], "blocs": blocs_lot}, f, ensure_ascii=False, indent=1)
         index.append(dossier)
-    json.dump(index, open(index_chemin, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    with open(index_chemin, "w", encoding="utf-8") as f:
+        json.dump(index, f, ensure_ascii=False, indent=1)
     print(json.dumps({"diapositives_a_structurer": [d["u"]["page"] for d in choisies],
                       "lots_diapo": (len(choisies) + LOT_DIAPO - 1) // LOT_DIAPO}, ensure_ascii=False))
 

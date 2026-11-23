@@ -786,7 +786,12 @@ def main():
                     else:                       # texte de la zone sans surlignage : le LaTeX le remplace, il est comparé à lui
                         origine = textes[zid]
                         nom_f = nom_verifie(f.get("nom"), origine, titre_c)
-                        bloc, raison = encadre_formule(nom_f, f, origine)
+                        # surlignage manuscrit sur la zone : le LaTeX le ferait disparaître → refus, la capture le garde
+                        surligne = bool(plages[zid])
+                        if surligne:
+                            bloc, raison = None, "surlignage manuscrit sur la formule"
+                        else:
+                            bloc, raison = encadre_formule(nom_f, f, origine)
                         capture = None
                         if bloc is None:        # refusée : capture de la zone (marge 8), créée seulement dans ce cas
                             captures_page[u["page"]] = captures_page.get(u["page"], 0) + 1
@@ -794,7 +799,10 @@ def main():
                             x0, y0, x1, y1 = z["bbox"]
                             img.crop((max(0, x0 - 8), max(0, y0 - 8), min(img.width, x1 + 8), min(img.height, y1 + 8))) \
                                 .save(os.path.join(racine, dossier_img, capture))
-                            bloc, raison = encadre_formule(nom_f, f, origine, capture)
+                            if surligne:        # f = None : encadré de capture, la raison reste celle du surlignage
+                                bloc = encadre_formule(nom_f, None, origine, capture)[0]
+                            else:
+                                bloc, raison = encadre_formule(nom_f, f, origine, capture)
                         ajouter(bloc)
                         rapport.setdefault("formules", []).append({"zone": zid, "page": u["page"], "accepte": capture is None,
                                                                    "a_verifier": raison, "nom": nom_f,
@@ -889,7 +897,8 @@ def main():
             for fi in fichiers:
                 p = os.path.join(base, fi)
                 zf.write(p, os.path.relpath(p, racine))   # note et dossier d'images à la racine du ZIP
-    json.dump(rejets, open(os.path.join(a.travail, "livraison", "rejets_final.json"), "w"), ensure_ascii=False, indent=1)
+    with open(os.path.join(a.travail, "livraison", "rejets_final.json"), "w", encoding="utf-8") as f:   # lu en UTF-8 par controle.py
+        json.dump(rejets, f, ensure_ascii=False, indent=1)
     rapport["note"], rapport["dossier"], rapport["dossier_images"] = nom_note, os.path.basename(racine), dossier_img
     rapport["plan_document"] = [d["item"] for d in s["agent_plan"]]
     json.dump(rapport, open(os.path.join(a.travail, "livraison", "rapport.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)

@@ -665,6 +665,112 @@ finally:
     if W6:
         shutil.rmtree(W6, ignore_errors=True)
 
+# ───────── Tâche 6 : corrections après relecture (lots, consignes, surlignage, OCR, UTF-8) ─────────
+import contextlib, io
+# B1 : --lots-diapo retire aussi les lots de l'Agent Formules (en aval), index filtré écrit avant les suppressions
+W7 = tempfile.mkdtemp()
+_orig7 = (assemble_slides.charger, assemble_slides.contenu_diapos, shutil.rmtree)
+try:
+    lots7 = os.path.join(W7, "lots")
+    noms7 = ["agent_texte_01", "agent_diapo_01", "agent_formules_01", "agent_formules_02"]
+    for n in noms7:
+        os.makedirs(os.path.join(lots7, n))
+    with open(os.path.join(lots7, "index.json"), "w", encoding="utf-8") as f:
+        json.dump([os.path.join(lots7, n) for n in noms7], f)
+    vus7 = []                                       # (dossier supprimé, index au moment de la suppression)
+    def rm7(p, *a, **k):
+        vus7.append((os.path.basename(p), index5(W7)))
+        _orig7[2](p, *a, **k)
+    assemble_slides.charger = lambda t: (None, None, {})
+    assemble_slides.contenu_diapos = lambda *a: ([], None, None)
+    shutil.rmtree = rm7
+    with contextlib.redirect_stdout(io.StringIO()):
+        assemble_slides.lots_diapo(W7, "essai.pdf", CH5)
+    shutil.rmtree = _orig7[2]
+    verif("T6 B1 --lots-diapo : lots agent_diapo et agent_formules retirés de l'index", index5(W7) == ["agent_texte_01"], index5(W7))
+    verif("T6 B1 --lots-diapo : dossiers retirés du disque", sorted(os.listdir(lots7)) == ["agent_texte_01", "index.json"], os.listdir(lots7))
+    verif("T6 B1 index filtré écrit avant chaque suppression", len(vus7) == 3 and all(n not in idx for n, idx in vus7), vus7)
+finally:
+    assemble_slides.charger, assemble_slides.contenu_diapos, shutil.rmtree = _orig7
+    shutil.rmtree(W7, ignore_errors=True)
+
+# B2 : séparateur de milliers en espace fine accepté ; consigne de l'Agent Formules
+for o7 in ("Total = 10’120", "Total = 10'120"):
+    verif(f"T6 B2 10\\,120 fidèle à « {o7} »", assemble.latex_fidele([r"\text{Total} = 10\,120"], o7) == (True, ""),
+          assemble.latex_fidele([r"\text{Total} = 10\,120"], o7))
+verif("T6 B2 10\\,121 refusé", assemble.latex_fidele([r"\text{Total} = 10\,121"], "Total = 10’120")[0] is False)
+with open(os.path.join(ICI, "..", "programme", "skill", "agents", "formules.md"), encoding="utf-8") as f:
+    cons7 = f.read()
+verif("T6 B2 consigne : nom en une phrase, capture (mode document), milliers", cons7.count("`nom`") == 1
+      and "copié tel quel ; sinon null." in cons7 and "capture (mode document)" in cons7 and r"`10\,120`" in cons7, cons7)
+
+
+def manuscrit7(W, cible_texte):
+    """Lot de l'Agent Manuscrit écrit à la main : un soulignement « appui » sur la zone de formule."""
+    d = os.path.join(W, "lots", "agent_manuscrit_01")
+    os.makedirs(d, exist_ok=True)
+    with open(os.path.join(d, "lot.json"), "w", encoding="utf-8") as f:
+        json.dump({"agent": "agent_manuscrit", "unites": ["p01"]}, f)
+    ecrire5(W, "agent_manuscrit_01", {"marques": [{"zone": "p01-z02", "type": "soulignement", "lisible": True, "texte": None,
+                                                   "role": "appui", "cible_zone": "p01-z02", "cible_texte": cible_texte, "important": False}]})
+    with open(os.path.join(W, "lots", "index.json"), encoding="utf-8") as f:
+        idx = json.load(f)
+    with open(os.path.join(W, "lots", "index.json"), "w", encoding="utf-8") as f:
+        json.dump(idx + [d], f)
+
+
+W8 = fabriquer5([WACC5])
+W9 = None
+try:
+    # B5 : rejets_final.json en UTF-8 (caractères hors cp1252 compris)
+    with open(os.path.join(W8, "rejets.json"), "w", encoding="utf-8") as f:
+        json.dump([{"zone": "p01-z09", "raison": "filigrane", "texte": "Coût − confidentiel ≥ 2"}], f, ensure_ascii=False)
+    note, rap, ctl, dimg = assembler5(W8)
+    try:
+        with open(os.path.join(W8, "livraison", "rejets_final.json"), encoding="utf-8") as f:
+            rj8 = json.load(f)
+    except (OSError, UnicodeDecodeError, ValueError) as e:
+        rj8 = repr(e)
+    verif("T6 B5 rejets_final.json lisible en UTF-8", isinstance(rj8, list) and any(r.get("texte") == "Coût − confidentiel ≥ 2" for r in rj8), (rj8, rap))
+    # B3 : surlignage manuscrit sur la zone de formule → LaTeX refusé, capture
+    code, _, lots = formules5(W8)
+    if lots:
+        ecrire5(W8, "agent_formules_01", {"zones": [{"zone": "p01-z02", "lisible": True, "latex": LATEX5, "affichage": "bloc", "nom": "WACC"}]})
+    note, rap, ctl, dimg = assembler5(W8)
+    verif("T6 B3 sans surlignage : LaTeX accepté", "$$" + LATEX5 + "$$" in note, note or rap)
+    manuscrit7(W8, "WACC")
+    note, rap, ctl, dimg = assembler5(W8)
+    f8 = (rap.get("formules") or [{}])[0]
+    verif("T6 B3 surlignage sur la formule : capture, pas de LaTeX", "> [!success] WACC\n> ![[FIN_formule_p1_1.png]]" in note and "$$" not in note
+          and os.path.isfile(os.path.join(dimg, "FIN_formule_p1_1.png")), note or rap)
+    verif("T6 B3 rapport : refusée, « surlignage manuscrit sur la formule »", f8.get("accepte") is False
+          and f8.get("a_verifier") == "surlignage manuscrit sur la formule" and f8.get("capture") == "FIN_formule_p1_1.png", rap.get("formules"))
+    verif("T6 B3 contrôle OK", ctl.get("ok") is True, ctl)
+    # B4 : zone de formule d'une page scannée → la divergence OCR reste contrôlée
+    W9 = fabriquer5([WACC5])
+    with open(os.path.join(W9, "inventaire.json"), encoding="utf-8") as f:
+        inv9 = json.load(f)
+    inv9["unites"][0]["scannee"] = True
+    for z in inv9["unites"][0]["zones"]:
+        z["texte_ocr"] = z.pop("texte_natif")
+    inv9["unites"][0]["zones"][1]["texte_ocr"] = "Lorem ipsum dolor sit amet consectetur adipiscing elit sed"
+    with open(os.path.join(W9, "inventaire.json"), "w", encoding="utf-8") as f:
+        json.dump(inv9, f, ensure_ascii=False)
+    ecrire5(W9, "agent_texte_01", {"zones": [
+        {"zone": "p01-z01", "role": "paragraphe", "niveau": None, "source": "vision", "texte": PHRASE5, "callout": None},
+        {"zone": "p01-z02", "role": "paragraphe", "niveau": None, "source": "vision", "texte": WACC5, "callout": {"type": "formule", "titre": "WACC"}}]})
+    code, _, lots = formules5(W9)
+    if lots:
+        ecrire5(W9, "agent_formules_01", {"zones": [{"zone": "p01-z02", "lisible": True, "latex": LATEX5, "affichage": "bloc", "nom": "WACC"}]})
+    note, rap, ctl, dimg = assembler5(W9)
+    verif("T6 B4 scan : formule acceptée", "$$" + LATEX5 + "$$" in note and (rap.get("formules") or [{}])[0].get("accepte") is True, note or rap)
+    verif("T6 B4 scan : divergence OCR de la zone de formule signalée, pas la zone fidèle",
+          ctl.get("divergences_scan") == ["p01-z02"] and ctl.get("texte_manquant") == [], ctl)
+finally:
+    shutil.rmtree(W8, ignore_errors=True)
+    if W9:
+        shutil.rmtree(W9, ignore_errors=True)
+
 ok = sum(1 for _, c in res if c)
 print(f"\nOK {ok}/{len(res)}")
 sys.exit(0 if ok == len(res) else 1)

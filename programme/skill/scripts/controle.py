@@ -511,7 +511,8 @@ def main(travail, chemin_charte=None):
          "chiffres_a_verifier": [], "incoherences_source": [], "images": [], "forme": []}
 
     # 1-3. texte : natif mot à mot et dans l'ordre ; vision comparé à l'OCR
-    # zones de formule passées par l'Agent Formules : LaTeX seul ou capture à la place du texte (vérifiées en 5)
+    # zones de formule passées par l'Agent Formules : LaTeX seul ou capture à la place du texte (vérifiées en 5) ;
+    # présence et divergence OCR vérifiées comme les autres, seule la comparaison mot à mot avec la note est sautée
     formules = {f["zone"] for f in rapport.get("formules", [])}
     curseur = 0
     for u in inv["unites"]:
@@ -519,8 +520,6 @@ def main(travail, chemin_charte=None):
             continue
         for z in u["zones"]:
             zid = z["id"]
-            if zid in formules:
-                continue
             if z["type"] == "notes_orateur":
                 attendu = mots(z["texte_natif"])
             elif z["type"] in ("titre", "texte"):
@@ -537,6 +536,8 @@ def main(travail, chemin_charte=None):
                 else:
                     attendu = mots(texte_natif_md(z, u["taille"][1]))
             else:
+                continue
+            if zid in formules:              # divergence OCR déjà vérifiée ; seule la comparaison mot à mot est sautée
                 continue
             if not attendu:
                 continue
