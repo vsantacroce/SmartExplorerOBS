@@ -763,6 +763,19 @@ verif("conversion relancée entre-temps : pas de résumé par l'ancien processus
       and "contenu_etat" not in f14 and f14["essai"] == "relance" and f14["etat"] == "recu"
       and not os.path.exists(os.path.join(ARRIVEE, "suivi_resumes.csv")), (appels_resume, f14))
 
+# M2 : résumé jeté (essai changé pendant l'appel de l'IA) → coût tout de même noté au suivi
+i15 = preparer(DIAPOS)
+os.environ["FAUX_RESUME"] = "relance"
+try:
+    convertir.enchainer_resume(CFG, i15, "e1")
+finally:
+    os.environ.pop("FAUX_RESUME", None)
+with open(os.path.join(ARRIVEE, "suivi_resumes.csv"), encoding="utf-8-sig") as f:
+    s15 = f.read().splitlines()
+verif("M2 : essai périmé à la fin → résumé non écrit, coût noté au suivi", "contenu_etat" not in fiche_de(i15)
+      and len(s15) == 2 and s15[1].startswith(i15 + ";") and s15[1].split(";")[2:3] == ["pret"]
+      and s15[1].split(";")[4:] == ["0.0123", "1000", "200", "1"], s15)
+
 # relais réel + faux Claude : envoi d'un PDF, conversion, puis résumé enchaîné
 INSTALL = os.path.join(BAC, "install")
 shutil.copytree(os.path.join(SRC, "programme"), os.path.join(INSTALL, "programme"))
@@ -837,6 +850,37 @@ with open(os.path.join(ARRIVEE_R, "suivi_resumes.csv"), encoding="utf-8-sig") as
     sr = f.read().splitlines()
 verif("enchaînement, IA en panne : ligne « erreur » au suivi", len(sr) == 3 and sr[2].startswith(fe["id"] + ";")
       and sr[2].split(";")[2] == "erreur" and sr[2].split(";")[7] == "1", sr)
+
+# I1 : programme de conversion mort pendant le résumé → contenu_etat « erreur » à l'affichage, note intacte
+mort = subprocess.Popen([sys.executable, "-c", "pass"])
+mort.wait()
+CFG_R = {"arrivee": ARRIVEE_R}
+
+
+def fiche_resume_en_cours(ident, **pid):
+    os.makedirs(os.path.join(ARRIVEE_R, ident, "livraison"))
+    with open(os.path.join(ARRIVEE_R, ident, "livraison", "N.md"), "w", encoding="utf-8") as fh:
+        fh.write("# N\n\nTexte.\n")
+    commun.ecrire_fiche(CFG_R, dict({"id": ident, "etat": "prete", "type": "pdf", "nom_fichier": "x.pdf",
+                                     "contenu_etat": "en_cours", "essai": "e"}, **pid))
+
+
+fiche_resume_en_cours("20261123-140000-0001", pid=mort.pid)
+fiche_resume_en_cours("20261123-140000-0002", pid=os.getpid(), pid_cree=commun.creation_processus())
+fiche_resume_en_cours("20261123-140000-0003")
+par_id = {x["id"]: x for x in appel({"action": "etat"})["actives"]}
+fm = commun.lire_fiche(CFG_R, "20261123-140000-0001")
+verif("I1 : pid mort → contenu_etat erreur (fiche et réponse), état prête",
+      fm["contenu_etat"] == "erreur" and fm["contenu_erreur"] == "résumé interrompu (programme arrêté)"
+      and fm["etat"] == "prete" and par_id["20261123-140000-0001"]["contenu_etat"] == "erreur", (fm, par_id.get("20261123-140000-0001")))
+with open(os.path.join(ARRIVEE_R, "20261123-140000-0001", "livraison", "N.md"), encoding="utf-8") as fh:
+    verif("I1 : note non touchée", fh.read() == "# N\n\nTexte.\n")
+with open(os.path.join(ARRIVEE_R, "journal", "resumes.log"), encoding="utf-8") as fh:
+    verif("I1 : journal resumes", "20261123-140000-0001\terreur\trésumé interrompu" in fh.read())
+verif("I1 : pid vivant → inchangé", commun.lire_fiche(CFG_R, "20261123-140000-0002")["contenu_etat"] == "en_cours"
+      and par_id["20261123-140000-0002"]["contenu_etat"] == "en_cours")
+verif("I1 : sans pid → inchangé", commun.lire_fiche(CFG_R, "20261123-140000-0003")["contenu_etat"] == "en_cours"
+      and "contenu_erreur" not in commun.lire_fiche(CFG_R, "20261123-140000-0003"))
 
 print(f"\nBilan : OK {sum(res)}/{len(res)}")
 sys.exit(0 if all(res) else 1)

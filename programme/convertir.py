@@ -250,14 +250,17 @@ def enchainer_resume(cfg, ident, essai):
     try:
         r = resumer.resumer(cfg, ident, essai=essai)
     except Exception as e:  # noqa: BLE001 — resumer ne lève pas, par précaution
-        commun.journal(cfg, "resumes", f"{ident}	erreur inattendue	{e}")
+        commun.journal(cfg, "resumes", f"{ident}\terreur inattendue\t{e}")
         return
-    if not r.get("ecrit"):                      # essai périmé : la fiche appartient à une autre conversion
+    if not r.get("mesures_resume"):            # résumé jamais lancé (essai déjà périmé) : rien à noter
         return
+    # Ligne bâtie sur le résultat du résumé, pas sur la fiche relue : même jeté (essai périmé à la fin),
+    # l'argent dépensé est noté.
     try:
-        commun.ajouter_suivi_resume(cfg, commun.lire_fiche(cfg, ident))
+        commun.ajouter_suivi_resume(cfg, {"id": ident, "contenu_etat": r.get("contenu_etat"),
+                                          "mesures_resume": r["mesures_resume"]})
     except Exception as e:  # noqa: BLE001
-        commun.journal(cfg, "resumes", f"{ident}	suivi_resumes.csv non mis à jour	{e}")
+        commun.journal(cfg, "resumes", f"{ident}\tsuivi_resumes.csv non mis à jour\t{e}")
 
 
 if __name__ == "__main__":

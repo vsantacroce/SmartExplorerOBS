@@ -81,6 +81,8 @@ def action_etat(cfg, msg):
         raison = commun.conversion_interrompue(cfg, f)
         if raison:                                   # rien ne terminera cette conversion : on le note
             f = marquer_interrompue(cfg, f["id"], raison) or f
+        if f.get("etat") == "prete" and f.get("contenu_etat") == "en_cours" and f.get("pid")                 and not commun.processus_vivant(f["pid"], f.get("pid_cree")):
+            f = marquer_resume_interrompu(cfg, f["id"]) or f
         r = resume_fiche(f)
         if f.get("etat") in ("recu", "en_conversion"):
             r["progression"] = commun.progression(cfg, f)
@@ -92,6 +94,22 @@ def action_etat(cfg, msg):
     while len(json.dumps(rep, ensure_ascii=False).encode("utf-8")) > TAILLE_MAX_REPONSE and rep["archive"]:
         rep["archive"] = rep["archive"][:-5]
     return rep
+
+
+def marquer_resume_interrompu(cfg, ident):
+    """Le processus de conversion est mort pendant le résumé : relit la fiche et, si elle est toujours « prête »
+    avec un résumé « en_cours », passe contenu_etat en « erreur ». La note n'est pas touchée. Retourne la fiche
+    écrite, ou None (fiche illisible ou changée entre-temps)."""
+    try:
+        actuelle = commun.lire_fiche(cfg, ident)
+        if actuelle.get("etat") != "prete" or actuelle.get("contenu_etat") != "en_cours":
+            return None
+        actuelle.update(contenu_etat="erreur", contenu_erreur="résumé interrompu (programme arrêté)")
+        commun.ecrire_fiche(cfg, actuelle)
+    except (OSError, ValueError):
+        return None
+    commun.journal(cfg, "resumes", f"{ident}\terreur\trésumé interrompu (programme arrêté, pid {actuelle.get('pid')})")
+    return actuelle
 
 
 def marquer_interrompue(cfg, ident, raison):

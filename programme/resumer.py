@@ -686,7 +686,7 @@ def _resumer(cfg, ident, ctx, mesures, debut):
     import commun
     fiche = commun.lire_fiche(cfg, ident)
     if ctx["essai"] is not _INCONNU and fiche.get("essai") != ctx["essai"]:
-        _journal(cfg, f"{ident}	essai périmé	{ctx['essai']} (fiche : {fiche.get('essai')}), résumé non lancé")
+        _journal(cfg, f"{ident}\tessai périmé\t{ctx['essai']} (fiche : {fiche.get('essai')}), résumé non lancé")
         return {"contenu_etat": None, "ecrit": False}
     ctx["essai"] = essai = fiche.get("essai")
     base = commun.dossier(cfg, ident)
@@ -731,7 +731,7 @@ def _resumer(cfg, ident, ctx, mesures, debut):
     actuelle = commun.lire_fiche(cfg, ident)
     if actuelle.get("essai") != essai:
         _journal(cfg, f"{ident}\tessai périmé\t{essai} (fiche : {actuelle.get('essai')}), résumé {etat} non enregistré")
-        return {"contenu_etat": etat, "ecrit": False}
+        return {"contenu_etat": etat, "mesures_resume": _somme(mesures, debut), "ecrit": False}
     abandon = actuelle.get("etat") == "placee" or not os.path.isfile(chemin)
     if not abandon:
         _ecrire_note(chemin, nouveau)
