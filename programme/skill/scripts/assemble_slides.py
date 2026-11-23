@@ -17,6 +17,7 @@ diapositives scannées celles de l'Agent Texte. Le texte natif est relu directem
 Usage : python3 assemble_slides.py --detecter source.pdf|pptx      → {"diaporama": true|false}
         python3 assemble_slides.py --lots travail                     → ne garde que les lots utiles
         python3 assemble_slides.py --lots-diapo travail source [charte] → lots de l'Agent Diapo (après l'Agent Images)
+        python3 assemble_slides.py --lots-formules travail source [charte] → lots de l'Agent Formules (après l'Agent Diapo)
         python3 assemble_slides.py travail source.pdf|source.pptx [--titre …] [--cours … --seance N --sigle … --deck …]
 """
 import argparse
@@ -28,12 +29,15 @@ import re
 import shutil
 import sys
 import zipfile
+from collections import Counter
 
 import yaml
 from PIL import Image
 
 ICI = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ICI)
+import assemble  # noqa: E402
+import preparer_agents  # noqa: E402
 from assemble import PUCES, SYMBOLES, callout, charger  # noqa: E402
 
 LARGEUR_PNG = 1600
@@ -508,10 +512,10 @@ def ids_blocs(d):
     return {f"b{i + 1:02d}": b for i, b in enumerate(d["blocs"])}
 
 
-def besoin_structure(d):
-    """Diapositive à mise en page non linéaire : au moins deux blocs côte à côte (même hauteur, à 15 pt près,
-    sans recouvrement horizontal), ou un bloc de 3 caractères au plus (numéro d'étape, de cercle)."""
-    if d["u"].get("scannee") or len(d["blocs"]) < 3:
+def non_lineaire(d):
+    """Mise en page non linéaire : au moins deux blocs côte à côte (même hauteur, à 3 % près, sans recouvrement
+    horizontal), ou un bloc de 3 caractères au plus (numéro d'étape, de cercle). Diapositive de 3 blocs au moins."""
+    if len(d["blocs"]) < 3:
         return False
     w, h = d["dims"]
     blocs = [b for b in d["blocs"] if b["md"].strip()]
@@ -526,19 +530,38 @@ def besoin_structure(d):
     return False
 
 
+def besoin_structure(d):
+    """Diapositive envoyée à l'Agent Diapo : toute diapositive native non masquée d'au moins deux blocs ; l'agent
+    y repère aussi les formules et les notions définies (chantier 2A). Une diapositive masquée n'y va que si sa
+    mise en page est non linéaire (ancien déclencheur, pour ne pas faire revenir D26). Jamais une scannée."""
+    if d["u"].get("scannee"):
+        return False
+    if d["u"].get("masquee"):
+        return non_lineaire(d)
+    return len(d["blocs"]) >= 2
+
+
 def lots_diapo(travail, source, chemin_charte):
     """Crée les lots de l'Agent Diapo (après l'Agent Images : les cellules de tableaux en sont exclues)."""
-    charte = yaml.safe_load(open(chemin_charte, encoding="utf-8"))
+    with open(chemin_charte, encoding="utf-8") as f:
+        charte = yaml.safe_load(f)
     index_chemin = os.path.join(travail, "lots", "index.json")
-    index = [x for x in json.load(open(index_chemin, encoding="utf-8")) if "agent_diapo" not in os.path.basename(x)]
-    json.dump(index, open(index_chemin, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
-    for ancien in glob.glob(os.path.join(travail, "lots", "agent_diapo_*")):   # relance : anciens lots remplacés
-        shutil.rmtree(ancien)
+    # relance : anciens lots remplacés ; les lots de l'Agent Formules dépendent de la sortie de l'Agent Diapo,
+    # ils partent aussi (index filtré écrit avant de supprimer les dossiers)
+    aval = ("agent_diapo", "agent_formules")
+    with open(index_chemin, encoding="utf-8") as f:
+        index = [x for x in json.load(f) if not os.path.basename(x).startswith(aval)]
+    with open(index_chemin, "w", encoding="utf-8") as f:
+        json.dump(index, f, ensure_ascii=False, indent=1)
+    for prefixe in aval:
+        for ancien in glob.glob(os.path.join(travail, "lots", prefixe + "_*")):
+            shutil.rmtree(ancien)
     inv, rejets, s = charger(travail)
     pptx = source.lower().endswith((".pptx", ".ppt"))
     diapos, _, _ = contenu_diapos(inv, rejets, s, source, pptx)
     choisies = [d for d in diapos if besoin_structure(d)]
-    regles = open(os.path.join(ICI, "..", charte["agents"]["agent_diapo"]["instructions"]), encoding="utf-8").read()
+    with open(os.path.join(ICI, "..", charte["agents"]["agent_diapo"]["instructions"]), encoding="utf-8") as f:
+        regles = f.read()
     schema = json.dumps(charte["agents"]["agent_diapo"]["schema"], ensure_ascii=False, indent=1)
     for k in range(0, len(choisies), LOT_DIAPO):
         dossier = os.path.join(travail, "lots", f"agent_diapo_{k // LOT_DIAPO + 1:02d}")
@@ -564,13 +587,78 @@ def lots_diapo(travail, source, chemin_charte):
         lignes += ["Les chemins d'images sont relatifs à ce dossier : " + os.path.abspath(dossier), "",
                    "## Schéma de sortie (JSON Schema)", "", "```json", schema, "```", "",
                    f"Écris ta réponse, et rien d'autre, dans : {os.path.abspath(os.path.join(dossier, 'sortie.json'))}"]
-        open(os.path.join(dossier, "consigne.md"), "w", encoding="utf-8").write("\n".join(lignes))
-        json.dump({"agent": "agent_diapo", "zones": [e[0] for e in entrees], "blocs": blocs_lot},
-                  open(os.path.join(dossier, "lot.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+        with open(os.path.join(dossier, "consigne.md"), "w", encoding="utf-8") as f:
+            f.write("\n".join(lignes))
+        with open(os.path.join(dossier, "lot.json"), "w", encoding="utf-8") as f:
+            json.dump({"agent": "agent_diapo", "zones": [e[0] for e in entrees], "blocs": blocs_lot}, f, ensure_ascii=False, indent=1)
         index.append(dossier)
-    json.dump(index, open(index_chemin, "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+    with open(index_chemin, "w", encoding="utf-8") as f:
+        json.dump(index, f, ensure_ascii=False, indent=1)
     print(json.dumps({"diapositives_a_structurer": [d["u"]["page"] for d in choisies],
                       "lots_diapo": (len(choisies) + LOT_DIAPO - 1) // LOT_DIAPO}, ensure_ascii=False))
+
+
+LOT_FORMULES = 12                                     # formules par lot
+
+
+def lots_formules(travail, source, chemin_charte):
+    """Crée les lots de l'Agent Formules (après l'Agent Diapo) : un recadrage par élément `formule` d'une structure
+    acceptée, identifié `<uid>-fNN`. Les blocs sont ceux de l'assemblage (mêmes fonctions), donc les mêmes
+    identifiants. Écrit aussi `formules_diapos.json`. Retourne le nombre de formules."""
+    with open(chemin_charte, encoding="utf-8") as f:
+        charte = yaml.safe_load(f)
+    index_chemin = os.path.join(travail, "lots", "index.json")
+    with open(index_chemin, encoding="utf-8") as f:
+        index = [x for x in json.load(f) if "agent_formules" not in os.path.basename(x)]
+    with open(index_chemin, "w", encoding="utf-8") as f:
+        json.dump(index, f, ensure_ascii=False, indent=1)
+    for ancien in glob.glob(os.path.join(travail, "lots", "agent_formules_*")):   # relance : anciens lots remplacés
+        shutil.rmtree(ancien)
+    inv, rejets, s = charger(travail)
+    pptx = source.lower().endswith((".pptx", ".ppt"))
+    diapos, _, doc = contenu_diapos(inv, rejets, s, source, pptx)
+    sorties = s.get("agent_diapo", {})
+    # structure acceptée par le garde-fou des mots ; sans sortie de l'Agent Formules, chaque formule est rendue comme
+    # un paragraphe : une structure acceptée ainsi l'est aussi avec des formules acceptées (leurs blocs sortent des deux côtés)
+    journal = appliquer_structure(diapos, sorties, travail)
+    acceptees = {j["diapo"] for j in journal if j["statut"] == "structuree"}
+    a_faire = []                                          # (diapositive, info de formule)
+    for d in diapos:
+        if d["u"]["id"] in acceptees:
+            a_faire += [(d, f) for f in d.get("formules", []) if f["blocs"]]
+    infos = {}
+    for k in range(0, len(a_faire), LOT_FORMULES):
+        dossier = os.path.join(travail, "lots", f"agent_formules_{k // LOT_FORMULES + 1:02d}")
+        os.makedirs(os.path.join(dossier, "img"), exist_ok=True)
+        entrees = []
+        for d, f in a_faire[k:k + LOT_FORMULES]:
+            u, blocs = d["u"], ids_blocs(d)
+            x0 = min(blocs[i]["bbox"][0] for i in f["blocs"]); y0 = min(blocs[i]["bbox"][1] for i in f["blocs"])
+            x1 = max(blocs[i]["bbox"][2] for i in f["blocs"]); y1 = max(blocs[i]["bbox"][3] for i in f["blocs"])
+            ech = 1.0 if pptx else u["taille"][0] / doc[u["page"] - 1].rect.width
+            x0, y0, x1, y1 = x0 * ech, y0 * ech, x1 * ech, y1 * ech
+            with Image.open(os.path.join(travail, u["image"])) as img:
+                dy, dx = max(0.15 * (y1 - y0), 16), 0.02 * img.width
+                bbox = [max(0, round(x0 - dx)), max(0, round(y0 - dy)), min(img.width, round(x1 + dx)), min(img.height, round(y1 + dy))]
+                preparer_agents.recadrer(img, bbox, os.path.join(dossier, "img", f"{f['id']}.png"), marge=0)
+            r = sorties[u["id"]]
+            sous_titres = [re.sub(r"\*\*", "", une_ligne(blocs[i]["md"])) for e in r["elements"] if e["role"] == "sous_titre"
+                           for i in e.get("blocs") or []]
+            entrees.append({"zone": f["id"], "image": f"img/{f['id']}.png", "texte": f["texte_origine"],
+                            "contexte": "\n".join(x for x in [d["titre"]] + sous_titres if x)})
+            infos[f["id"]] = {"uid": u["id"], "blocs": f["blocs"], "bbox_px": bbox}
+        preparer_agents.consigne("agent_formules", charte, entrees, dossier)
+        with open(os.path.join(dossier, "lot.json"), "w", encoding="utf-8") as fl:
+            json.dump({"agent": "agent_formules", "zones": [e["zone"] for e in entrees]}, fl, ensure_ascii=False, indent=1)
+        index.append(dossier)
+    if doc is not None:
+        doc.close()
+    with open(index_chemin, "w", encoding="utf-8") as f:
+        json.dump(index, f, ensure_ascii=False, indent=1)
+    with open(os.path.join(travail, "formules_diapos.json"), "w", encoding="utf-8") as f:
+        json.dump(infos, f, ensure_ascii=False, indent=1)
+    print(json.dumps({"formules": list(infos), "lots_formules": (len(a_faire) + LOT_FORMULES - 1) // LOT_FORMULES}, ensure_ascii=False))
+    return len(a_faire)
 
 
 def une_ligne(md):
@@ -599,9 +687,20 @@ def cellule(ids, blocs):
     return t.replace("|", "\\|")
 
 
-def rendu_structure(elements, blocs):
-    """Éléments de l'Agent Diapo → (titre, [paragraphes Markdown], [blocs retirés])."""
-    titre, sortie, retires = None, [], []
+def paragraphe(ids, blocs):
+    """Blocs d'un même texte, dans l'ordre, mots inchangés : sur une ligne s'ils sont simples, sinon un par ligne."""
+    mds = [blocs[i]["md"] for i in ids]
+    simples = all("\n" not in m and not m.lstrip().startswith("- ") for m in mds)
+    return " ".join(m.strip() for m in mds) if simples else "\n".join(mds)
+
+
+def rendu_structure(elements, blocs, formules=None, titre_diapo="", uid=""):
+    """Éléments de l'Agent Diapo → (titre, [paragraphes Markdown], [blocs retirés], [formules]).
+    `formules` : sorties de l'Agent Formules par identifiant `<uid>-fNN` (rang de l'élément `formule` dans la
+    diapositive). Une formule acceptée devient un encadré `[!success]` (LaTeX seul) ; refusée ou sans sortie,
+    ses blocs sont rendus comme un `paragraphe`. Une notion (`concept`) entoure son texte d'un encadré `[!info]`."""
+    titre, sortie, retires, infos = None, [], [], []
+    texte_diapo = "\n".join([titre_diapo or ""] + [b["md"] for b in blocs.values()])
     for e in elements:
         r = e["role"]
         if r == "titre":
@@ -609,9 +708,23 @@ def rendu_structure(elements, blocs):
         elif r == "retirer":
             retires += [{"bloc": i, "texte": blocs[i]["md"], "raison": e.get("raison")} for i in e["blocs"]]
         elif r in ("sous_titre", "paragraphe"):
-            mds = [blocs[i]["md"] for i in e["blocs"]]
-            simples = all("\n" not in m and not m.lstrip().startswith("- ") for m in mds)
-            sortie.append(" ".join(m.strip() for m in mds) if simples else "\n".join(mds))
+            sortie.append(paragraphe(e["blocs"], blocs))
+        elif r == "concept":
+            nom = assemble.nom_verifie(e.get("nom"), texte_diapo, "Concept")
+            sortie.append(callout("info", nom, paragraphe(e.get("blocs") or [], blocs)))
+        elif r == "formule":
+            fid = f"{uid}-f{len(infos) + 1:02d}"
+            f = (formules or {}).get(fid)
+            fb = e.get("blocs") or []
+            origine = "\n".join(blocs[i]["md"] for i in fb)
+            nom = assemble.nom_verifie(f.get("nom") if isinstance(f, dict) else None, texte_diapo, "Formule")
+            encadre, raison = assemble.encadre_formule(nom, f, origine)
+            infos.append({"id": fid, "blocs": list(fb), "accepte": encadre is not None, "raison": raison,
+                          "nom": nom, "texte_origine": origine})
+            if encadre is not None:
+                sortie.append(encadre)
+            elif fb:
+                sortie.append(paragraphe(fb, blocs))
         elif r == "liste":
             # un item = tête (blocs d'une ligne) + sous-points (puces des blocs à plusieurs lignes), mots inchangés
             lignes = []
@@ -638,20 +751,38 @@ def rendu_structure(elements, blocs):
                 l = l + [[]] * (n - len(l))
                 t.append("| " + " | ".join(cellule(c, blocs) for c in l) + " |")
             sortie.append("\n".join(t))
-    return titre, sortie, retires
+    return titre, sortie, retires, infos
 
 
 def mots_md(t):
     return sorted(re.findall(r"[^\W_]+", re.sub(r"<br>|\*\*", " ", t).lower()))
 
 
-def appliquer_structure(diapos, sorties, travail):
+ENCADRE = re.compile(r"^> \[![\w-]+\]")
+LIGNE_AJOUTEE = re.compile(r"^>\s*(\$\$.*\$\$|\$.*\$|!\[\[.*\]\])\s*$")
+
+
+def texte_du_rendu(c):
+    """Texte d'origine d'un paragraphe du rendu : pour un encadré ajouté (notion, formule), sans sa ligne de titre,
+    sans les lignes LaTeX ou de capture et sans le préfixe `>` ; tout autre paragraphe est rendu tel quel."""
+    if not ENCADRE.match(c):
+        return c
+    return "\n".join(re.sub(r"^>\s?", "", l) for l in c.split("\n")[1:] if not LIGNE_AJOUTEE.match(l))
+
+
+def mots_du_rendu(corps):
+    """Mots (multiensemble) du texte d'origine présent dans le rendu, découpés comme dans `mots_md`."""
+    return Counter(mots_md(" ".join(texte_du_rendu(c) for c in corps)))
+
+
+def appliquer_structure(diapos, sorties, travail, formules=None):
     """Remplace l'ordre du script par la structure de l'Agent Diapo quand elle est valable :
-    mêmes blocs que le lot, chacun une fois, et mêmes mots (multiensemble) que les blocs non retirés."""
+    mêmes blocs que le lot, chacun une fois, et mêmes mots (multiensemble) que les blocs non retirés.
+    Les blocs d'une formule acceptée (remplacés par son LaTeX) sortent des deux côtés de la comparaison."""
     lots = {}
     for d in glob.glob(os.path.join(travail, "lots", "agent_diapo_*", "lot.json")):
-        lot = json.load(open(d, encoding="utf-8"))
-        lots.update(lot["blocs"])
+        with open(d, encoding="utf-8") as f:
+            lots.update(json.load(f)["blocs"])
     journal = []
     for d in diapos:
         uid = d["u"]["id"]
@@ -669,24 +800,31 @@ def appliquer_structure(diapos, sorties, travail):
         if sorted(utilises) != sorted(blocs):
             journal.append({"diapo": uid, "statut": "ignoree", "raison": "blocs manquants ou en double"})
             continue
-        titre, corps, retires = rendu_structure(r["elements"], blocs)
-        attendu = mots_md(" ".join(b["md"] for i, b in blocs.items() if i not in {x["bloc"] for x in retires}))
-        obtenu = mots_md(" ".join(corps) + " " + (titre or ""))
+        titre, corps, retires, infos = rendu_structure(r["elements"], blocs, formules, d["titre"], uid)
+        hors = {x["bloc"] for x in retires} | {i for f in infos if f["accepte"] for i in f["blocs"]}
+        attendu = Counter(mots_md(" ".join(b["md"] for i, b in blocs.items() if i not in hors)))
+        obtenu = mots_du_rendu(corps) + Counter(mots_md(titre or ""))
         if attendu != obtenu:
             journal.append({"diapo": uid, "statut": "ignoree", "raison": "mots différents après structure"})
+            if infos:                                     # rendu linéaire gardé : ses formules restent à vérifier
+                d["formules"] = [dict(f, accepte=False, raison="structure de la diapositive rejetée") for f in infos]
+                journal[-1]["formules"] = d["formules"]
             continue
         if titre is None:                                 # pas de titre désigné : celui du script, retiré du corps
             tb = next((b for b in blocs.values() if b["titre"]), None)
             titre = d["titre"]
             if tb is not None:
                 corps = [c for c in corps if c.strip() != tb["md"].strip()]
-        d["titre"], d["corps"] = titre, corps
-        lignes_txt = [re.sub(r"^\s*-\s*|\*\*", "", l).strip() for c in corps for l in c.split("\n")
+        d["titre"], d["corps"], d["formules"] = titre, corps, infos
+        lignes_txt = [re.sub(r"^\s*-\s*|\*\*", "", l).strip() for c in corps for l in texte_du_rendu(c).split("\n")
                       if l.strip() and not l.startswith("|")]
         d["listes"] = [lignes_txt] if len(lignes_txt) >= 2 else []
         journal.append({"diapo": uid, "statut": "structuree", "retires": retires})
+        if infos:
+            journal[-1]["formules"] = infos
     if journal:
-        json.dump(journal, open(os.path.join(travail, "structure_diapos.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+        with open(os.path.join(travail, "structure_diapos.json"), "w", encoding="utf-8") as f:
+            json.dump(journal, f, ensure_ascii=False, indent=1)
     return journal
 
 
@@ -708,7 +846,7 @@ def main():
     inv, rejets, s = charger(a.travail)
     pptx = a.source.lower().endswith((".pptx", ".ppt"))
     diapos, bandeau, doc = contenu_diapos(inv, rejets, s, a.source, pptx)
-    appliquer_structure(diapos, s.get("agent_diapo", {}), a.travail)
+    appliquer_structure(diapos, s.get("agent_diapo", {}), a.travail, s.get("agent_formules", {}))
 
     # 2. nommage
     titre_doc = a.titre or next((d["titre"] for d in diapos if d["titre"]), None) or os.path.splitext(inv["source"])[0]
@@ -758,7 +896,11 @@ def main():
         md += [callout("abstract", f"Plan du support ({sources})", "\n".join(lignes_plan)), ""]
     rapport = {"diapositives": len(diapos), "plans": [{"diapo": diapos[p["diapo"]]["u"]["page"], "items": p["items"],
                "debuts": [diapos[j]["u"]["page"] if j is not None else None for j in p["debuts"]]} for p in les_plans],
-               "figures_decrites": 0, "notes_orateur": 0, "masquees": 0, "bandeau_repete": sorted(bandeau), "controle_structure": []}
+               "figures_decrites": 0, "notes_orateur": 0, "masquees": 0, "bandeau_repete": sorted(bandeau), "controle_structure": [],
+               "sorties_illisibles": s.get("illisibles", []),
+               "formules": [{"id": f["id"], "diapo": d["u"]["page"], "accepte": f["accepte"], "a_verifier": f["raison"] or "",
+                             "nom": f["nom"], "texte_origine": f["texte_origine"]} for d in diapos for f in d.get("formules", [])],
+               "concepts": sum(c.startswith("> [!info] ") for d in diapos for c in d["corps"])}
     for i, d in enumerate(diapos):
         u = d["u"]
         for niv, intitule in parties.get(i, []):
@@ -846,5 +988,7 @@ if __name__ == "__main__":
         garder_lots(sys.argv[2])
     elif len(sys.argv) >= 2 and sys.argv[1] == "--lots-diapo":
         lots_diapo(sys.argv[2], sys.argv[3], sys.argv[4] if len(sys.argv) > 4 else os.path.join(ICI, "..", "charte.yaml"))
+    elif len(sys.argv) >= 2 and sys.argv[1] == "--lots-formules":
+        lots_formules(sys.argv[2], sys.argv[3], sys.argv[4] if len(sys.argv) > 4 else os.path.join(ICI, "..", "charte.yaml"))
     else:
         main()

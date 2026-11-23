@@ -169,6 +169,24 @@ formules:
   lisible: latex                 # $...$ en ligne, $$...$$ en bloc
   doute: capture
   pptx_natif: conversion_script_a_tester
+  forme_encadre: "LaTeX seul, une ligne par ligne de la formule ; texte d'origine conservé dans le rapport ; fidélité vérifiée par script (mots et nombres)"
+  nom: "seulement s'il figure sur la diapositive ou dans la zone, vérifié par script ; sinon « Formule »"
+  limites_connues:               # ce que la vérification de fidélité par script ne voit pas
+    - "fraction inversée"
+    - "× et / non comparés"
+    - 'facteur fait de lettres seules omis (multiplication implicite non comptée) : `\frac{E}{V} r_E` pour « E/V × rE × rD »'
+    - "membres ou nombres permutés"
+    - "exposant ou indice déplacé"
+    - "variable d'une lettre remplacée"
+    - "signes de même nombre déplacés"
+    - "parenthèses déplacées"
+    - "nombre écrit avec une espace ordinaire pour les milliers (10 120) : formule refusée, texte d'origine gardé"
+    - "% déplacé"
+    - "relations de même genre déplacées"
+    - "√ et Σ vérifiés par présence"
+    - "mots de 1 ou 2 lettres non exigés"
+    - "formule dessinée en image sans texte non détectée en mode diapositive"
+    - "diapositives scannées : formules non détectées"
 
 manuscrit:
   lisible: texte                 # français propre, sens conservé
@@ -327,7 +345,7 @@ agents:
               valeur:   { type: string }                     # valeur de la transcription, recopiée telle quelle
               lu:       { type: [string, "null"] }           # valeur lue sur l'image
               conforme: { type: boolean }
-  agent_diapo:                                           # mode diapositive : structure de lecture d'une slide à mise en page non linéaire
+  agent_diapo:                                           # mode diapositive : structure de lecture de toutes les diapositives natives d'au moins 2 blocs
     instructions: agents/diapo.md
     recoit: [image_diapositive, blocs_texte_natif]
     schema:
@@ -350,12 +368,13 @@ agents:
                   additionalProperties: false
                   required: [role]
                   properties:
-                    role:   { enum: [titre, sous_titre, paragraphe, liste, grille, retirer] }
-                    blocs:  { type: array, items: { type: string } }          # titre, sous_titre, paragraphe, retirer
+                    role:   { enum: [titre, sous_titre, paragraphe, liste, grille, retirer, formule, concept] }
+                    blocs:  { type: array, items: { type: string } }          # titre, sous_titre, paragraphe, retirer, formule, concept (non vide pour ces deux derniers)
                     items:  { type: array, items: { type: array, items: { type: string } } }   # liste : un item = ses blocs
                     entete: { type: [array, "null"], items: { type: array, items: { type: string } } }   # grille : une cellule par colonne
                     lignes: { type: array, items: { type: array, items: { type: array, items: { type: string } } } }   # grille : rangées → cellules → blocs
                     raison: { type: [string, "null"] }                       # retirer : obligatoire
+                    nom:    { type: [string, "null"], maxLength: 80 }       # concept : terme défini, copié tel qu'écrit ; formule : null (nommée par un autre agent)
 
 # ─────────────────────────────────────────────────────────────
 # 6 bis. SUPPORTS DE COURS EN DIAPOSITIVES (scripts/assemble_slides.py)
@@ -380,11 +399,14 @@ diaporama:
     detection: "liste d'au moins 3 éléments courts (≤ 9 mots, débuts distincts) dont ≥ 2 correspondent à des titres de slides suivantes (mots communs ≥ 0.8, ou même numéro de section « 4. » ↔ « 1.4. ») ; plans répétés dédoublonnés ; premier élément en chiffre romain = en-tête du plan"
     rendu: "callout « Plan du support (diapo N) » avec liens vers les parties ; partie sans slide → « (pas dans ce support) » ; parties en titres # / ## et diapos en ## / ### en dessous"
   structure:
-    declenchement: "diapositive non scannée d'au moins 3 blocs, avec deux blocs côte à côte (même hauteur à 3 % près, sans recouvrement) ou un bloc de 3 caractères au plus"
-    agent: "Agent Diapo (lots de 6) : renvoie l'ordre, les regroupements et le rôle des blocs par identifiant (titre, sous_titre, paragraphe, liste, grille, retirer), jamais de texte"
+    declenchement: "toutes les diapositives natives non masquées d'au moins 2 blocs ; une masquée seulement si sa mise en page est non linéaire (au moins 3 blocs, dont deux côte à côte ou un de 3 caractères au plus) ; jamais une scannée"
+    cout: "toutes les diapositives natives d'au moins 2 blocs passent à l'Agent Diapo : environ 2 à 3 fois plus de lots qu'avant le chantier 2A"
+    agent: "Agent Diapo (lots de 6) : renvoie l'ordre, les regroupements et le rôle des blocs par identifiant (titre, sous_titre, paragraphe, liste, grille, formule, concept, retirer ; `nom` pour un concept seulement), jamais de texte ; le `nom` d'une formule est donné ensuite par l'Agent Formules"
     garanties: "chaque bloc une fois exactement ; retirer seulement un bloc de 3 caractères au plus (journalisé dans structure_diapos.json) ; mots de la note = mots des blocs non retirés, sinon structure ignorée et ordre du script gardé"
     grille: "tableau Markdown : en-tête = une cellule par colonne, une ligne par rangée, blocs d'une cellule séparés par <br>"
-  etapes_sautees: [plan.py, assemble.py, controle.py]
+  regles:
+    - "toutes les diapositives natives d'au moins 2 blocs vont à l'Agent Diapo (masquées : seulement à mise en page non linéaire) ; ses rôles `formule` (un seul élément et un seul encadré par formule, lignes d'exemple et de lecture comprises) et `concept` (encadré [!info] autour du texte d'origine, mot pour mot) reçoivent un `nom` — donné par l'Agent Diapo pour un concept, par l'Agent Formules pour une formule — gardé seulement s'il figure sur la diapositive ; les formules passent ensuite à l'Agent Formules (assemble_slides.py --lots-formules) et ne sont en encadré LaTeX qu'après la vérification de fidélité ; refusées, leurs blocs restent mot pour mot (rapport_slides.json › formules et concepts)"
+  etapes_sautees: [plan.py, assemble.py, controle.py, "preparer_agents.py --formules"]   # --formules effacerait les lots agent_formules des diapositives
 
 # ─────────────────────────────────────────────────────────────
 # 7. CONTRÔLE (scripts, règles de type 1)
@@ -724,3 +746,12 @@ defauts_connus:
     signature: "dans une transcription ou un texte_figure, un groupe de lettres sans voyelle ou absent de la langue de la figure (« sns », « frme », « cptes »)"
     correctif_document: "relire la zone agrandie et corriger le libellé, ou le marquer `?`"
     correctif_programme: "agents/images.md règle 9"
+
+  D39_formules_et_notions_absentes_des_diapositives:
+    constate: "2026-11-23 — CS_2026 Séance 10, diapositive 19 : la décomposition du ROE sort en lignes de tirets, aucun encadré ; l'Agent Formules n'a jamais été lancé dans aucun mode"
+    statut: "corrige"
+    corrige_le: "2026-11-23 — chantier 2A. Mode diapositive : toutes les diapositives natives d'au moins 2 blocs vont à l'Agent Diapo, qui marque les rôles formule et concept (nom du concept donné par l'Agent Diapo, nom de la formule par l'Agent Formules) ; nouvelle étape assemble_slides.py --lots-formules (lots agent_formules) ; encadré [!success] au LaTeX seul, accepté seulement après la vérification de fidélité par script (mots et nombres), sinon blocs gardés mot pour mot et signalés ; notions en encadré [!info] autour du texte d'origine. Mode document : nouvelle étape preparer_agents.py --formules après l'Agent Texte ; encadré au LaTeX seul, ou capture de la zone si la formule est refusée ou porte un surlignage manuscrit ; contrôle adapté. Nom jamais inventé (vérifié par script). Testé par tests/essai_convertisseur.py, dont CS_2026 Séance 10 diapositive 19"
+    detecteur: non
+    signature: "sans détecteur (controle.py ne tourne pas en mode diapositive) ; rapport_slides.json › formules et concepts"
+    correctif_document: "relancer --lots-diapo, puis --lots-formules et l'Agent Formules (mode diapositive), ou preparer_agents.py --formules (mode document), valider, réassembler"
+    correctif_programme: "assemble.py (nom_verifie, latex_lignes, latex_fidele, encadre_formule, branche formule de l'assemblage document) ; assemble_slides.py (besoin_structure, rendu_structure, appliquer_structure / mots_du_rendu, lots_formules ; rapport_slides.json (formules, concepts)) ; preparer_agents.py (--formules) ; valide_json.py (rôles formule et concept) ; controle.py (zones de formule) ; agents/diapo.md ; agents/formules.md"

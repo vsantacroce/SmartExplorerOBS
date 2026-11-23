@@ -8,9 +8,14 @@
 Le sous-agent lit consigne.md, regarde les images, écrit <lot>/sortie.json.
 
 Usage : python3 preparer_agents.py dossier_travail [charte.yaml]
+        python3 preparer_agents.py --formules dossier_travail [charte.yaml]
+          (mode document, après validation de l'Agent Texte : un lot `agent_formules` par groupe de 12 zones
+           marquées `callout: formule` ; les anciens lots `agent_formules` sont remplacés)
 """
+import glob
 import json
 import os
+import shutil
 import sys
 
 import yaml
@@ -151,7 +156,64 @@ def main(travail, chemin_charte=None):
                                                json.load(open(os.path.join(d, "lot.json")))["unites"]) for d in index}, ensure_ascii=False))
 
 
+ROLES_SANS_ENCADRE = ("titre", "grille", "note_bas_de_page", "liste", "plan", "legende")   # rendus avant l'encadré dans assemble.py
+
+
+def lots_formules(travail, chemin_charte=None):
+    """Mode document : lots de l'Agent Formules à partir des sorties de l'Agent Texte (lues comme `assemble.charger`).
+    Une entrée par zone dont la sortie porte `callout.type == "formule"` : recadrage de la zone (marge 8), texte natif
+    de la zone (ou texte lu par l'Agent Texte sur une page scannée), titre le plus proche avant elle comme contexte.
+    Identifiant = identifiant de la zone. Retourne le nombre de formules."""
+    from assemble import charger              # import tardif : assemble_slides importe ce module
+    with open(chemin_charte or os.path.join(RACINE, "charte.yaml"), encoding="utf-8") as f:
+        charte = yaml.safe_load(f)
+    index_chemin = os.path.join(travail, "lots", "index.json")
+    with open(index_chemin, encoding="utf-8") as f:
+        index = [x for x in json.load(f) if not os.path.basename(x).startswith("agent_formules")]
+    with open(index_chemin, "w", encoding="utf-8") as f:       # index filtré écrit avant de supprimer les dossiers
+        json.dump(index, f, ensure_ascii=False, indent=1)
+    for ancien in glob.glob(os.path.join(travail, "lots", "agent_formules_*")):   # relance : anciens lots remplacés
+        shutil.rmtree(ancien)
+    inv, _, s = charger(travail)
+    a_faire, contexte = [], ""                                   # (unité, zone, texte, contexte)
+    for u in inv["unites"]:
+        if u.get("fusionnee_dans"):
+            continue
+        for z in u["zones"]:
+            r = s["agent_texte"].get(z["id"]) if z["type"] in ("titre", "texte") else None
+            if not r or r["role"] == "retirer":
+                continue
+            texte = (r.get("texte") if r["source"] == "vision" else z.get("texte_natif")) or ""
+            if r["role"] == "titre":
+                contexte = " ".join(texte.replace("**", "").split())
+            elif (r.get("callout") or {}).get("type") == "formule" and r["role"] not in ROLES_SANS_ENCADRE:
+                a_faire.append((u, z, texte, contexte))
+    t = LOTS["agent_formules"]["taille"]
+    for n, debut in enumerate(range(0, len(a_faire), t), 1):
+        d = os.path.join(travail, "lots", f"agent_formules_{n:02d}")
+        os.makedirs(os.path.join(d, "img"), exist_ok=True)
+        entrees = []
+        for u, z, texte, ctx in a_faire[debut:debut + t]:
+            crop = f"img/{z['id']}.png"
+            with Image.open(os.path.join(travail, u["image"])) as img:
+                recadrer(img, z["bbox"], os.path.join(d, crop))
+            entrees.append({"zone": z["id"], "image": crop, "texte": texte, "contexte": ctx})
+        consigne("agent_formules", charte, entrees, d)
+        with open(os.path.join(d, "lot.json"), "w", encoding="utf-8") as f:
+            json.dump({"agent": "agent_formules", "zones": [e["zone"] for e in entrees]}, f, ensure_ascii=False)
+        index.append(d)
+    with open(index_chemin, "w", encoding="utf-8") as f:
+        json.dump(index, f, ensure_ascii=False, indent=1)
+    print(json.dumps({"formules": len(a_faire), "lots_formules": (len(a_faire) + t - 1) // t}, ensure_ascii=False))
+    return len(a_faire)
+
+
 if __name__ == "__main__":
     if len(sys.argv) < 2:
         sys.exit(__doc__)
-    main(*sys.argv[1:3])
+    if sys.argv[1] == "--formules":
+        if len(sys.argv) < 3:
+            sys.exit(__doc__)
+        lots_formules(*sys.argv[2:4])
+    else:
+        main(*sys.argv[1:3])
