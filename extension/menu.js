@@ -180,9 +180,9 @@ function blocResume(d, f) {
   const date = document.createElement("input"); date.type = "text"; date.placeholder = "JJ.MM.AAAA";
   const sujets = document.createElement("input"); sujets.type = "text";
   sujets.value = (Array.isArray(c.sujets) ? c.sujets : [])
-    .map((s) => (s && typeof s.titre === "string" ? s.titre.trim() : "")).filter(Boolean).join(", ");
+    .map((s) => (s && typeof s.titre === "string" ? s.titre.replace(/;/g, ",").trim() : "")).filter(Boolean).join(" ; ");
   champs.append(champResume("Nature", nat, "res-nature"), champResume("Séance", seance, "res-seance"),
-    champResume("Date de la séance", date, "res-date"), champResume("Sujets (séparés par des virgules)", sujets, "res-sujets", true));
+    champResume("Date de la séance", date, "res-date"), champResume("Sujets (séparés par des points-virgules)", sujets, "res-sujets", true));
   zone.appendChild(champs);
 }
 
@@ -191,7 +191,7 @@ function etiquettesSaisies(d) {
   const seance = $(".res-seance", d).value.trim(), date = $(".res-date", d).value.trim();
   if (seance) e.seance = seance;
   if (date) e.date_seance = date;
-  e.sujets = $(".res-sujets", d).value.split(",").map((s) => s.trim()).filter(Boolean);
+  e.sujets = $(".res-sujets", d).value.split(";").map((s) => s.trim()).filter(Boolean);
   return e;
 }
 
