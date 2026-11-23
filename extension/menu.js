@@ -5,6 +5,8 @@ const $ = (s, r = document) => r.querySelector(s);
 let etat = { cours: [], actives: [], archive: [] };
 let planCours = [];
 let dernierPlanVu = null;
+const messagesPlan = {};                 // statut de chaque carte du Plan, par slug : survit au re-rendu
+const DUREE_MESSAGE_PLAN = 2 * 60 * 1000;
 const TYPES_RESSOURCE = { resource: "Fichier", url: "Lien", folder: "Dossier", page: "Page", book: "Livre" };
 
 function relais(msg) {
@@ -340,9 +342,16 @@ function titreH3(texte) {
   return h;
 }
 
+function statutPlan(slug, el, texte, type) {
+  messagesPlan[slug] = { texte, type, le: Date.now() };
+  poserStatut(el, texte, type);
+}
+
 function carteCoursPlan(c) {
   const d = $("#modele-cours-plan").content.firstElementChild.cloneNode(true);
   const st = $(".statut", d), b = c.bilan || {};
+  const garde = messagesPlan[c.slug];
+  if (garde && Date.now() - garde.le < DUREE_MESSAGE_PLAN) poserStatut(st, garde.texte, garde.type);
   $(".titre", d).textContent = c.cours_vault;
   $(".resume", d).textContent = (c.derniere_carte ? "Carte du " + dateCourte(c.derniere_carte) : "Pas encore de carte")
     + ` · ${b.recues || 0} reçues / ${b.total || 0} · ${(c.a_envoyer || []).length} à envoyer`;
@@ -403,10 +412,10 @@ function carteCoursPlan(c) {
     rb.textContent = "Rattacher";
     rb.onclick = async () => {
       rb.disabled = true;
-      poserStatut(st, "Rattachement…");
+      statutPlan(c.slug, st, "Rattachement…");
       const rep = await relais({ action: "rattacher", slug: c.slug, cmid: r.cmid, id: sel.value });
-      if (rep.ok) { poserStatut(st, "Rattaché.", "ok"); chargerPlan(); }
-      else { poserStatut(st, rep.refus || rep.erreur, "err"); rb.disabled = false; }
+      if (rep.ok) { statutPlan(c.slug, st, "Rattaché.", "ok"); chargerPlan(); }
+      else { statutPlan(c.slug, st, rep.refus || rep.erreur, "err"); rb.disabled = false; }
     };
     bloc.append(l, sel, rb);
     $(".ressemblances", d).appendChild(bloc);
@@ -416,20 +425,20 @@ function carteCoursPlan(c) {
   mj.disabled = !c.a_mettre_a_jour;
   mj.onclick = async () => {
     mj.disabled = true;
-    poserStatut(st, "Mise à jour…");
+    statutPlan(c.slug, st, "Mise à jour…");
     const rep = await relais({ action: "mettre_a_jour", slug: c.slug });
     if (rep.ok) {
-      poserStatut(st, "Note mise à jour dans " + ((rep.chemins || [])[0] || "le vault"), "ok");
+      statutPlan(c.slug, st, "Note mise à jour dans " + ((rep.chemins || [])[0] || "le vault"), "ok");
       relais({ action: "ouvrir", quoi: "plan", slug: c.slug });
       setTimeout(chargerPlan, 2500);
     } else {
-      poserStatut(st, rep.refus || rep.erreur, "err");
+      statutPlan(c.slug, st, rep.refus || rep.erreur, "err");
       mj.disabled = !c.a_mettre_a_jour;
     }
   };
   $(".ouvrir-note", d).onclick = async () => {
     const rep = await relais({ action: "ouvrir", quoi: "plan", slug: c.slug });
-    if (!rep.ok) poserStatut(st, rep.refus || rep.erreur, "err");
+    if (!rep.ok) statutPlan(c.slug, st, rep.refus || rep.erreur, "err");
   };
   return d;
 }
