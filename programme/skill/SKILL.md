@@ -81,7 +81,7 @@ Mode diapositive (règles dans `charte.yaml` › `diaporama`) — chaque diaposi
    python3 $SKILL/scripts/assemble_slides.py $W "$F" [--titre "…"] [--cours "Nom du cours" --seance N --sigle XX --deck YY] [--date AAAA-MM-JJ]
    ```
    Produit `$W/livraison/<dossier>.zip` et `rapport_slides.json`.
-7. Étapes 5 bis, 6, 7, 7 bis et 7 ter **sautées** (texte natif recopié tel quel par le script ; `preparer_agents.py --formules` effacerait les lots `agent_formules` des diapositives). Passe à l'étape 8 : nombre de diapositives, plans trouvés (diapo et parties absentes du support), graphiques/tableaux décrits, formules en encadré et formules à vérifier (`rapport_slides.json` › `formules`).
+7. Étapes 5 bis, 6, 7, 7 bis et 7 ter **sautées** (texte natif recopié tel quel par le script ; `preparer_agents.py --formules` effacerait les lots `agent_formules` des diapositives). Passe à l'étape 8 : nombre de diapositives, plans trouvés (diapo et parties absentes du support), graphiques/tableaux décrits, formules en encadré et formules à vérifier (`rapport_slides.json` › `formules`) et sorties illisibles (`rapport_slides.json` › `sorties_illisibles`).
 
 ## 3. Préparer les lots d'agents
 

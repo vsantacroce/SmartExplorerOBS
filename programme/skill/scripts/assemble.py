@@ -268,7 +268,6 @@ def latex_lignes(latex):
 _MOT = re.compile(r"[^\W\d_]+(?:['’][^\W\d_]+)*")
 _NOMBRE = re.compile(r"\d+(?:[.,]\d+)?")
 _AMBIGU = re.compile(r"^\d{1,3}[.,]\d{3}$")
-_MILLIERS_ESPACE = re.compile(r"(?<![\d.,'’])\d{1,3}(?: \d{3}(?!\d))+(?:[.,]\d+)?")   # « 10 120 » : un espace ordinaire entre groupes
 _EXPOSANTS = re.compile("[⁰¹²³⁴⁵⁶⁷⁸⁹]+|[₀₁₂₃₄₅₆₇₈₉]+")
 _CHIFFRES_EXPOSANTS = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹₀₁₂₃₄₅₆₇₈₉", "01234567890123456789")
 _CMD = re.compile(r"\\([A-Za-z]+|.)", re.S)
@@ -427,8 +426,6 @@ def latex_fidele(lignes, texte_origine, nom=None):
     latex = unicodedata.normalize("NFC", "\n".join(lignes))
     texte = unicodedata.normalize("NFC", texte_origine or "")
     mots_l, nb_l = _jetons(latex, True)
-    ecrits_nb = {k[1] if k[0] == "n" else k[2] for k in nb_l}    # 10 120 de l'original fusionné seulement si 10120 est au LaTeX
-    texte = _MILLIERS_ESPACE.sub(lambda m: m.group().replace(" ", "") if m.group().replace(" ", "") in ecrits_nb else m.group(), texte)
     mots_o, nb_o = _jetons(texte, False)
     if not mots_o and not nb_o:
         return False, "texte d'origine vide ou sans mot ni nombre"

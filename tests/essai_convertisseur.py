@@ -204,9 +204,12 @@ verif("VA F1 formules courantes toujours acceptées",
       and F([r"\text{Écart} = (\text{Prix réel} - \text{Prix budgété}) \times \text{Quantité réelle}"], "Écart = (Prix réel − Prix budgété) × Quantité réelle")[0] is True
       and F([r"\text{Marge} = 22{,}5\ \%"], "Marge = 22,5 %")[0] is True
       and F([r"\text{Variation} = -3\ \%"], "Variation = -3 %")[0] is True)
-verif("VA F3 10\\,120 accepté contre « 10 120 »", F([r"\text{Total} = 10\,120"], "Total = 10 120") == (True, ""), str(F([r"\text{Total} = 10\,120"], "Total = 10 120")))
-verif("VA F3 1 250 000, 10{,}120 et 10120 acceptés", F([r"\text{Total} = 1\,250\,000"], "Total = 1 250 000")[0] is True
-      and F([r"\text{Total} = 10{,}120"], "Total = 10 120")[0] is True and F([r"\text{Total} = 10120"], "Total = 10 120")[0] is True)
+verif("VA F3 10 fine 120 refusé contre « 10 120 » (espace ordinaire)", F([r"\text{Total} = 10\,120"], "Total = 10 120")[0] is False)
+verif("VA F3 10 fine 120 accepté contre 10’120, 10'120 et 10120", F([r"\text{Total} = 10\,120"], "Total = 10’120")[0] is True
+      and F([r"\text{Total} = 10\,120"], "Total = 10'120")[0] is True and F([r"\text{Total} = 10\,120"], "Total = 10120")[0] is True)
+verif("VA F3 1 250 000 refusé en espace ordinaire, accepté en ’", F([r"\text{Total} = 1\,250\,000"], "Total = 1 250 000")[0] is False
+      and F([r"\text{Total} = 1\,250\,000"], "Total = 1’250’000")[0] is True)
+verif("VA F3 deux nombres fusionnés refusés", F([r"\frac{640\,120}{128\,240}"], "640 120\n128 240")[0] is False)
 verif("VA F3 « 640 120 » : deux nombres distincts non fusionnés", F([r"\text{Total} = 640 \times 120"], "Total = 640 120")[0] is True
       and F([r"\text{Total} = 640 + 120"], "Total = 640 + 120")[0] is True and F([r"\text{Total} = 640120"], "Total = 640 + 120")[0] is False)
 verif("VA F3 10\\,121 refusé contre « 10 120 »", F([r"\text{Total} = 10\,121"], "Total = 10 120")[0] is False)

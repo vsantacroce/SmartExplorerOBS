@@ -180,6 +180,7 @@ formules:
     - "variable d'une lettre remplacée"
     - "signes de même nombre déplacés"
     - "parenthèses déplacées"
+    - "nombre écrit avec une espace ordinaire pour les milliers (10 120) : formule refusée, texte d'origine gardé"
     - "% déplacé"
     - "relations de même genre déplacées"
     - "√ et Σ vérifiés par présence"
