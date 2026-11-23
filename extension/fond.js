@@ -221,36 +221,50 @@ function suiviNavigation(tabId, url) {
   const chemin = u.pathname, requete = u.search;
   const mod = /\/mod\/(\w+)\/view\.php$/.exec(chemin) && /^\?(?:.*&)?id=(\d+)/.exec(requete);
   const cours = /\/course\/view\.php$/.test(chemin) && /^\?(?:.*&)?id=(\d+)/.exec(requete);
+  // Invariant : une entrée n'existe que si la chaîne de navigation est restée sur le même hôte
+  // et n'est passée que par course/view.php, mod/<type>/view.php ou pluginfile.php.
+  // Toute autre page du même hôte (tableau de bord, calendrier…) ou tout autre hôte la supprime ;
+  // cours_id ne peut donc venir que d'une page de cours de cette chaîne (sinon null).
   return majSuivi(tabId, (e) => {
     const le = Date.now();
+    const memeChaine = e && e.hote === u.host;
     if (mod) {
       const type = /\/mod\/(\w+)\//.exec(chemin)[1];
-      return { cmid: mod[1], type, cours_id: e && e.hote === u.host ? e.cours_id : undefined, hote: u.host, le };
+      return { cmid: mod[1], type, cours_id: memeChaine ? (e.cours_id || null) : null, hote: u.host, le };
     }
-    if (cours) return { cours_id: cours[1], hote: u.host, le };
-    if (/\/pluginfile\.php/.test(chemin) && e && e.hote === u.host) return e;
-    if (e && e.cours_id && e.hote === u.host) return { cours_id: e.cours_id, hote: e.hote, le };
+    if (cours) return { cmid: null, type: null, cours_id: cours[1], hote: u.host, le };
+    if (/\/pluginfile\.php/.test(chemin) && memeChaine) return e;
     return null;
   });
 }
 
 chrome.webNavigation.onBeforeNavigate.addListener((d) => {
-  if (d.frameId === 0) suiviNavigation(d.tabId, d.url);
+  if (d.frameId === 0 && d.tabId >= 0) suiviNavigation(d.tabId, d.url);
 });
 
 chrome.tabs.onCreated.addListener((tab) => {
-  if (tab.openerTabId == null) return;
+  if (tab.id < 0 || tab.openerTabId == null || tab.openerTabId < 0) return;
   chaineSuivi = chaineSuivi.then(async () => {
     try {
       const table = await lireSuivi();
-      if (table[tab.id] || !table[tab.openerTabId]) return;   // onBeforeNavigate a pu passer avant
-      table[tab.id] = { ...table[tab.openerTabId], le: Date.now() };
+      const op = table[tab.openerTabId];
+      if (!op) return;
+      const adresse = tab.pendingUrl || tab.url || "";
+      if (/^https?:/i.test(adresse)) {
+        let h = null;
+        try { h = new URL(adresse).host; } catch (e) {}
+        if (h !== op.hote) return;                       // autre hôte : pas de copie
+      }
+      const propre = table[tab.id];                      // onBeforeNavigate a pu passer avant
+      if (!propre) table[tab.id] = { ...op, le: Date.now() };
+      else if (propre.hote === op.hote && !propre.cours_id && op.cours_id) propre.cours_id = op.cours_id;
+      else return;
       await chrome.storage.session.set({ moodle: table });
     } catch (e) { console.warn("suivi Moodle :", e); }
   });
 });
 
-chrome.tabs.onRemoved.addListener((tabId) => { ecrireSuivi(tabId, null); });
+chrome.tabs.onRemoved.addListener((tabId) => { if (tabId >= 0) ecrireSuivi(tabId, null); });
 
 // Fonction injectée : fichiers d'une page « dossier » Moodle.
 function pageListerDossier() {
@@ -288,10 +302,9 @@ async function etatPlan(etat, message, reponse) {
 
 async function finPlan(rep) {
   if (rep.ok && rep.besoin_cours) {
-    await etatPlan("besoin_cours", "Choisissez le cours du vault pour " + (rep.cours_moodle || "ce cours Moodle") + ".", rep);
+    await etatPlan("besoin_cours", "Choisissez le cours du vault pour " + ((rep.cours_moodle && rep.cours_moodle.nom) || "ce cours Moodle") + ".", rep);
   } else if (rep.ok) {
-    const n = Array.isArray(rep.bilan) ? rep.bilan.length : (rep.bilan && typeof rep.bilan === "object" ? (rep.bilan.ressources ?? rep.bilan.nombre ?? Object.keys(rep.bilan).length) : (rep.bilan ?? 0));
-    const m = Array.isArray(rep.differences_nouvelles) ? rep.differences_nouvelles.length : (rep.differences_nouvelles ?? 0);
+    const n = rep.bilan.total, m = rep.differences_nouvelles.length;
     await etatPlan("ok", "Carte mise à jour : " + n + " ressources, " + m + " changements.", rep);
   } else {
     await etatPlan("erreur", rep.erreur || rep.refus || "échec de la planification", rep);
