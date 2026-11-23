@@ -71,6 +71,8 @@ def fusionner(precedente, analyse, cours_vault, quand):
     prec = precedente or {}
     anciennes = prec.get("ressources", {})
     diffs = list(prec.get("differences", []))
+    cartes = list(prec.get("cartes") or ([prec["derniere_carte"]] if prec.get("derniere_carte") else []))
+    cartes.append(quand)
 
     def diff(type_, cmid, detail):
         diffs.append({"date": quand, "type": type_, "cmid": cmid, "detail": detail})
@@ -101,7 +103,7 @@ def fusionner(precedente, analyse, cours_vault, quand):
             diff("disparue", cmid, ancienne.get("nom", ""))
         ressources[cmid] = gardee
     return {"cours_moodle": copy.deepcopy(analyse["cours"]), "cours_vault": cours_vault, "derniere_carte": quand,
-            "sections": copy.deepcopy(analyse["sections"]), "ressources": ressources, "differences": diffs}
+            "sections": copy.deepcopy(analyse["sections"]), "ressources": ressources, "differences": diffs, "cartes": cartes}
 
 
 # --- État des ressources : reçue, placée, copie dans le vault ---
@@ -240,12 +242,34 @@ def _heure(iso):
         return ""
 
 
+def _plat(texte):
+    """Texte venu d'une page web : espaces, retours à la ligne et caractères de contrôle réduits à une espace."""
+    return re.sub(r"[\s\x00-\x1f\x7f]+", " ", str(texte if texte is not None else "")).strip()
+
+
+def _md(texte):
+    """Texte en ligne sûr pour Markdown : aplati, avec [ ] * _ échappés (la barre | l'est aussi, pour les tableaux)."""
+    return re.sub(r"([\[\]*_|\\])", r"\\\1", _plat(texte))
+
+
+def _url(texte):
+    """Adresse sûre dans une cible de lien Markdown."""
+    t = _plat(texte)
+    for c, r in ((" ", "%20"), ("(", "%28"), (")", "%29"), ("<", "%3C"), (">", "%3E")):
+        t = t.replace(c, r)
+    return t
+
+
 def _yaml(texte):
-    return '"' + str(texte).replace("\\", "\\\\").replace('"', '\\"') + '"'
+    return '"' + _plat(texte).replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def _titre_section(s):
+    return _plat(s.get("titre")) or "Section sans titre"
 
 
 def _lien(chemin):
-    return "[[" + re.sub(r"\.md$", "", chemin.replace("\\", "/").rsplit("/", 1)[-1], flags=re.I) + "]]"
+    return "[[" + re.sub(r"\.md$", "", _plat(chemin).replace("\\", "/").rsplit("/", 1)[-1], flags=re.I).replace("[", "").replace("]", "").replace("|", "") + "]]"
 
 
 def _plur(n, mot):
@@ -253,13 +277,13 @@ def _plur(n, mot):
 
 
 def _dates_texte(r):
-    return " · ".join(str(d) for d in r.get("dates") or [])
+    return " · ".join(_md(d) for d in r.get("dates") or [])
 
 
-def _ligne_ressource(r, fiches_par_id, cfg):
-    nom, etat = r.get("nom", ""), r.get("etat") or {}
+def _ligne_ressource(r, fiche):
+    nom, etat = _md(r.get("nom", "")), r.get("etat") or {}
     if r.get("type") not in moodle.CONVERTIBLES:
-        nature = _NATURES.get(r.get("type"), r.get("type") or "ressource")
+        nature = _md(_NATURES.get(r.get("type"), r.get("type") or "ressource"))
         d = _dates_texte(r)
         return f"- [ ] *{nom}* — {nature}" + (f", {d}" if d else "")
     recu = etat.get("recu") if isinstance(etat.get("recu"), list) else []
@@ -268,7 +292,7 @@ def _ligne_ressource(r, fiches_par_id, cfg):
     if place:
         quand = None
         for i in recu:
-            f = fiches_par_id(i)
+            f = fiche(i)
             if f and f.get("chemin_vault") == place[0]:
                 quand = _date(f.get("place_le"))
         ligne = f"- [x] {nom} → {_lien(place[0])} · placée" + (f" le {quand}" if quand else "")
@@ -279,12 +303,14 @@ def _ligne_ressource(r, fiches_par_id, cfg):
     else:
         ligne = f"- [ ] {nom}"
         if etat.get("ressemble"):
-            ligne += " · ressemble à : " + ", ".join(x.get("nom", "") for x in etat["ressemble"])
+            ligne += " · ressemble à : " + ", ".join(_md(x.get("nom", "")) for x in etat["ressemble"])
     if r.get("type") == "folder":
+        urls_recues = {f.get("url") for f in (fiche(i) for i in recu) if f and f.get("url")}
         for fic in r.get("fichiers") or []:
-            nf = fic.get("nom") if isinstance(fic, dict) else str(fic)
+            nf = fic.get("nom") if isinstance(fic, dict) else None
             uf = fic.get("url") if isinstance(fic, dict) else fic
-            ligne += "\n  - " + (nf or uf or "")
+            case = "x" if uf and uf in urls_recues else " "
+            ligne += f"\n  - [{case}] " + (_md(nf or uf))
     return ligne
 
 
@@ -293,219 +319,32 @@ def _libelle_diff(d, carte, titre):
     detail = d.get("detail", "")
     t = d.get("type")
     if t == "nouvelle":
-        return f"Nouvelle : « {ress.get('nom', detail)} » en {titre(ress.get('section'))}"
+        return f"Nouvelle : « {_md(ress.get('nom', detail))} » en {titre(ress.get('section'))}"
     if t == "disparue":
-        return f"Disparue : « {detail} »"
+        return f"Disparue : « {_md(detail)} »"
     if t == "deplacee":
         m = re.search(r"section (\S+) -> (\S+)$", detail)
         ancienne = titre(m.group(1), None) if m else None
         nouvelle = titre(ress.get("section"))
-        nom = ress.get("nom", detail)
+        nom = _md(ress.get("nom", detail))
         return f"Déplacée : « {nom} » " + (f"de {ancienne} à {nouvelle}" if ancienne else f"vers {nouvelle}")
     if t == "renommee":
         a, _, b = detail.partition(" -> ")
-        return f"Renommée : « {a} » en « {b} »"
+        return f"Renommée : « {_md(a)} » en « {_md(b)} »"
     if t == "date_changee":
         d_ = _dates_texte(ress)
-        return f"Dates changées : « {ress.get('nom', detail)} »" + (f" ({d_})" if d_ else "")
-    return f"{t} : {detail}"
+        return f"Dates changées : « {_md(ress.get('nom', detail))} »" + (f" ({d_})" if d_ else "")
+    return f"{_md(t)} : {_md(detail)}"
 
 
 def rendre(carte, bilan, cfg):
     """Markdown de la note « Moodle — <cours> » (spec 6.4). Ne lit que les fiches utiles (dates de placement)."""
     cours = carte["cours_vault"]
     sections = sorted(carte.get("sections", []), key=lambda s: s.get("ordre", 0))
-    titres = {s["id"]: s.get("titre", "") for s in sections}
+    titres = {s["id"]: _md(_titre_section(s)) for s in sections}
 
     def titre(sid, defaut="(sans section)"):
         return titres.get(sid) or defaut
-
-    cache = {}
-    for base, dirs, fichiers in os.walk(vault):
-        dirs[:] = [d for d in dirs if not d.startswith(".")]
-        if base == vault:
-            dirs[:] = [d for d in dirs if d != depot]
-        for nom in fichiers:
-            if not nom.lower().endswith(".md"):
-                continue
-            complet = os.path.join(base, nom)
-            rel = os.path.relpath(complet, vault).replace(os.sep, "/")
-            try:
-                mtime = os.stat(complet).st_mtime_ns
-                e = ancien.get(rel)
-                if not (isinstance(e, dict) and e.get("mtime") == mtime):
-                    e = {"mtime": mtime, **_lire_entete(complet)}
-            except OSError:
-                continue
-            cache[rel] = e
-    try:
-        os.makedirs(cfg["arrivee"], exist_ok=True)
-        _ecrire_json(chemin_cache, cache)
-    except OSError:
-        pass
-    idx = {"source": {}, "moodle": {}}
-    for rel, e in sorted(cache.items()):
-        if e.get("source"):
-            idx["source"].setdefault(e["source"], rel)
-        if e.get("moodle"):
-            idx["moodle"].setdefault(str(e["moodle"]), rel)
-    return idx
-
-
-def _adresses(r):
-    urls = {r.get("url")} if r.get("url") else set()
-    for f in r.get("fichiers") or []:
-        u = f.get("url") if isinstance(f, dict) else f
-        if u:
-            urls.add(u)
-    return urls
-
-
-def _ressemble(a, b):
-    if not a or not b:
-        return False
-    return len(a & b) / min(len(a), len(b)) >= 0.5
-
-
-def calculer_etats(cfg, carte, fiches):
-    """Remplit ressources[cmid].etat et retourne {"total", "recues", "placees", "a_envoyer"}."""
-    idx = index_vault(cfg)
-    ordre = {s["id"]: s.get("ordre", 0) for s in carte.get("sections", [])}
-    ress = carte["ressources"]
-    recus = {}
-    for cmid, r in ress.items():
-        adr = _adresses(r)
-        ids = []
-        for f in fiches:
-            m = f.get("moodle") or {}
-            if str(m.get("cmid") or "") == cmid or (f.get("url") and f["url"] in adr):
-                ids.append(f)
-        recus[cmid] = ids
-    deja = {f["id"] for lst in recus.values() for f in lst}
-    cours = carte.get("cours_vault")
-    for cmid, r in ress.items():
-        mots = commun._mots(r.get("nom"))
-        copie = idx["moodle"].get(cmid) or next((idx["source"][u] for u in sorted(_adresses(r)) if u in idx["source"]), None)
-        ressemble = []
-        if not recus[cmid]:
-            for f in fiches:
-                if f["id"] not in deja and f.get("etat") == "placee" and f.get("cours") == cours                         and _ressemble(mots, commun._mots(f.get("nom"))):
-                    ressemble.append({"id": f["id"], "nom": f.get("nom", "")})
-        r["etat"] = {"recu": [f["id"] for f in recus[cmid]],
-                     "place": [f["chemin_vault"] for f in recus[cmid] if f.get("etat") == "placee" and f.get("chemin_vault")],
-                     "copie_vault": copie, "ressemble": ressemble}
-    vivantes = {c: r for c, r in ress.items() if not r.get("disparue_le")}
-    a_envoyer = [c for c, r in vivantes.items()
-                 if r.get("type") in moodle.CONVERTIBLES and not r["etat"]["recu"] and not r["etat"]["copie_vault"]]
-    a_envoyer.sort(key=lambda c: (ordre.get(vivantes[c].get("section"), 0), int(c) if c.isdigit() else 0))
-    return {"total": len(vivantes), "recues": sum(1 for r in vivantes.values() if r["etat"]["recu"]),
-            "placees": sum(1 for r in vivantes.values() if r["etat"]["place"]), "a_envoyer": a_envoyer}
-
-
-# --- Rendu de la note « Moodle — <cours>.md » ---
-
-_TYPES = {"resource": "PDF/Fichier", "url": "Lien", "folder": "Dossier", "page": "Page", "book": "Livre"}
-_NATURES = {"forum": "forum", "quiz": "quiz", "assign": "devoir", "url": "lien externe"}
-
-
-def nom_note(carte):
-    return "Moodle — " + carte["cours_vault"] + ".md"
-
-
-def _date(iso):
-    try:
-        return dt.datetime.fromisoformat(iso).strftime("%d.%m.%Y")
-    except (TypeError, ValueError):
-        return None
-
-
-def _heure(iso):
-    try:
-        return dt.datetime.fromisoformat(iso).strftime("%d.%m.%Y %H:%M")
-    except (TypeError, ValueError):
-        return ""
-
-
-def _yaml(texte):
-    return '"' + str(texte).replace("\\", "\\\\").replace('"', '\\"') + '"'
-
-
-def _lien(chemin):
-    return "[[" + re.sub(r"\.md$", "", chemin.replace("\\", "/").rsplit("/", 1)[-1], flags=re.I) + "]]"
-
-
-def _plur(n, mot):
-    return f"{n} {mot}" + ("s" if n > 1 else "")
-
-
-def _dates_texte(r):
-    return " · ".join(str(d) for d in r.get("dates") or [])
-
-
-def _ligne_ressource(r, fiches_par_id, cfg):
-    nom, etat = r.get("nom", ""), r.get("etat") or {}
-    if r.get("type") not in moodle.CONVERTIBLES:
-        nature = _NATURES.get(r.get("type"), r.get("type") or "ressource")
-        d = _dates_texte(r)
-        return f"- [ ] *{nom}* — {nature}" + (f", {d}" if d else "")
-    recu = etat.get("recu") if isinstance(etat.get("recu"), list) else []
-    place = etat.get("place") or []
-    copie = etat.get("copie_vault")
-    if place:
-        quand = None
-        for i in recu:
-            f = fiches_par_id(i)
-            if f and f.get("chemin_vault") == place[0]:
-                quand = _date(f.get("place_le"))
-        ligne = f"- [x] {nom} → {_lien(place[0])} · placée" + (f" le {quand}" if quand else "")
-    elif copie:
-        ligne = f"- [x] {nom} → {_lien(copie)} · copie dans le vault"
-    elif recu:
-        ligne = f"- [ ] {nom} · reçue, pas encore placée"
-    else:
-        ligne = f"- [ ] {nom}"
-        if etat.get("ressemble"):
-            ligne += " · ressemble à : " + ", ".join(x.get("nom", "") for x in etat["ressemble"])
-    if r.get("type") == "folder":
-        for fic in r.get("fichiers") or []:
-            nf = fic.get("nom") if isinstance(fic, dict) else str(fic)
-            uf = fic.get("url") if isinstance(fic, dict) else fic
-            ligne += "\n  - " + (nf or uf or "")
-    return ligne
-
-
-def _libelle_diff(d, carte, titre):
-    ress = carte["ressources"].get(d.get("cmid")) or {}
-    detail = d.get("detail", "")
-    t = d.get("type")
-    if t == "nouvelle":
-        return f"Nouvelle : « {ress.get('nom', detail)} » en {titre(ress.get('section'))}"
-    if t == "disparue":
-        return f"Disparue : « {detail} »"
-    if t == "deplacee":
-        m = re.search(r"section (\S+) -> (\S+)$", detail)
-        ancienne = titre(m.group(1), None) if m else None
-        nouvelle = titre(ress.get("section"))
-        nom = ress.get("nom", detail)
-        return f"Déplacée : « {nom} » " + (f"de {ancienne} à {nouvelle}" if ancienne else f"vers {nouvelle}")
-    if t == "renommee":
-        a, _, b = detail.partition(" -> ")
-        return f"Renommée : « {a} » en « {b} »"
-    if t == "date_changee":
-        d_ = _dates_texte(ress)
-        return f"Dates changées : « {ress.get('nom', detail)} »" + (f" ({d_})" if d_ else "")
-    return f"{t} : {detail}"
-
-
-def rendre(carte, bilan, cfg):
-    """Markdown de la note « Moodle — <cours> » (spec 6.4). Ne lit que les fiches utiles (dates de placement)."""
-    cours = carte["cours_vault"]
-    sections = sorted(carte.get("sections", []), key=lambda s: s.get("ordre", 0))
-    titres = {s["id"]: s.get("titre", "") for s in sections}
-
-    def titre(sid, defaut=""):
-        t = titres.get(sid)
-        return t if t else (defaut if defaut is not None else None) if t is None and defaut is None else (t or defaut or "(sans section)")
 
     cache = {}
 
@@ -520,29 +359,27 @@ def rendre(carte, bilan, cfg):
     ress = carte["ressources"]
     vivantes = {c: r for c, r in ress.items() if not r.get("disparue_le")}
     L = ["---", "type: carte-moodle", "cours: " + _yaml(cours), "source: " + _yaml(carte.get("cours_moodle", {}).get("url", "")),
-         "mise_a_jour: " + _yaml(_heure(carte.get("derniere_carte"))), "---", "# Moodle — " + cours, ""]
+         "mise_a_jour: " + _yaml(_heure(carte.get("derniere_carte"))), "---", "# Moodle — " + _plat(cours), ""]
     n_a = len(bilan["a_envoyer"])
     L += [f"> {_plur(bilan['total'], 'ressource')} · {_plur(bilan['recues'], 'reçue')} · {_plur(bilan['placees'], 'placée')} · **{n_a} à envoyer**", ""]
     L.append("## À envoyer")
     if bilan["a_envoyer"]:
         for c in bilan["a_envoyer"]:
             r = ress[c]
-            L.append(f"- [ ] [{r.get('nom', '')}]({r.get('url', '')}) — {titre(r.get('section'))}, {_TYPES.get(r.get('type'), r.get('type'))}")
+            L.append(f"- [ ] [{_md(r.get('nom', ''))}]({_url(r.get('url', ''))}) — {titre(r.get('section'))}, {_TYPES.get(r.get('type'), _md(r.get('type')))}")
     else:
         L.append("Rien à envoyer.")
     L.append("")
     for s in sections:
-        L.append("## " + s.get("titre", ""))
-        lignes = [_ligne_ressource(r, fiche, cfg) for c, r in sorted(vivantes.items(), key=lambda x: int(x[0]) if x[0].isdigit() else 0)
+        L.append("## " + _plat(_titre_section(s)))
+        lignes = [_ligne_ressource(r, fiche) for c, r in sorted(vivantes.items(), key=lambda x: int(x[0]) if x[0].isdigit() else 0)
                   if r.get("section") == s["id"]]
         L += lignes or ["Rien pour l'instant."]
         L.append("")
-    dernier = carte.get("derniere_carte")
-    diffs = carte.get("differences", [])
-    avant = sorted({d["date"] for d in diffs if d.get("date") and d["date"] < (dernier or "")})
-    if avant:
-        L.append(f"## Changements depuis la dernière carte ({_date(avant[-1])})")
-        courantes = [d for d in diffs if d.get("date") == dernier]
+    cartes = carte.get("cartes") or []
+    if len(cartes) >= 2:
+        L.append(f"## Changements depuis la dernière carte ({_date(cartes[-2])})")
+        courantes = [d for d in carte.get("differences", []) if d.get("date") == carte.get("derniere_carte")]
         L += ["- " + _libelle_diff(d, carte, titre) for d in courantes] or ["Aucun"]
     else:
         L += ["## Changements depuis la dernière carte", "Première carte du cours."]

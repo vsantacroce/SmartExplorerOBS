@@ -1,5 +1,5 @@
 """Essai du chantier 1 (carte Moodle) : analyse d'une page de cours, sur une page de test sans donnée personnelle."""
-import copy, json, os, shutil, sys
+import copy, json, os, re, shutil, sys
 
 ICI = os.path.dirname(os.path.abspath(__file__))
 SRC = sys.argv[1]                                   # dossier SmartExplorerOBS
@@ -139,6 +139,30 @@ verif("mise à jour déterministe", 'mise_a_jour: "30.11.2026 10:00"' in md)
 md1 = carte.rendre(c1, {"total": 6, "recues": 0, "placees": 0, "a_envoyer": []}, CFG)
 verif("première carte", "## Changements depuis la dernière carte\nPremière carte du cours." in md1, md1[-200:])
 verif("nom de la note", carte.nom_note(c2) == "Moodle — MAS1_IA.md")
+
+# Rendu : corrections (échappement, 3e carte sans changement, fichiers de dossier)
+verif("3e carte : cartes listées", c3["cartes"] == ["2026-11-23T10:00:00", "2026-11-30T10:00:00", "2026-12-07T10:00:00"], c3["cartes"])
+md3 = carte.rendre(c3, bilan, CFG)
+verif("3e carte sans changement : date de la 2e carte, Aucun", "## Changements depuis la dernière carte (30.11.2026)\n- " not in md3 and md3.rstrip().endswith("## Changements depuis la dernière carte (30.11.2026)\nAucun"), md3[-150:])
+mal = copy.deepcopy(c2)
+mal["ressources"]["104"]["nom"] = 'a]b|c"d\ne*f'
+mal["ressources"]["104"]["url"] = "https://moodle.test/x y)z?id=104"
+mal["sections"][2]["titre"] = "Titre\n## injecté"
+mal["sections"][0]["titre"] = "  "
+mdm = carte.rendre(mal, bilan, CFG)
+tete = mdm.split("\n---\n", 1)[0].split("\n")
+lignes_liste = [l for l in mdm.split("\n") if l.startswith("- ")]
+verif("injection : exactement 5 titres ##", sum(1 for l in mdm.split("\n") if l.startswith("## ")) == 5, [l for l in mdm.split("\n") if l.startswith("## ")])
+verif("injection : en-tête YAML valide", tete[0] == "---" and all(re.match(r'^(type: carte-moodle|cours: ".*"|source: ".*"|mise_a_jour: ".*")$', l) for l in tete[1:]) and len(tete) == 5, tete)
+verif("injection : nom et adresse neutralisés", "- [ ] [a\\]b\\|c\"d e\\*f](https://moodle.test/x%20y%29z?id=104)" in mdm, [l for l in lignes_liste if "id=104" in l])
+verif("injection : section sans titre", "## Section sans titre" in mdm and "## Titre ## injecté" in mdm)
+verif("injection : aucune ligne de liste brisée", all(l.startswith(("- ", "  - ", "> ", "#", "---", "type:", "cours:", "source:", "mise_a_jour:", "Rien", "Aucun", "Première")) or not l for l in mdm.split("\n")))
+fold = copy.deepcopy(c2)
+fold["ressources"]["106"]["fichiers"] = [{"nom": "a.pdf", "url": "https://moodle.test/pluginfile.php/1/a.pdf"}, {"nom": "b.pdf", "url": "https://moodle.test/pluginfile.php/1/b.pdf"}]
+poser_fiche("20261123-100000-a004", etat="prete", url="https://moodle.test/pluginfile.php/1/a.pdf", cours="MAS1_IA", nom="a")
+fold["ressources"]["106"]["etat"] = {"recu": ["20261123-100000-a004"], "place": [], "copie_vault": None, "ressemble": []}
+mdf = carte.rendre(fold, bilan, CFG)
+verif("dossier : fichiers reçu / non reçu", "reçue, pas encore placée\n  - [x] a.pdf\n  - [ ] b.pdf" in mdf, mdf[mdf.find("Case Guidelines"):][:150])
 
 # Pages réelles (hors dépôt) : seulement si présentes
 REEL = os.path.join(ICI, "moodle")
