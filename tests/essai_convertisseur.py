@@ -180,6 +180,13 @@ verif("G3 tirets Pd isolés de l'original = moins", F(["rate = a b"], "rate = a 
 verif("G3 trait d'union U+2011 entre lettres ignoré", F([r"\text{Log normal return} = x 2"], "Log‑normal return = x 2")[0] is True)
 verif("Adv variation négative toujours acceptée", F([r"\text{Variation} = -3\ \%"], "Variation = -3 %")[0] is True)
 
+# ───────── Tâche 2, correctifs : nom égal à une ligne de formule, lettres latines Lo ─────────
+verif("C1 nom égal à une ligne de formule n'excuse rien", F([r"\text{ROE} = \text{Net Income}"], "ROE = Net Income / Equity", nom="ROE = Net Income / Equity")
+      == (False, "mot absent du LaTeX : Equity"), str(F([r"\text{ROE} = \text{Net Income}"], "ROE = Net Income / Equity", nom="ROE = Net Income / Equity")))
+verif("C1 ligne-titre sans chiffre ni opérateur toujours excusée", F(L19, O19, "Return on Equity (ROE)") == (True, ""))
+verif("C2 lettres latines Lo refusées", all(F([f"rate = n {c}"], "rate = n")[0] is False for c in "ǃǀǂ"), str(F(["rate = n ǃ"], "rate = n")))
+verif("C2 lettres latines accentuées toujours acceptées", F([r"\text{Écart} = 5"], "Écart = 5")[0] is True)
+
 ok = sum(1 for _, c in res if c)
 print(f"\nOK {ok}/{len(res)}")
 sys.exit(0 if ok == len(res) else 1)

@@ -366,10 +366,13 @@ def _glyphes_ok(latex, texte, bruts):
             continue
         if ch in _GLYPHES_PERMIS:
             continue
-        if unicodedata.name(ch, "").startswith("LATIN") and unicodedata.category(ch) != "Lm":   # lettres accentuées
+        if unicodedata.name(ch, "").startswith("LATIN") and unicodedata.category(ch) not in ("Lm", "Lo"):   # lettres accentuées (ǃ ǀ ǂ : Lo, refusées)
             continue
         return f"symbole non vérifiable dans le LaTeX : {ch}"
     return ""
+
+
+_LIGNE_FORMULE = re.compile(r"[\d=+−\-–×/*<>≤≥≠≈±÷]")     # une ligne qui en contient un n'est pas une ligne-titre
 
 
 def _norm_nom(t):
@@ -379,7 +382,7 @@ def _norm_nom(t):
 
 def latex_fidele(lignes, texte_origine, nom=None):
     """Fidélité du LaTeX au texte d'origine : commandes vérifiables, mots (≥ 2 lettres) du LaTeX présents dans l'origine,
-    mots (≥ 3 lettres) de l'origine présents dans le LaTeX (hors lignes égales au `nom` de l'encadré), nombres en
+    mots (≥ 3 lettres) de l'origine présents dans le LaTeX (hors lignes-titres égales au `nom` de l'encadré : sans chiffre ni opérateur), nombres en
     multi-ensemble dans les deux sens (milliers ignorés), relations par genre, nombre de %, de +, de =, de − et de < >.
     Retourne (True, "") ou (False, raison courte)."""
     latex = unicodedata.normalize("NFC", "\n".join(lignes))
@@ -409,7 +412,7 @@ def latex_fidele(lignes, texte_origine, nom=None):
     if n in ("", "formule", "concept"):                           # noms par défaut : rien n'est excusé
         mots_titre = mots_o
     else:                                                         # ligne-titre égale au nom de l'encadré : excusée
-        mots_titre = _jetons("\n".join(l for l in texte.split("\n") if _norm_nom(l) != n), False)[0]
+        mots_titre = _jetons("\n".join(l for l in texte.split("\n") if _norm_nom(l) != n or _LIGNE_FORMULE.search(l)), False)[0]
     for m in mots_titre:                                          # mot de 3 lettres ou plus de l'original oublié
         if len(m) >= 3 and m.lower().replace("’", "'") not in ecrits:
             return False, f"mot absent du LaTeX : {m}"
