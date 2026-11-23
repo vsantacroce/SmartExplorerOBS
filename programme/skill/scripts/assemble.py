@@ -26,15 +26,18 @@ ENUMERATION = re.compile(r"^\s*(\(?\d{1,2}[.)]|\([a-zA-Z]\)|[a-zA-Z][.)]|[A-ZÀ-
 
 # ───────────────────────── lecture ─────────────────────────
 def charger(travail):
-    inv = json.load(open(os.path.join(travail, "inventaire.json"), encoding="utf-8"))
-    rejets = json.load(open(os.path.join(travail, "rejets.json"), encoding="utf-8"))
+    def lire(*chemin):
+        with open(os.path.join(*chemin), encoding="utf-8") as f:
+            return json.load(f)
+    inv = lire(travail, "inventaire.json")
+    rejets = lire(travail, "rejets.json")
     sorties = {"agent_texte": {}, "agent_images": {}, "agent_formules": {}, "agent_manuscrit": [], "agent_plan": []}
-    for d in json.load(open(os.path.join(travail, "lots", "index.json"), encoding="utf-8")):
+    for d in lire(travail, "lots", "index.json"):
         d = os.path.join(travail, "lots", os.path.basename(d))      # dossier de travail déplaçable
-        lot = json.load(open(os.path.join(d, "lot.json"), encoding="utf-8"))
+        lot = lire(d, "lot.json")
         if not os.path.exists(os.path.join(d, "sortie.json")):
             continue                 # lot sans sortie (ex. plan non retenu) : ignoré, le contrôle le signale
-        s = json.load(open(os.path.join(d, "sortie.json"), encoding="utf-8"))
+        s = lire(d, "sortie.json")
         if lot["agent"] == "agent_manuscrit":
             sorties["agent_manuscrit"] += s["marques"]
         elif lot["agent"] == "agent_plan":

@@ -375,6 +375,147 @@ if os.path.exists(PDF):
 else:
     print("(cs_seance10.pdf absent : essais réels de la tâche 3 sautés)")
 
+# ───────── Tâche 4 : passe « formules » du mode diapositive ─────────
+# Formules d'une diapositive dont la structure est rejetée par le garde-fou : listées, refusées
+dR = diapo("p3", ["Titre", "$ROE$", "Texte"])
+jR, _ = appliquer([dR], {"p3": {"elements": [{"role": "titre", "blocs": ["b01"]}, {"role": "concept", "blocs": ["b02"], "nom": None},
+                                             {"role": "formule", "blocs": ["b03"]}]}})
+verif("structure rejetée : formules gardées, refusées", jR[0]["statut"] == "ignoree" and [(f["id"], f["accepte"], f["raison"]) for f in dR.get("formules", [])]
+      == [("p3-f01", False, "structure de la diapositive rejetée")], dR.get("formules"))
+
+if os.path.exists(PDF):
+    import contextlib, io, re, subprocess, zipfile
+    from PIL import Image
+    SCR = os.path.join(ICI, "..", "programme", "skill", "scripts")
+    CH = os.path.join(ICI, "..", "programme", "skill", "charte.yaml")
+    L3 = r"ROE = \text{Profitability ratio} \times \text{Asset Turnover ratio} \times \text{Financial Leverage ratio}"
+    W = tempfile.mkdtemp()
+    def lancer(*args):
+        return subprocess.run([sys.executable, *args], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True)
+    def ecrire_sortie(lot, sortie):
+        with open(os.path.join(W, "lots", lot, "sortie.json"), "w", encoding="utf-8") as f:
+            json.dump(sortie, f, ensure_ascii=False)
+    def index():
+        with open(os.path.join(W, "lots", "index.json"), encoding="utf-8") as f:
+            return [os.path.basename(x) for x in json.load(f)]
+    def assembler():
+        """valide_json puis assemblage complet → (note, sections {page: texte}, rapport)."""
+        v = lancer(os.path.join(SCR, "valide_json.py"), W, CH)
+        r = lancer(os.path.join(SCR, "assemble_slides.py"), W, PDF)
+        if v.returncode or r.returncode:
+            return "", {}, {"erreur": (v.returncode, r.returncode, r.stderr[-800:])}
+        with open(os.path.join(W, "livraison", "rapport_slides.json"), encoding="utf-8") as f:
+            rap = json.load(f)
+        with zipfile.ZipFile(os.path.join(W, "livraison", rap["zip"])) as z:
+            note = z.read(rap["note"]).decode("utf-8").replace("\r\n", "\n")   # note écrite en mode texte : CRLF sous Windows
+        secs, cle = {}, None
+        for l in note.split("\n"):
+            m = re.match(r"^#+ Diapo (\d+) — ", l)
+            if m:
+                cle = int(m.group(1))
+            elif re.match(r"^#+ ", l):
+                cle = None                                   # titre de partie : hors section
+            if cle is not None:
+                secs[cle] = secs.get(cle, "") + l + "\n"
+        return note, secs, rap
+    try:
+        for args in ([os.path.join(SCR, "inventaire_pdf.py"), PDF, W, CH], [os.path.join(SCR, "preparer_agents.py"), W, CH],
+                     [os.path.join(SCR, "assemble_slides.py"), "--lots", W]):
+            lancer(*args).check_returncode()
+        for lot in index():                                  # Agent Images : sortie minimale valide
+            with open(os.path.join(W, "lots", lot, "lot.json"), encoding="utf-8") as f:
+                zs = json.load(f)["zones"]
+            ecrire_sortie(lot, {"zones": [{"zone": z, "classe": "decorative", "nature": "photo", "legende": None, "transcription": None} for z in zs]})
+        lancer(os.path.join(SCR, "valide_json.py"), W, CH).check_returncode()
+        lancer(os.path.join(SCR, "assemble_slides.py"), "--lots-diapo", W, PDF).check_returncode()
+        inv_, rej_, s_ = assemble.charger(W)
+        ds, _, doc = assemble_slides.contenu_diapos(inv_, rej_, s_, PDF, False)
+        doc.close()
+        titres = {d["u"]["id"]: next((i for i, b in assemble_slides.ids_blocs(d).items() if b["titre"]), None) for d in ds}
+        bl19 = None
+        for lot in index():                                  # Agent Diapo : titre + un paragraphe par bloc ; p19 : une formule
+            with open(os.path.join(W, "lots", lot, "lot.json"), encoding="utf-8") as f:
+                lj = json.load(f)
+            if lj["agent"] != "agent_diapo":
+                continue
+            zones = []
+            for uid in lj["zones"]:
+                ids = [f"b{i + 1:02d}" for i in range(len(lj["blocs"][uid]))]
+                if uid == "p19":
+                    bl19 = lj["blocs"][uid]
+                    els_ = [{"role": "titre", "blocs": ["b01"]}, {"role": "sous_titre", "blocs": ["b02"]},
+                            {"role": "formule", "blocs": ids[2:], "nom": None}]
+                else:
+                    t = titres.get(uid)
+                    els_ = [{"role": "titre", "blocs": [t]}] * bool(t) + [{"role": "paragraphe", "blocs": [i]} for i in ids if i != t]
+                zones.append({"zone": uid, "elements": els_})
+            ecrire_sortie(lot, {"zones": zones})
+        verif("réel : blocs de la diapositive 19 (titre, nom, trois égalités)", bl19 is not None and len(bl19) == 8 and "RENTABILITE" in bl19[0]
+              and "Return on Equity (ROE)" in bl19[1] and bl19[2].startswith("**Net Income ROE =") and "Leverage" in bl19[7], bl19)
+        _, avant, rap0 = assembler()
+        verif("réel : assemblage sans sortie d'Agent Formules", 19 in avant and "------" in avant[19]
+              and [(f["id"], f["accepte"]) for f in rap0.get("formules", [])] == [("p19-f01", False)], rap0)
+        with contextlib.redirect_stdout(io.StringIO()):
+            n = assemble_slides.lots_formules(W, PDF, CH)
+        img19 = os.path.join(W, "lots", "agent_formules_01", "img", "p19-f01.png")
+        verif("une formule trouvée", n == 1 and os.path.isfile(img19), n)
+        if os.path.isfile(img19):
+            with Image.open(img19) as im:
+                # forme réelle : l'image de l'unité fait 2200 × 1700 px et les trois égalités en couvrent presque toute la
+                # largeur ; « ≤ 1700 » du brief supposait une diapositive de 1600 px → borne = taille de l'image de l'unité
+                verif("recadrage plus large que haut, dans la diapositive", im.width > im.height and im.width <= 2200 and im.height < 1700
+                      and im.size != (2200, 1700), im.size)
+        with open(os.path.join(W, "lots", "agent_formules_01", "lot.json"), encoding="utf-8") as f:
+            verif("lot.json de l'Agent Formules", json.load(f) == {"agent": "agent_formules", "zones": ["p19-f01"]})
+        with open(os.path.join(W, "lots", "agent_formules_01", "consigne.md"), encoding="utf-8") as f:
+            cons = f.read()
+        entree = next((json.loads(l[2:]) for l in cons.split("\n") if l.startswith("- {")), {})
+        verif("entrée : image, texte des blocs, contexte", entree.get("zone") == "p19-f01" and entree.get("image") == "img/p19-f01.png"
+              and entree.get("texte") == "\n".join(bl19[2:]) and "RENTABILITE" in entree.get("contexte", "")
+              and "Return on Equity (ROE)" in entree.get("contexte", ""), entree)
+        with open(os.path.join(W, "formules_diapos.json"), encoding="utf-8") as f:
+            fd = json.load(f)
+        verif("formules_diapos.json", list(fd) == ["p19-f01"] and fd["p19-f01"]["uid"] == "p19" and fd["p19-f01"]["blocs"] == ["b03", "b04", "b05", "b06", "b07", "b08"]
+              and len(fd["p19-f01"]["bbox_px"]) == 4, fd)
+        with contextlib.redirect_stdout(io.StringIO()):
+            n2 = assemble_slides.lots_formules(W, PDF, CH)
+        ix = index()
+        verif("relance de --lots-formules : aucun lot en double", n2 == 1 and len(ix) == len(set(ix)) and [x for x in ix if "agent_formules" in x] == ["agent_formules_01"], ix)
+        verif("commande --lots-formules", lancer(os.path.join(SCR, "assemble_slides.py"), "--lots-formules", W, PDF).returncode == 0
+              and [x for x in index() if "agent_formules" in x] == ["agent_formules_01"], index())
+        Z = {"zone": "p19-f01", "lisible": True, "latex": L1 + "\n" + L2 + "\n" + L3, "affichage": "bloc", "nom": "Return on Equity (ROE)"}
+        ecrire_sortie("agent_formules_01", {"zones": [Z]})
+        note, apres, rap = assembler()
+        s19 = apres.get(19, "")
+        verif("un seul encadré vert, nommé d'après la diapositive, trois lignes", note.count("[!success]") == 1
+              and "> [!success] Return on Equity (ROE)\n> $$" + L1 + "$$\n> $$" + L2 + "$$\n> $$" + L3 + "$$" in note, s19 or rap)
+        verif("plus de tirets sur la diapositive 19", s19 and "------" not in s19, s19)
+        verif("le reste de la diapositive 19 est intact", "LE PLAN (CYCLE) DE RENTABILITE" in s19 and "**Return on Equity (ROE)**" in s19, s19)
+        verif("aucune autre diapositive n'a changé", {k: v for k, v in avant.items() if k != 19} == {k: v for k, v in apres.items() if k != 19})
+        f0 = (rap.get("formules") or [{}])[0]
+        verif("rapport", f0.get("id") == "p19-f01" and f0.get("accepte") is True and f0.get("a_verifier") == "" and f0.get("diapo") == 19
+              and f0.get("nom") == "Return on Equity (ROE)" and "640" in f0.get("texte_origine", ""), rap.get("formules"))
+        verif("rapport : concepts", rap.get("concepts") == 0, rap.get("concepts"))
+        # Review Focus 4 : nom absent de la diapositive → « Formule »
+        ecrire_sortie("agent_formules_01", {"zones": [dict(Z, nom="Formule de DuPont")]})
+        note, _, rap = assembler()
+        verif("nom inventé → Formule", "> [!success] Formule\n> $$" + L1 + "$$" in note and "DuPont" not in note
+              and rap["formules"][0]["nom"] == "Formule", rap.get("formules"))
+        # illisible → aucun encadré, blocs mot pour mot comme avant
+        ecrire_sortie("agent_formules_01", {"zones": [dict(Z, lisible=False, latex=None)]})
+        note, apres, rap = assembler()
+        verif("illisible : repli sur les blocs", "[!success]" not in note and apres == avant and rap["formules"][0]["accepte"] is False
+              and rap["formules"][0]["a_verifier"] != "", rap.get("formules"))
+        # Review Focus 2 : nombre faux → même repli, a_verifier cite le nombre
+        ecrire_sortie("agent_formules_01", {"zones": [dict(Z, latex=L1 + "\n" + L2.replace("640", "641") + "\n" + L3)]})
+        note, apres, rap = assembler()
+        verif("nombre faux : repli, nombre cité", "[!success]" not in note and apres == avant and rap["formules"][0]["accepte"] is False
+              and "641" in rap["formules"][0]["a_verifier"], rap.get("formules"))
+    finally:
+        shutil.rmtree(W, ignore_errors=True)
+else:
+    print("(cs_seance10.pdf absent : essais réels de la tâche 4 sautés)")
+
 ok = sum(1 for _, c in res if c)
 print(f"\nOK {ok}/{len(res)}")
 sys.exit(0 if ok == len(res) else 1)
