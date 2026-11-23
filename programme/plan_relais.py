@@ -18,6 +18,7 @@ import moodle
 import placer
 
 PAS_MOODLE = "Cette page ne ressemble pas à une page de cours Moodle."
+SANS_RESSOURCE = "La page n'a montré aucune ressource : rechargez la page du cours puis relancez Planifier."
 
 
 def chiffres(v):
@@ -50,11 +51,17 @@ def _etats(c):
     return json.dumps({k: r.get("etat") for k, r in c["ressources"].items()}, sort_keys=True, ensure_ascii=False)
 
 
-def _lier_fiches(cfg, fiches, moodle_id, slug):
-    """Fiches reçues avant la carte du cours (fiche.moodle.cours vide, même cours_id) : on y pose le cours."""
+def par_cmid(cfg, cmid):
+    """Carte dont les ressources contiennent ce cmid (ressource ouverte sans identifiant de cours), sinon None."""
+    return next((c for c in carte.toutes(cfg) if cmid in (c.get("ressources") or {})), None)
+
+
+def _lier_fiches(cfg, fiches, moodle_id, slug, ressources):
+    """Fiches reçues avant la carte du cours (fiche.moodle.cours vide) : on y pose le cours,
+    si elles portent le même cours_id, ou si leur cmid est une ressource de cette carte."""
     for f in fiches:
         m = f.get("moodle")
-        if isinstance(m, dict) and not m.get("cours") and m.get("cours_id") == moodle_id:
+        if isinstance(m, dict) and not m.get("cours") and (m.get("cours_id") == moodle_id or str(m.get("cmid")) in ressources):
             try:
                 actuelle = commun.lire_fiche(cfg, f["id"])
             except (OSError, ValueError):
@@ -97,10 +104,16 @@ def cartographier(cfg, msg):
         return {"ok": False, "erreur": PAS_MOODLE}
 
     precedente = carte.par_moodle(cfg, moodle_id)
+    if (precedente and not analyse["ressources"]
+            and any(not r.get("disparue_le") for r in (precedente.get("ressources") or {}).values())):
+        return {"ok": False, "refus": SANS_RESSOURCE}
     cours_vault = msg.get("cours_vault")
     if cours_vault:
         if cours_vault not in commun.liste_cours(cfg):
             return {"ok": False, "refus": "cours inconnu : " + str(cours_vault)}
+        if commun.nettoyer_nom(cours_vault) != cours_vault:
+            return {"ok": False, "refus": "le nom du dossier « " + cours_vault + " » contient des caractères interdits pour "
+                                          "SmartExplorerOBS (\\ / : * ? \" < > | # ^ [ ]) : renommez le dossier du cours dans le vault."}
         if precedente and precedente.get("cours_vault") != cours_vault:
             return {"ok": False, "refus": "ce cours Moodle est déjà relié à « " + str(precedente.get("cours_vault")) + " »."
                     + _changer_liaison(cfg, precedente["cours_vault"])}
@@ -135,7 +148,7 @@ def cartographier(cfg, msg):
         if manquants:
             r["fichiers"] = list(r.get("fichiers") or []) + manquants
     fiches = commun.toutes_les_fiches(cfg)
-    _lier_fiches(cfg, fiches, moodle_id, slug)
+    _lier_fiches(cfg, fiches, moodle_id, slug, nouvelle["ressources"])
     bilan = carte.calculer_etats(cfg, nouvelle, fiches)
     carte.ecrire(cfg, nouvelle)
     diffs = nouvelle["differences"][len((precedente or {}).get("differences", [])):]   # ajoutées par cette carte
@@ -173,8 +186,9 @@ def _resume_cours(cfg, c, fiches):
     def titre(sid, defaut="(sans section)"):
         return titres.get(sid) or defaut
 
-    diffs = [dict(d, libelle=carte._libelle_diff(d, c, titre)) for d in diffs]
+    diffs = [dict(d, libelle=carte._libelle_diff(d, c, titre, carte._plat)) for d in diffs]   # texte brut pour le menu
     a_jour = (bool(note) and note >= (c.get("derniere_carte") or "")
+              and os.path.isfile(os.path.join(cfg["vault"], cfg["dossier_depot"], "Plan", carte.nom_note(c)))
               and vue.get("cartes") == len(c.get("cartes") or [])
               and c.get("empreinte_note") == empreinte(carte.rendre(c, bilan, cfg)))
     return {"slug": slug, "cours_vault": c["cours_vault"], "cours_moodle": c.get("cours_moodle"),

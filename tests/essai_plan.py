@@ -225,6 +225,22 @@ livrer("20261123-100000-a021", "---\ntitre: \"y\"\n---\n\n# y\n")
 placer.placer(CFG, "20261123-100000-a021", "Note sans Moodle", "MAS1_IA")
 verif("placer : pas de propriété moodle sans ressource Moodle", "moodle:" not in open(os.path.join(VAULT, "SmartExplorer", "Note sans Moodle.md"), encoding="utf-8").read())
 
+# Relais (fonctions) : fiches reçues avant la carte, rapprochées par cmid
+import plan_relais
+poser_fiche("20261123-100000-a030", etat="recu", moodle={"cmid": "102", "cours": None, "cours_id": None})
+poser_fiche("20261123-100000-a031", etat="recu", moodle={"cmid": "999", "cours": None, "cours_id": None})
+plan_relais._lier_fiches(CFG, commun.toutes_les_fiches(CFG), "4242", "MAS1_IA", c2["ressources"])
+verif("rapprochement par cmid sans identifiant de cours", commun.lire_fiche(CFG, "20261123-100000-a030")["moodle"].get("cours") == "MAS1_IA"
+      and commun.lire_fiche(CFG, "20261123-100000-a031")["moodle"].get("cours") is None)
+
+# plan_etat : libellés en texte brut pour le menu, la note garde ses échappements
+brut = copy.deepcopy(c2)
+brut["ressources"]["104"]["nom"] = "Slides_1 [v2]"
+lib = [d["libelle"] for d in plan_relais._resume_cours(CFG, brut, commun.toutes_les_fiches(CFG))["differences_nouvelles"] if d["cmid"] == "104"]
+verif("plan_etat : libellé en texte brut", lib and "« Slides_1 [v2] »" in lib[0], lib)
+verif("note : échappements gardés", "Slides\\_1 \\[v2\\]" in carte.rendre(brut, bilan, CFG))
+carte.ecrire(CFG, c2, historique=False)
+
 # Carte : carte.json illisible mis de côté et journalisé ; écriture sans fichier temporaire restant
 d_sem = commun.dossier_cours(CFG, "MAS1_Séminaire de restructuration")
 os.makedirs(d_sem, exist_ok=True)
@@ -345,6 +361,11 @@ verif("relais : note après la nouvelle carte, changements « Aucun »", r.get("
       open(dest2, encoding="utf-8").read().rstrip().endswith(chr(10) + "Aucun"), open(dest2, encoding="utf-8").read()[-200:])
 verif("relais : fichiers du dossier gardés après la nouvelle carte", "  - [ ] a.pdf" in open(dest2, encoding="utf-8").read())
 verif("relais : de nouveau à jour", not appel({"action": "plan_etat"})["cours"][0]["a_mettre_a_jour"])
+os.remove(dest2)
+verif("relais : note supprimée du vault, à mettre à jour", appel({"action": "plan_etat"})["cours"][0]["a_mettre_a_jour"])
+r = appel({"action": "mettre_a_jour", "slug": "MAS1_IA"})
+verif("relais : note réécrite, plus rien à mettre à jour", r.get("ok") and os.path.isfile(dest2)
+      and not appel({"action": "plan_etat"})["cours"][0]["a_mettre_a_jour"], r)
 r = appel({"action": "cartographier", "html": html, "url": URL_MINI, "cours_vault": "MAS1_Séminaire de restructuration"})
 verif("relais : refus de liaison avec la marche à suivre", not r.get("ok") and os.path.join(ARRIVEE2, "cours", "MAS1_IA") in r.get("refus", "")
       and "relancez Planifier" in r.get("refus", ""), r)
@@ -362,6 +383,27 @@ r = appel({"action": "envoyer", "type": "pdf", "nom_fichier": "s3.pdf", "donnees
            "url": "https://moodle.test/pluginfile.php/9/x/s3.pdf", "moodle": {"cmid": "../1", "cours_id": "4242"}})
 f3 = attendre(r["id"])
 verif("relais : cmid hors format ignoré", "moodle" not in f3, f3.get("moodle"))
+# Ressource ouverte depuis l'onglet Plan : pas d'identifiant de cours, le cours est retrouvé par le cmid
+for cas, m in (("sans identifiant de cours", {"cmid": "102"}), ("identifiant de cours inconnu", {"cmid": "102", "cours_id": "5555"})):
+    r = appel({"action": "envoyer", "type": "pdf", "nom_fichier": "s4.pdf", "donnees": PDF_B64, "titre": "Syllabus",
+               "url": "https://moodle.test/pluginfile.php/9/x/s4.pdf", "moodle": m})
+    f4 = attendre(r["id"])
+    verif("relais : cours retrouvé par cmid, " + cas, f4.get("moodle") == {"cmid": "102", "cours": "MAS1_IA"} and f4.get("cours_propose") == "MAS1_IA", f4)
+r = appel({"action": "envoyer", "type": "pdf", "nom_fichier": "s5.pdf", "donnees": PDF_B64, "titre": "Autre",
+           "url": "https://moodle.test/pluginfile.php/9/x/s5.pdf", "moodle": {"cmid": "888"}})
+f5 = attendre(r["id"])
+verif("relais : cmid inconnu sans identifiant de cours, gardé", f5.get("moodle") == {"cmid": "888", "cours": None, "cours_id": None}, f5.get("moodle"))
+# Page lue sans aucune ressource alors que la carte en a : refus, carte inchangée
+carte_avant = open(os.path.join(ARRIVEE2, "cours", "MAS1_IA", "carte.json"), encoding="utf-8").read()
+vide = re.sub(r'<li class="activity.*?</li>', "", html, flags=re.S)
+r = appel({"action": "cartographier", "html": vide, "url": URL_MINI})
+verif("relais : page sans ressource refusée", not r.get("ok") and "aucune ressource" in r.get("refus", "")
+      and open(os.path.join(ARRIVEE2, "cours", "MAS1_IA", "carte.json"), encoding="utf-8").read() == carte_avant, r)
+# Nom de dossier de cours avec un caractère interdit : refus clair
+os.makedirs(os.path.join(VAULT2, "Cours #2"))
+r = appel({"action": "cartographier", "html": html.replace("id=4242", "id=4343"), "url": URL_MINI.replace("4242", "4343"), "cours_vault": "Cours #2"})
+verif("relais : nom de dossier de cours interdit refusé", not r.get("ok") and "caractères interdits" in r.get("refus", "")
+      and not os.path.exists(os.path.join(ARRIVEE2, "cours", "Cours 2")), r)
 
 ok = sum(1 for _, c in res if c)
 print(f"\nOK {ok}/{len(res)}")

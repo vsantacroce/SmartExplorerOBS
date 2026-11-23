@@ -155,6 +155,8 @@ def action_envoyer(cfg, msg):
     cmid, cours_id = plan_relais.chiffres(m.get("cmid")), plan_relais.chiffres(m.get("cours_id"))
     if cmid:                               # ressource Moodle connue de l'extension (spec 6.5)
         c = carte.par_moodle(cfg, cours_id) if cours_id else None
+        if not c:                          # ouverte depuis l'onglet Plan (pas d'ouvreur) : retrouvée par le cmid
+            c = plan_relais.par_cmid(cfg, cmid)
         if c:
             fiche["moodle"] = {"cmid": cmid, "cours": commun.nettoyer_nom(c["cours_vault"])}
             fiche["cours_propose"] = fiche["cours_propose"] or c["cours_vault"]
