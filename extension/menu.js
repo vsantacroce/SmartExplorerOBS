@@ -41,6 +41,17 @@ function texteMesures(m) {
 function poserStatut(el, texte, type) {
   el.textContent = texte || "";
   el.className = "statut" + (type ? " " + type : "");
+  el.dataset.pose = String(Date.now());
+}
+
+// Un message de carte retient le rafraîchissement des notes : sans type (action en vol, « Placement… ») tant qu'il
+// est là, avec un type (ok / err) pendant DUREE_MESSAGE_CARTE seulement, pour qu'une erreur ne fige pas la carte.
+const DUREE_MESSAGE_CARTE = 30 * 1000;
+let rafraichirEnAttente = false;          // un rafraîchissement a été reporté : le refaire dès que possible
+function statutRetient(s) {
+  if (!s.textContent.trim()) return false;
+  if (!/\b(ok|err)\b/.test(s.className)) return true;
+  return Date.now() - Number(s.dataset.pose || 0) < DUREE_MESSAGE_CARTE;
 }
 
 // ── Page courante ────────────────────────────────────────────────
@@ -116,7 +127,7 @@ async function afficherDernierPlan() {
 }
 
 chrome.storage.onChanged.addListener((ch) => {
-  if (ch.dernierEnvoi) { afficherDernierEnvoi(); if (ch.dernierEnvoi.newValue.etat !== "envoi") charger(); }
+  if (ch.dernierEnvoi) { afficherDernierEnvoi(); if (ch.dernierEnvoi.newValue.etat !== "envoi") charger(true); }
   if (ch.dernierPlan) {
     afficherDernierPlan();
     if (ch.dernierPlan.newValue && ch.dernierPlan.newValue.etat === "ok") chargerPlan();
@@ -139,6 +150,49 @@ function carteSimple(f, pastille, classe, texte, boutons) {
     $(".boutons", d).appendChild(b);
   }
   return d;
+}
+
+const NATURES = ["cours", "syllabus", "lecture", "cas", "exercice", "corrige", "article", "autre"];
+const FORMAT_DATE = /^\d{2}\.\d{2}\.\d{4}$/;
+
+function champResume(libelle, el, classe, large) {
+  const l = document.createElement("label");
+  l.textContent = libelle;
+  el.className = classe;
+  l.appendChild(el);
+  if (large) l.className = "large";
+  return l;
+}
+
+function blocResume(d, f) {
+  const zone = $(".resume-bloc", d), c = f.contenu || {};
+  const ligne = (cls, txt) => { const p = document.createElement("div"); p.className = "petit " + cls; p.textContent = txt; zone.appendChild(p); return p; };
+  if (f.contenu_etat === "en_cours") { ligne("question", "Résumé en cours…"); return; }
+  if (f.contenu_etat === "erreur") { ligne("question err", "Résumé indisponible : " + (f.contenu_erreur || "")); return; }
+  if (f.contenu_etat !== "pret") return;
+  ligne("question", "Question traitée : " + (c.question || ""));
+  ligne("idee", "Idée centrale : " + (c.idee_centrale || ""));
+  const champs = document.createElement("div");
+  champs.className = "champs-resume";
+  const nat = document.createElement("select");
+  for (const n of NATURES) { const o = document.createElement("option"); o.value = n; o.textContent = n; if (n === c.nature) o.selected = true; nat.appendChild(o); }
+  const seance = document.createElement("input"); seance.type = "text"; seance.inputMode = "numeric"; seance.maxLength = 4; seance.placeholder = "ex. 10";
+  const date = document.createElement("input"); date.type = "text"; date.placeholder = "JJ.MM.AAAA";
+  const sujets = document.createElement("input"); sujets.type = "text";
+  sujets.value = (Array.isArray(c.sujets) ? c.sujets : [])
+    .map((s) => (s && typeof s.titre === "string" ? s.titre.replace(/;/g, ",").trim() : "")).filter(Boolean).join(" ; ");
+  champs.append(champResume("Nature", nat, "res-nature"), champResume("Séance", seance, "res-seance"),
+    champResume("Date de la séance", date, "res-date"), champResume("Sujets (séparés par des points-virgules)", sujets, "res-sujets", true));
+  zone.appendChild(champs);
+}
+
+function etiquettesSaisies(d) {
+  const e = { nature: $(".res-nature", d).value };
+  const seance = $(".res-seance", d).value.trim(), date = $(".res-date", d).value.trim();
+  if (seance) e.seance = seance;
+  if (date) e.date_seance = date;
+  e.sujets = $(".res-sujets", d).value.split(";").map((s) => s.trim()).filter(Boolean);
+  return e;
 }
 
 function cartePrete(f) {
@@ -164,27 +218,44 @@ function cartePrete(f) {
   if (r.a_verifier) det.push(`${r.a_verifier} valeur(s) ⚠ à vérifier`);
   $(".mesures", d).textContent = det.filter(Boolean).join(" · ");
   if ((f.alertes || []).length) $(".alertes", d).textContent = "🔔 Défaut connu : " + f.alertes.join(" ; ");
-  const btn = $(".envoyer", d), st = $(".statut", d);
-  const verifier = () => { btn.disabled = !$(".nom", d).value.trim() || !sel.value; };
+  blocResume(d, f);
+  const btn = $(".envoyer", d), st = $(".statut", d), sans = $(".envoyer-sans", d);
+  const enCours = f.contenu_etat === "en_cours";
+  sans.hidden = !enCours;
+  const verifier = () => {
+    const incomplet = !$(".nom", d).value.trim() || !sel.value;
+    btn.disabled = incomplet || enCours;
+    sans.disabled = incomplet;
+  };
   $(".nom", d).oninput = verifier; sel.onchange = verifier; verifier();
-  btn.onclick = async () => {
-    btn.disabled = true;
+  const envoyer = async (sansResume) => {
+    btn.disabled = true; sans.disabled = true;
     poserStatut(st, "Placement…");
-    const rep = await relais({ action: "placer", id: f.id, nom: $(".nom", d).value.trim(), cours: sel.value });
+    const msg = { action: "placer", id: f.id, nom: $(".nom", d).value.trim(), cours: sel.value };
+    if (sansResume) msg.sans_resume = true;
+    else if (f.contenu_etat === "pret") {
+      const date = $(".res-date", d).value.trim(), sea = $(".res-seance", d).value.trim();
+      if (sea && !/^[0-9]{1,4}$/.test(sea)) { poserStatut(st, "Séance : un nombre de 1 à 4 chiffres attendu.", "err"); verifier(); return; }
+      if (date && !FORMAT_DATE.test(date)) { poserStatut(st, "Date de la séance : format JJ.MM.AAAA attendu.", "err"); verifier(); return; }
+      msg.etiquettes = etiquettesSaisies(d);
+    }
+    const rep = await relais(msg);
     if (rep.ok) {
       const rem = (rep.fiche.remarques_placement || []).join(" ; ");
       poserStatut(st, "Placée dans " + rep.fiche.chemin_vault + (rem ? " — " + rem : ""), "ok");
-      setTimeout(charger, 2500);
+      setTimeout(() => charger(true), 2500);
     } else {
       poserStatut(st, rep.refus || rep.erreur, "err");
-      btn.disabled = false;
+      verifier();
     }
   };
+  btn.onclick = () => envoyer(false);
+  sans.onclick = () => envoyer(true);
   $(".apercu", d).onclick = () => relais({ action: "ouvrir", id: f.id, quoi: "note" });
   $(".ecarter", d).onclick = async () => {
     if (!confirm("Écarter cette note ? Elle reste dans le dossier d'arrivée, rien n'est supprimé.")) return;
     await relais({ action: "ecarter", id: f.id });
-    charger();
+    charger(true);
   };
   return d;
 }
@@ -264,16 +335,25 @@ function blocSquelette(f) {
     btn.disabled = true;
     poserStatut(st, "Placement du squelette…");
     const rep = await relais({ action: "placer_squelette", id: f.id, nom: $(".nom", s).value.trim(), cours: $(".cours", s).value });
-    if (rep.ok) { poserStatut(st, "Squelette placé et ouvert dans Obsidian.", "ok"); setTimeout(charger, 1500); }
+    if (rep.ok) { poserStatut(st, "Squelette placé et ouvert dans Obsidian.", "ok"); setTimeout(() => charger(true), 1500); }
     else { poserStatut(st, rep.refus || rep.erreur, "err"); btn.disabled = false; }
   };
   return s;
 }
 
-function afficherActives() {
+function afficherActives(force) {
   const zone = $("#actives");
+  if (!force) {                             // ne pas reconstruire sous les doigts de Vincent
+    const a = document.activeElement;
+    const enSaisie = a && zone.contains(a) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName);
+    const message = [...zone.querySelectorAll(".statut")].some(statutRetient);
+    if (enSaisie || message) { rafraichirEnAttente = true; return; }   // reporté au prochain rafraîchissement
+  }
+  rafraichirEnAttente = false;
   const saisies = {};                       // garde ce que Vincent a déjà tapé lors d'un rafraîchissement
-  zone.querySelectorAll(".note[data-id]").forEach((c) => (saisies[c.dataset.id] = { nom: $(".nom", c).value, cours: $(".cours", c).value }));
+  const CH = [".res-nature", ".res-seance", ".res-date", ".res-sujets"];
+  zone.querySelectorAll(".note[data-id]").forEach((c) => (saisies[c.dataset.id] = { nom: $(".nom", c).value, cours: $(".cours", c).value,
+    res: CH.map((k) => { const e = $(k, c); return e ? e.value : null; }) }));
   const saisiesSq = {};
   zone.querySelectorAll(".squelette[data-id]").forEach((c) => (saisiesSq[c.dataset.id] = { nom: $(".nom", c).value, cours: $(".cours", c).value }));
   zone.innerHTML = "";
@@ -283,7 +363,8 @@ function afficherActives() {
   for (const f of actives) {
     if (f.etat === "prete") {
       const c = cartePrete(f);
-      if (saisies[f.id]) { $(".nom", c).value = saisies[f.id].nom; $(".cours", c).value = saisies[f.id].cours; $(".nom", c).oninput(); }
+      if (saisies[f.id]) { $(".nom", c).value = saisies[f.id].nom; $(".cours", c).value = saisies[f.id].cours; $(".nom", c).oninput();
+        saisies[f.id].res.forEach((v, i) => { const e = $(CH[i], c); if (e && v != null) e.value = v; }); }
       zone.appendChild(c);
     }
     else if (f.etat === "erreur" || f.etat === "interrompue")
@@ -291,7 +372,7 @@ function afficherActives() {
         f.etat === "interrompue" ? (f.erreur || "").replace(/^Conversion interrompue\s*:\s*/, "") : f.erreur || "", [
         ["Relancer", (ev) => relancer(f, ev.currentTarget)],
         ["Dossier", () => relais({ action: "ouvrir", id: f.id, quoi: "dossier" })],
-        ["Écarter", async () => { await relais({ action: "ecarter", id: f.id }); charger(); }, "discret"],
+        ["Écarter", async () => { await relais({ action: "ecarter", id: f.id }); charger(true); }, "discret"],
       ]));
     else {
       const c = carteEnCours(f);
@@ -311,7 +392,7 @@ async function relancer(f, bouton) {
   } finally {
     if (bouton) bouton.disabled = false;
   }
-  charger();
+  charger(true);
 }
 
 // ── Archive et signalements ──────────────────────────────────────
@@ -322,7 +403,7 @@ function formulaireSignalement(f, conteneur) {
     ev.preventDefault();
     const rep = await relais({ action: "signaler", id: f.id, page: $(".page", form).value,
                                type_defaut: $(".type", form).value, texte: $(".texte", form).value });
-    if (rep.ok) { poserStatut($(".statut", form), "Défaut enregistré (" + rep.nombre + " pour ce document).", "ok"); setTimeout(charger, 1500); }
+    if (rep.ok) { poserStatut($(".statut", form), "Défaut enregistré (" + rep.nombre + " pour ce document).", "ok"); setTimeout(() => charger(true), 1500); }
     else poserStatut($(".statut", form), rep.refus || rep.erreur, "err");
   };
   $(".annuler", form).onclick = () => form.remove();
@@ -339,6 +420,9 @@ function afficherArchive() {
     const n = (f.signalements || []).length;
     const d = carteSimple({ ...f, titre: f.nom }, f.cours || "", "cours",
       `Placée le ${dateCourte(f.place_le)} · ${texteMesures(f.mesures)}${n ? ` · ${n} défaut(s) signalé(s)` : ""}`, []);
+    const mr = f.mesures_resume;
+    if (mr && mr.cout_usd != null) $(".petit", d).textContent += " · Résumé : " + Number(mr.cout_usd).toFixed(2) + " USD";
+    if (f.contenu_apres_placement) $(".petit", d).textContent += " · résumé arrivé après l'envoi";
     const b = $(".boutons", d);
     for (const [lib, quoi] of [["Ouvrir", "note"], ["Source", "source"]]) {
       const x = document.createElement("button"); x.textContent = lib;
@@ -490,7 +574,7 @@ async function chargerPlan() {
 
 // ── Chargement ───────────────────────────────────────────────────
 
-async function charger() {
+async function charger(force) {
   const rep = await relais({ action: "etat", archive_max: 60 });
   const err = $("#erreur-relais");
   if (!rep.ok) {
@@ -502,7 +586,7 @@ async function charger() {
   err.hidden = !(!rep.vault_ok);
   if (!rep.vault_ok) err.textContent = "Le vault configuré est introuvable : relancez l'installateur.";
   etat = rep;
-  afficherActives();
+  afficherActives(force === true);
   afficherArchive();
   afficherDernierPlan();
   chrome.runtime.sendMessage({ cmd: "badge" });
@@ -521,4 +605,9 @@ $("#recherche").oninput = afficherArchive;
 initPage().then(() => { afficherDernierEnvoi(); afficherDernierPlan(); });
 charger();
 chargerPlan();
-setInterval(() => { if (etat.actives.some((f) => f.etat === "recu" || f.etat === "en_conversion")) charger(); }, 5000);
+// Le focus quitte la zone des notes : un rafraîchissement reporté pendant la saisie est fait tout de suite.
+$("#actives").addEventListener("focusout", (ev) => {
+  if (!rafraichirEnAttente || (ev.relatedTarget && $("#actives").contains(ev.relatedTarget))) return;
+  setTimeout(() => { if (rafraichirEnAttente) afficherActives(); }, 0);
+});
+setInterval(() => { if (rafraichirEnAttente || etat.actives.some((f) => f.etat === "recu" || f.etat === "en_conversion" || (f.etat === "prete" && f.contenu_etat === "en_cours"))) charger(); }, 5000);

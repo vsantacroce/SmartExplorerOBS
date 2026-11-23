@@ -106,6 +106,16 @@ Le relais vérifie le fichier, crée `fiche.json` (état `reçu`), note l'heure 
 4. Le relais récupère dans la sortie JSON de `claude -p` la **durée**, le **coût** et les **tokens**, et les écrit dans la fiche (§ 10).
 5. Fiche → `prête` (ou `erreur`). Badge : nombre de notes prêtes.
 
+### Étape 3 bis — Résumé et parties du bas (chantier 2B)
+
+Après la conversion, `convertir.py` enchaîne `resumer.py` (fiche : `contenu_etat` = `en_cours`).
+
+1. Appel `claude -p` sans outils, `--max-turns 1`, modèle `modele_resume` (défaut `sonnet`), sur le seul texte de la note (sans en-tête ni lignes d'images). Au-delà de 60'000 caractères : un appel par grande section, puis un appel de synthèse.
+2. Un script valide la sortie : tout élément produit par l'IA (notion ajoutée, exemple, point clé) doit citer une source existant dans la note et, pour une notion ou un exemple, une citation figurant mot pour mot dans cette source. Un élément rejeté va au journal, jamais dans la note.
+3. Le script écrit dans la note de la livraison, après la dernière ligne, trois parties repérées par `%% smartexplorer:formules %%`, `%% smartexplorer:notions %%`, `%% smartexplorer:resume %%`, avec des ancres `^formule-N` / `^notion-N` sous les encadrés d'origine et des liens « → dans la leçon ». Une partie vide s'écrit quand même (« Aucune formule dans cette leçon. »).
+4. Fiche : `contenu_etat` = `pret` ou `erreur` (`contenu_erreur`), `mesures_resume`, `contenu`. Une erreur ne bloque jamais la note (« Résumé indisponible : <raison> »). Durée, coût et tokens vont dans `suivi_resumes.csv`. Un résumé interrompu (programme arrêté) est marqué `erreur`. Une note écartée pendant le résumé n'est plus touchée (ni note, ni fiche) ; le coût est quand même noté.
+5. Le résumé n'écrit jamais dans le vault.
+
 ### Étape 4 — Propositions
 
 | Élément | Proposition | Règle |
@@ -118,11 +128,19 @@ Le relais vérifie le fichier, crée `fiche.json` (état `reçu`), note l'heure 
 
 ### Étape 5 — Menu « Notes prêtes »
 
-Pour chaque note : nom (modifiable), cours (liste), séance (affichée), destination `SmartExplorer\<nom>.md`, résumé du contrôle (pages, figures, ⚠ à vérifier, alerte défaut connu), durée et coût, lien « Aperçu », boutons **Envoyer** et **Écarter**.
+Pour chaque note : nom (modifiable), cours (liste), résumé du contrôle (pages, ⚠ à vérifier, alerte défaut connu), durée et coût, puis le bloc du résumé :
+
+- résumé en cours : « Résumé en cours… », **Envoyer** grisé, bouton **Envoyer sans résumé** proposé ;
+- résumé prêt : question traitée et idée centrale, puis les champs modifiables **Nature** (liste), **Séance** (nombre de 1 à 4 chiffres), **Date de la séance** (JJ.MM.AAAA) et **Sujets** (séparés par des points-virgules, car un sujet peut contenir une virgule) ; Nature et Sujets sont préremplis par le résumé ;
+- résumé en erreur : « Résumé indisponible : <raison> », **Envoyer** reste possible.
+
+Boutons **Envoyer**, **Aperçu** et **Écarter**. La carte n'est pas reconstruite pendant une saisie ou une action en cours ; le rafraîchissement reporté est fait dès que le focus quitte la zone (un message ok / erreur ne le retient que 30 secondes).
 
 ### Étape 6 — Placer (sur clic « Envoyer »)
 
 **A. Retouches dans Arrivée (hors vault)** : propriétés `cours:` et `conversion: <id>` ajoutées, plus `moodle: <cmid>` si le document vient d'une ressource Moodle connue ; si le nom a changé, note, dossier `Attachments - <nom>` et propriété `titre` renommés. Les liens `![[image.png]]` ne changent pas.
+
+**A bis. Résumé (chantier 2B)** : tant que `contenu_etat` est `en_cours`, Placer refuse « Envoyer » (« Le résumé est en cours : attendez-le ou cliquez Envoyer sans résumé. »). « Envoyer sans résumé » place la note avec Formules et Notions et la partie Résumé « Résumé non attendu ». Sinon, Placer complète la ligne « Repères » (cours · séance · date · nature) et pose les propriétés `nature`, `seance`, `date_seance`, `sujets`, d'après les champs du menu (prioritaires) puis le résumé. Un résumé interrompu ou en échec avant d'avoir écrit ses parties (aucune partie Résumé dans la note) : Placer écrit lui-même les ancres, Formules, Notions et « Résumé indisponible : <raison> » (« Résumé non attendu » avec Envoyer sans résumé). Avec un squelette, vos notes sont fusionnées dans le corps de la leçon seulement, au-dessus de la marque Formules ; les parties du bas restent identiques. Un résumé qui arrive après le placement est gardé dans la fiche (`contenu`, marqué `contenu_apres_placement`) mais jamais ajouté à la note du vault.
 
 **B. Vérifications** (une seule échoue → rien n'est copié) : cours présent dans la liste ; destination dans `SmartExplorer` ; aucun doublon de note ou de dossier d'images ; aucun nom d'image déjà présent dans le vault (sinon renommage proposé dans Arrivée, liens mis à jour) ; chaque `![[…]]` pointe vers une image présente.
 
@@ -196,6 +214,8 @@ Chaque document converti reste consultable, même longtemps après.
 **Qualité** : tirée du contrôle (texte natif identique ou non, zones absentes, valeurs ⚠, défauts connus détectés) et des signalements.
 
 **`suivi.csv`** : une ligne par document : id, date, type (PDF natif, scan, diapositives, page web), pages, zones, durée totale et par étape, coût total et par agent, tokens, résultats du contrôle, défauts signalés, version du programme.
+
+**`suivi_resumes.csv`** : une ligne par résumé terminé : id, date, état (`pret` ou `erreur`), durée (s), coût (USD), tokens d'entrée et de sortie, nombre d'appels. Si le coût dépasse 0.15 USD par leçon, passer `modele_resume` à `haiku`.
 
 **Synthèse** : une page générée depuis `suivi.csv` : coût et durée moyens par page et par type de document, évolution dans le temps, défauts par version du programme. Elle montre si une modification du programme a fait baisser le coût ou monter les défauts.
 

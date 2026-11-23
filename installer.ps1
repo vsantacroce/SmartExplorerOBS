@@ -170,10 +170,11 @@ $config = [ordered]@{
     tesseract_dossier = $tessDossier
     tessdata          = $tessdata
     modele            = ''
+    modele_resume     = 'sonnet'
     facturation       = 'abonnement'
 }
 if ($ancien) {
-    foreach ($k in @('dossier_depot', 'exclusions_cours', 'arrivee', 'modele', 'facturation')) { if ($null -ne $ancien.$k) { $config[$k] = $ancien.$k } }
+    foreach ($k in @('dossier_depot', 'exclusions_cours', 'arrivee', 'modele', 'modele_resume', 'facturation')) { if ($null -ne $ancien.$k) { $config[$k] = $ancien.$k } }
 }
 if ([Environment]::GetEnvironmentVariable('ANTHROPIC_API_KEY', 'User')) {
     $choix = Demander "Une clé API Anthropic est enregistrée. Facturer les conversions sur la clé API (sinon : abonnement Claude) ?" ($config.facturation -eq 'api')

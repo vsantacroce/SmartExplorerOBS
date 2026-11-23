@@ -13,8 +13,10 @@ import time
 import zipfile
 
 import commun
+import resumer
 
 DUREE_MAX = 3 * 3600
+DUREE_MAX_RESUME = 30 * 60
 
 CONSIGNE_DOCUMENT = """Tu exécutes le programme « convertisseur-obsidian » en mode automatique : personne ne lit la conversation, ne pose aucune question.
 
@@ -89,17 +91,30 @@ def env_conversion(cfg):
     return env
 
 
-def appeler_claude(cfg, consigne, travail, dossiers_lecture):
-    cmd = [cfg["claude"], "-p", "--output-format", "json", "--permission-mode", "acceptEdits",
-           "--allowedTools", "Bash", "PowerShell", "Read", "Write", "Edit", "Glob", "Grep", "Task", "Agent", "TodoWrite"]
-    for d in dossiers_lecture:
-        cmd += ["--add-dir", d]
-    if cfg.get("modele"):
-        cmd += ["--model", cfg["modele"]]
+def appeler_claude(cfg, consigne, travail, dossiers_lecture, modele=None, outils=True):
+    """outils=False (résumé) : aucun outil (`--tools ""`), aucun serveur MCP (`--strict-mcp-config` sans
+    `--mcp-config`), aucun fichier de réglages (`--setting-sources ""` : ni réglages utilisateur, ni projet, ni
+    locaux, donc ni hooks ni plugins), ni skills ni commandes, session non enregistrée, un seul tour ;
+    trace claude_sortie_resume.txt.
+    modele : remplace config.modele pour cet appel."""
+    cmd = [cfg["claude"], "-p", "--output-format", "json"]
+    if outils:
+        cmd += ["--permission-mode", "acceptEdits", "--allowedTools", "Bash", "PowerShell", "Read", "Write", "Edit",
+                "Glob", "Grep", "Task", "Agent", "TodoWrite"]
+        for d in dossiers_lecture:
+            cmd += ["--add-dir", d]
+    else:
+        cmd += ["--tools", "", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands",
+                "--no-session-persistence", "--max-turns", "1"]
+    modele = modele or cfg.get("modele")
+    if modele:
+        cmd += ["--model", modele]
     flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
     p = subprocess.run(cmd, input=consigne, cwd=travail, env=env_conversion(cfg), capture_output=True,
-                       text=True, encoding="utf-8", errors="replace", timeout=DUREE_MAX, creationflags=flags)
-    with open(os.path.join(travail, "claude_sortie.txt"), "w", encoding="utf-8") as f:
+                       text=True, encoding="utf-8", errors="replace", timeout=DUREE_MAX if outils else DUREE_MAX_RESUME,
+                       creationflags=flags)
+    with open(os.path.join(travail, "claude_sortie.txt" if outils else "claude_sortie_resume.txt"), "w",
+              encoding="utf-8") as f:
         f.write(p.stdout + "\n\n--- stderr ---\n" + p.stderr)
     try:
         sortie = json.loads(p.stdout.strip().splitlines()[-1]) if p.stdout.strip() else {}
@@ -201,7 +216,8 @@ def main(ident, essai=None):
             livrer_document(travail, livraison, resume)
         note = next(f for f in os.listdir(livraison) if f.endswith(".md"))
         fiche.update(etat="prete", termine_le=commun.maintenant(), resume=resume, nom_propose=note[:-3],
-                     alertes=resume.get("alertes") or [], a_verifier=resume.get("a_verifier"))
+                     alertes=resume.get("alertes") or [], a_verifier=resume.get("a_verifier"),
+                     contenu_etat="en_cours")    # le résumé (parties du bas) suit, dans ce même processus
         commun.journal(cfg, "conversions", f"{ident}\tprête\t{note}\t{fiche['mesures'].get('duree_s')} s\t"
                                            f"{fiche['mesures'].get('cout_usd')} USD")
     except Exception as e:
@@ -215,14 +231,36 @@ def main(ident, essai=None):
         commun.journal(cfg, "conversions", f"{ident}\tessai périmé\t{essai} (fiche : {actuelle.get('essai')}), "
                                            f"résultat {fiche['etat']} non enregistré")
         return
-    for cle in ("etat", "termine_le", "resume", "nom_propose", "alertes", "a_verifier", "mesures", "erreur", "debut_conversion"):
+    for cle in ("etat", "termine_le", "resume", "nom_propose", "alertes", "a_verifier", "mesures", "erreur", "debut_conversion",
+                "contenu_etat"):
         if cle in fiche:
             actuelle[cle] = fiche[cle]
-    if fiche["etat"] == "prete":                # réussite : plus d'erreur ni d'interruption d'un essai précédent
-        actuelle.pop("erreur", None)
-        actuelle.pop("interrompue_le", None)
+    if fiche["etat"] == "prete":                # réussite : plus d'erreur ni d'interruption ni de résumé d'un essai précédent
+        for cle in ("erreur", "interrompue_le", "contenu", "contenu_erreur", "mesures_resume", "contenu_apres_placement"):
+            actuelle.pop(cle, None)
     commun.ecrire_fiche(cfg, actuelle)
     commun.ajouter_suivi(cfg, actuelle)
+    if fiche["etat"] == "prete":
+        enchainer_resume(cfg, ident, essai)
+
+
+def enchainer_resume(cfg, ident, essai):
+    """Parties du bas (Formules, Notions, Résumé) après une conversion réussie, avec le jeton d'essai de ce
+    processus. Une panne ici ne change jamais l'état « prête » : elle est journalisée."""
+    try:
+        r = resumer.resumer(cfg, ident, essai=essai)
+    except Exception as e:  # noqa: BLE001 — resumer ne lève pas, par précaution
+        commun.journal(cfg, "resumes", f"{ident}\terreur inattendue\t{e}")
+        return
+    if not r.get("mesures_resume"):            # résumé jamais lancé (essai déjà périmé) : rien à noter
+        return
+    # Ligne bâtie sur le résultat du résumé, pas sur la fiche relue : même jeté (essai périmé à la fin),
+    # l'argent dépensé est noté.
+    try:
+        commun.ajouter_suivi_resume(cfg, {"id": ident, "contenu_etat": r.get("contenu_etat"),
+                                          "mesures_resume": r["mesures_resume"]})
+    except Exception as e:  # noqa: BLE001
+        commun.journal(cfg, "resumes", f"{ident}\tsuivi_resumes.csv non mis à jour\t{e}")
 
 
 if __name__ == "__main__":

@@ -54,7 +54,8 @@ def resume_fiche(f):
     cles = ("id", "etat", "type", "titre", "url", "nom_fichier", "nom_propose", "cours_propose", "nom", "cours",
             "recu_le", "termine_le", "place_le", "erreur", "interrompue_le", "relances", "alertes", "a_verifier", "resume", "mesures",
             "chemin_vault", "remarques_placement", "signalements", "etape", "pages", "scan", "debut_conversion",
-            "squelette", "moodle")
+            "squelette", "moodle", "contenu", "contenu_etat", "contenu_erreur", "mesures_resume",
+            "contenu_apres_placement")
     return {k: f.get(k) for k in cles if f.get(k) is not None}
 
 
@@ -80,6 +81,9 @@ def action_etat(cfg, msg):
         raison = commun.conversion_interrompue(cfg, f)
         if raison:                                   # rien ne terminera cette conversion : on le note
             f = marquer_interrompue(cfg, f["id"], raison) or f
+        if (f.get("etat") == "prete" and f.get("contenu_etat") == "en_cours" and f.get("pid")
+                and not commun.processus_vivant(f["pid"], f.get("pid_cree"))):
+            f = marquer_resume_interrompu(cfg, f["id"]) or f
         r = resume_fiche(f)
         if f.get("etat") in ("recu", "en_conversion"):
             r["progression"] = commun.progression(cfg, f)
@@ -91,6 +95,22 @@ def action_etat(cfg, msg):
     while len(json.dumps(rep, ensure_ascii=False).encode("utf-8")) > TAILLE_MAX_REPONSE and rep["archive"]:
         rep["archive"] = rep["archive"][:-5]
     return rep
+
+
+def marquer_resume_interrompu(cfg, ident):
+    """Le processus de conversion est mort pendant le résumé : relit la fiche et, si elle est toujours « prête »
+    avec un résumé « en_cours », passe contenu_etat en « erreur ». La note n'est pas touchée. Retourne la fiche
+    écrite, ou None (fiche illisible ou changée entre-temps)."""
+    try:
+        actuelle = commun.lire_fiche(cfg, ident)
+        if actuelle.get("etat") != "prete" or actuelle.get("contenu_etat") != "en_cours":
+            return None
+        actuelle.update(contenu_etat="erreur", contenu_erreur="résumé interrompu (programme arrêté)")
+        commun.ecrire_fiche(cfg, actuelle)
+    except (OSError, ValueError):
+        return None
+    commun.journal(cfg, "resumes", f"{ident}\terreur\trésumé interrompu (programme arrêté, pid {actuelle.get('pid')})")
+    return actuelle
 
 
 def marquer_interrompue(cfg, ident, raison):
@@ -260,8 +280,10 @@ def action_placer_squelette(cfg, msg):
 
 def action_placer(cfg, msg):
     try:
+        etiquettes = msg.get("etiquettes") if isinstance(msg.get("etiquettes"), dict) else None
         fiche = placer.placer(cfg, msg["id"], msg.get("nom", ""), msg.get("cours", ""),
-                              ignorer_squelette=bool(msg.get("ignorer_squelette")))
+                              ignorer_squelette=bool(msg.get("ignorer_squelette")),
+                              etiquettes=etiquettes, sans_resume=bool(msg.get("sans_resume")))
     except placer.Refus as e:
         return {"ok": False, "refus": str(e)}
     lien = placer.lien_obsidian(cfg, fiche)

@@ -7,6 +7,7 @@ Organisation du dossier d'arrivée (hors du vault) :
     <arrivee>/<id>/livraison/      note .md + dossier « Attachments - <nom> »
     <arrivee>/journal/*.log        envois, conversions, placements, signalements
     <arrivee>/suivi.csv            une ligne par conversion terminée (durée, coût, contrôle)
+    <arrivee>/suivi_resumes.csv    une ligne par résumé terminé (état, durée, coût, tokens, appels)
 Un document placé reste dans son dossier : c'est l'archive.
 """
 import csv
@@ -97,6 +98,22 @@ def ajouter_suivi(cfg, fiche):
         "tokens_cache": m.get("tokens_cache"), "alertes": len(fiche.get("alertes", [])),
         "a_verifier": fiche.get("a_verifier"),
     }
+    neuf = not os.path.isfile(chemin)
+    with open(chemin, "a", encoding="utf-8-sig" if neuf else "utf-8", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=list(ligne), delimiter=";")
+        if neuf:
+            w.writeheader()
+        w.writerow(ligne)
+
+
+def ajouter_suivi_resume(cfg, fiche):
+    """Une ligne par résumé terminé dans <arrivee>/suivi_resumes.csv (`;`, BOM à la création) :
+    etat = contenu_etat, mesures depuis mesures_resume."""
+    chemin = os.path.join(cfg["arrivee"], "suivi_resumes.csv")
+    m = fiche.get("mesures_resume") or {}
+    ligne = {"id": fiche["id"], "date": maintenant(), "etat": fiche.get("contenu_etat"),
+             "duree_s": m.get("duree_s"), "cout_usd": m.get("cout_usd"), "tokens_entree": m.get("tokens_entree"),
+             "tokens_sortie": m.get("tokens_sortie"), "appels": m.get("appels")}
     neuf = not os.path.isfile(chemin)
     with open(chemin, "a", encoding="utf-8-sig" if neuf else "utf-8", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(ligne), delimiter=";")
