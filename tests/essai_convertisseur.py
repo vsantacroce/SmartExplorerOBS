@@ -33,8 +33,8 @@ verif("point ambigu = milliers si la forme simple existe", assemble.latex_fidele
 verif("point ambigu = décimal sinon", assemble.latex_fidele(["x = 10.120"], "x = 10.120")[0] is True)
 verif("décimal différent refusé", assemble.latex_fidele(["x = 10.120"], "x = 10.121")[0] is False)
 verif("virgule décimale", assemble.latex_fidele(["x = 22,5"], "x = 22.5")[0] is True)
-verif("lettres seules non vérifiées", assemble.latex_fidele(["E_{t} = V r"], "ROE")[0] is True)
-verif("commandes ignorées", assemble.latex_fidele([r"\left( \cdot \right) \%"], "rien")[0] is True)
+verif("lettres seules non vérifiées", assemble.latex_fidele(["E_{t} = V r"], "ROE =")[0] is True)
+verif("commandes ignorées", assemble.latex_fidele([r"\left( \cdot \right) \%"], "rien %")[0] is True)
 verif("casse ignorée pour les mots", assemble.latex_fidele([r"\text{NET income}"], "net Income")[0] is True)
 f = {"lisible": True, "latex": L1 + "\n" + L2, "affichage": "bloc", "nom": None}
 e, raison = assemble.encadre_formule("Return on Equity (ROE)", f, ORIG)
@@ -46,6 +46,36 @@ verif("agent absent sans capture", assemble.encadre_formule("F", None, "abc")[0]
 verif("non lisible avec capture", assemble.encadre_formule("F", {"lisible": False, "latex": None}, "abc", "C_formule_p19_f01.png")[0] == "> [!success] F\n> ![[C_formule_p19_f01.png]]")
 verif("infidèle : raison donnée", "Profit" in assemble.encadre_formule("F", {"lisible": True, "latex": r"ROE = \text{Net Profit}"}, "ROE = Net Income")[1])
 verif("infidèle avec capture", assemble.encadre_formule("F", {"lisible": True, "latex": r"ROE = \text{Net Profit}"}, "ROE = Net Income", "c.png")[0] == "> [!success] F\n> ![[c.png]]")
+
+# ───────── Tâche 1, correctifs : garde-fou renforcé ─────────
+F = assemble.latex_fidele
+verif("I1 original vide", F(["V=E+D"], "")[0] is False and "vide" in F(["V=E+D"], "")[1])
+verif("I1 original None / traits seuls", F(["V=E"], None)[0] is False and F(["V=E"], "-----")[0] is False)
+verif("I2 \\log ajouté refusé", F([r"y = \log x"], "y = x")[0] is False)
+verif("I2 \\log présent accepté", F([r"y = \log x"], "y = log x")[0] is True)
+verif("I2 \\sqrt sans racine refusé", F([r"y = \sqrt{x}"], "y = x")[0] is False)
+verif("I2 \\sqrt avec √ accepté", F([r"prix = \sqrt{x}"], "prix = √x")[0] is True)
+verif("I2 \\sum refusé puis accepté", F([r"total = \sum x"], "total = x")[0] is False and F([r"total = \sum x"], "total = ∑ x")[0] is True)
+verif("I2 \\max refusé", F([r"y = \max x"], "y = x")[0] is False)
+verif("I2 commande inconnue", "non vérifiable" in F([r"y = \foo x"], "y = foo x")[1], F([r"y = \foo x"], "y = foo x"))
+verif("I2 \\{ refusé", F([r"y = \{x"], "y = x")[0] is False)
+verif("I2 grec : lettre ou nom", F([r"\beta = 2"], "β = 2")[0] is True and F([r"\beta = 2"], "Beta = 2")[0] is True and F([r"\beta = 2"], "x = 2")[0] is False)
+verif("I2 \\Delta", F([r"\Delta x = 2"], "Δ x = 2")[0] is True and F([r"\Delta x = 2"], "x = 2")[0] is False)
+verif("I3 exposants", F(["x^{2} = 4"], "x² = 4")[0] is True and F(["x = 4"], "x² = 4")[0] is False and F(["x_{1} = 4"], "x₁ = 4")[0] is True)
+verif("I4 % oublié", F(["x = 22.5"], "x = 22.5%")[0] is False)
+verif("I4 % ajouté", F([r"x = 22.5\%"], "x = 22.5")[0] is False)
+verif("I5 virgule/point échangés", F(["x = 1.500"], "x = 1,500")[0] is False and F(["x = 1,500"], "x = 1.500")[0] is False)
+verif("I5 forme simple acceptée", F(["x = 1500"], "x = 1,500")[0] is True and F(["x = 1'500"], "x = 1,500")[0] is True and F([r"x = 1{,}500"], "x = 1,500")[0] is True)
+verif("I5 même écriture", F(["x = 1,500"], "x = 1,500")[0] is True)
+verif("multi-ensemble : nombre en trop", "(LaTeX 2, document 1)" in F(["x = 640 + 640"], "x = 640 +")[1], F(["x = 640 + 640"], "x = 640 +"))
+verif("multi-ensemble : nombre en moins", F(["x = 640"], "x = 640 640")[0] is False)
+verif("+ différents", F(["rate = tax + fee"], "rate = tax fee")[0] is False and "signes" in F(["rate = tax + fee"], "rate = tax fee")[1])
+verif("= différents", F(["rate = tax"], "rate tax")[0] is False)
+verif("traits et * non comptés", F(["rate = tax"], "rate = tax\n-----\n*")[0] is True)
+verif("M1 f invalide", assemble.encadre_formule("F", "abc", "abc")[0] is None and assemble.encadre_formule("F", {"lisible": True, "latex": 5}, "abc")[0] is None
+      and assemble.encadre_formule("F", {"lisible": True, "latex": ["a"]}, "abc")[1] != "")
+verif("M2 nom vide", assemble.encadre_formule(None, {"lisible": True, "latex": "x = 2"}, "x = 2")[0] == "> [!success] Formule\n> $$x = 2$$"
+      and assemble.encadre_formule("  ", {"lisible": True, "latex": "x = 2"}, "x = 2")[0].startswith("> [!success] Formule\n"))
 
 ok = sum(1 for _, c in res if c)
 print(f"\nOK {ok}/{len(res)}")

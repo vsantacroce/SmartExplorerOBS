@@ -11,6 +11,7 @@ import json
 import os
 import re
 import zipfile
+from collections import Counter
 from difflib import SequenceMatcher
 
 import yaml
@@ -228,54 +229,119 @@ def latex_lignes(latex):
 _MOT = re.compile(r"[^\W\d_]+(?:['’][^\W\d_]+)*")
 _NOMBRE = re.compile(r"\d+(?:[.,]\d+)?")
 _AMBIGU = re.compile(r"^\d{1,3}[.,]\d{3}$")
+_EXPOSANTS = str.maketrans({c: " " + str(i) for i, c in enumerate("⁰¹²³⁴⁵⁶⁷⁸⁹")} | {c: " " + str(i) for i, c in enumerate("₀₁₂₃₄₅₆₇₈₉")})
+_CMD = re.compile(r"\\([A-Za-z]+|.)", re.S)
+_SURS = set("frac dfrac tfrac text textbf textit mathrm mathbf mathit operatorname times cdot div pm mp left right big Big "
+            "quad qquad approx neq leq geq le ge to rightarrow Rightarrow ldots cdots dots".split())
+_SURS_SIGNES = set(" ,;:!%$\\")                     # \<espace> \, \; \: \! \% \$ et \\
+_CMD_MOTS = {"log": "log", "ln": "ln", "exp": "exp", "max": "max", "min": "min", "lim": "lim", "det": "det", "sin": "sin",
+             "cos": "cos", "tan": "tan", "arg": "arg", "sup": "sup", "inf": "inf", "gcd": "gcd", "mod": "mod", "bmod": "mod"}
+_CMD_SYMBOLES = {"sum": "Σ∑", "prod": "Π∏", "int": "∫", "sqrt": "√", "infty": "∞", "partial": "∂"}
+_GREC = dict(zip("alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi pi rho sigma tau upsilon phi chi psi omega".split(),
+                 "αβγδεζηθικλμνξπρστυφχψω")) | {"Delta": "Δ", "Sigma": "Σ", "Omega": "Ω", "Gamma": "Γ", "Lambda": "Λ", "Phi": "Φ",
+                                                "Pi": "Π", "Theta": "Θ"}
 
 
 def _jetons(texte, est_latex):
-    """(mots d'au moins 2 lettres, casse d'origine ; nombres, chacun en liste de lectures possibles)."""
-    t = texte
+    """(mots d'au moins 2 lettres, casse d'origine ; nombres : clés ('n', valeur) ou ('a', séparateur, chiffres))."""
+    t = texte.translate(_EXPOSANTS)
     if est_latex:
         t = re.sub(r"(?<=\d)(?:\{,\}|\\[,;! ])(?=\d)", "", t)   # {,} et espaces fines dans les nombres
-        t = re.sub(r"\\[A-Za-z]+|\\.", " ", t)                   # commandes (dont \% et \,)
+        t = _CMD.sub(" ", t)                                     # commandes (vérifiées à part)
         t = t.replace("{", " ").replace("}", " ")
     t = re.sub(r"(?<=\d)['’   ](?=\d)", "", t)   # séparateurs de milliers
     t = re.sub(r"-{2,}", " ", t)                                  # traits de fraction du texte d'origine
     mots = [m for m in _MOT.findall(t) if len(m) >= 2]
     nombres = []
     for n in _NOMBRE.findall(t):
-        if _AMBIGU.match(n):                                      # 10,120 : décimal ou milliers
-            nombres.append([n.replace(",", "."), re.sub(r"[.,]", "", n)])
+        if _AMBIGU.match(n):                                      # 1,500 ou 1.500 : écriture à conserver
+            nombres.append(("a", n[-4], n[:-4] + n[-3:]))
         else:
-            nombres.append([n.replace(",", ".")])
+            nombres.append(("n", n.replace(",", ".")))
     return mots, nombres
 
 
+def _signes(texte):
+    """Nombres de « + » et de « = » (lignes de traits ignorées)."""
+    t = "\n".join(l for l in texte.split("\n") if not re.fullmatch(r"[\s\-=_*—–]{3,}", l))
+    return t.count("+"), t.count("=")
+
+
+def _commandes_ok(latex, texte, connus):
+    """Chaque commande LaTeX doit être neutre, ou son mot / son symbole doit figurer dans l'original."""
+    for nom in _CMD.findall(re.sub(r"(?<=\d)(?:\{,\}|\\[,;! ])(?=\d)", "", latex)):
+        if len(nom) == 1 and not nom.isalpha():
+            if nom in _SURS_SIGNES:
+                continue
+        elif nom in _SURS:
+            continue
+        elif nom in _CMD_MOTS:
+            if _CMD_MOTS[nom] not in connus:
+                return f"mot absent du document : {_CMD_MOTS[nom]}"
+            continue
+        elif nom in _CMD_SYMBOLES:
+            if not any(g in texte for g in _CMD_SYMBOLES[nom]):
+                return f"symbole absent du document : \\{nom}"
+            continue
+        elif nom in _GREC:
+            if _GREC[nom] not in texte and nom.lower() not in connus:
+                return f"lettre grecque absente du document : \\{nom}"
+            continue
+        return f"commande LaTeX non vérifiable : \\{nom}"
+    return ""
+
+
 def latex_fidele(lignes, texte_origine):
-    """Fidélité du LaTeX au texte d'origine : mots (≥ 2 lettres) du LaTeX présents dans l'origine,
-    nombres dans les deux sens (milliers ignorés). Retourne (True, "") ou (False, raison courte)."""
-    mots_l, nb_l = _jetons("\n".join(lignes), True)
-    mots_o, nb_o = _jetons(texte_origine or "", False)
+    """Fidélité du LaTeX au texte d'origine : commandes vérifiables, mots (≥ 2 lettres) du LaTeX présents dans l'origine,
+    nombres en multi-ensemble dans les deux sens (milliers ignorés), nombre de %, de + et de =.
+    Retourne (True, "") ou (False, raison courte)."""
+    latex = "\n".join(lignes)
+    texte = texte_origine or ""
+    mots_l, nb_l = _jetons(latex, True)
+    mots_o, nb_o = _jetons(texte, False)
+    if not mots_o and not nb_o:
+        return False, "texte d'origine vide ou sans mot ni nombre"
     connus = {m.lower().replace("’", "'") for m in mots_o}
+    raison = _commandes_ok(latex, texte, connus)
+    if raison:
+        return False, raison
     for m in mots_l:
         if m.lower().replace("’", "'") not in connus:
             return False, f"mot absent du document : {m}"
-    vu_o = {a for alts in nb_o for a in alts}
-    vu_l = {a for alts in nb_l for a in alts}
-    for alts in nb_l:
-        if not any(a in vu_o for a in alts):
-            return False, f"nombre absent du document : {alts[-1]}"
-    for alts in nb_o:
-        if not any(a in vu_l for a in alts):
-            return False, f"nombre absent du LaTeX : {alts[-1]}"
+    cl, co = Counter(nb_l), Counter(nb_o)
+    tot_l, tot_o = Counter(cl), Counter(co)
+    for k in list(cl) + list(co):                                 # mêmes nombres, même écriture
+        m = min(cl[k], co[k])
+        cl[k] -= m
+        co[k] -= m
+    for a, b in ((cl, co), (co, cl)):                             # 1,500 écrit d'un côté, 1500 (ou 1'500) de l'autre
+        for k in [k for k in a if k[0] == "a" and a[k] > 0]:
+            m = min(a[k], b[("n", k[2])])
+            a[k] -= m
+            b[("n", k[2])] -= m
+    for k in dict.fromkeys(list(tot_l) + list(tot_o)):
+        if cl[k] != co[k]:
+            v = k[1] if k[0] == "n" else k[2][:-3] + k[1] + k[2][-3:]
+            return False, f"nombre en trop/en moins : {v} (LaTeX {tot_l[k]}, document {tot_o[k]})"
+    if latex.count("%") != texte.count("%"):
+        return False, "signes % différents"
+    if _signes(latex) != _signes(texte):
+        return False, "signes + ou = différents"
     return True, ""
 
 
 def encadre_formule(nom, f, texte_origine, capture=None):
     """Encadré `[!success]` d'une formule : LaTeX seul si lisible et fidèle ; sinon la capture (si donnée), sinon None.
     Retourne (encadré ou None, raison du refus ou "")."""
-    if not f or not f.get("lisible"):
+    nom = (nom or "").strip() or "Formule"
+    if not isinstance(f, dict):
+        raison = "formule non lisible" if f is None else "réponse de l'agent invalide"
+    elif not f.get("lisible"):
         raison = "formule non lisible"
+    elif not isinstance(f.get("latex"), str):
+        raison = "LaTeX invalide"
     else:
-        lignes = latex_lignes(f.get("latex"))
+        lignes = latex_lignes(f["latex"])
         ok, raison = latex_fidele(lignes, texte_origine) if lignes else (False, "LaTeX vide")
         if ok:
             d = "$" if f.get("affichage") == "ligne" else "$$"
@@ -283,7 +349,6 @@ def encadre_formule(nom, f, texte_origine, capture=None):
     if capture:
         return callout("success", nom, f"![[{capture}]]"), raison
     return None, raison
-
 
 # ───────────────────────── assemblage ─────────────────────────
 def main():
