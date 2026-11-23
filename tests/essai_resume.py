@@ -270,5 +270,123 @@ COLLEE = "> [!info] C\n> déf\n^notion-4\n"
 verif("ancre collée sous l'encadré : gardée", [(x["ancre"], x["ancre_existante"]) for x in resumer.encadres(COLLEE)]
       == [("notion-4", True)] and resumer.poser_ancres(COLLEE, resumer.encadres(COLLEE)) == COLLEE)
 
+# ═════════════ Tâche 2 : résumé par l'IA ═════════════
+# ───────────── texte pour l'IA, morceaux ─────────────
+tia = resumer.texte_pour_ia(note)
+verif("texte pour l'IA : sans en-tête, images ni parties du bas",
+      "titre:" not in tia and "![[" not in tia and "smartexplorer" not in tia and tia.startswith("### Diapo 17")
+      and "> $$\\text{ROE} = 22.5\\%$$" in tia, tia[:200])
+verif("texte pour l'IA : CRLF ramené à LF", resumer.texte_pour_ia(nc) == tia)
+verif("morceaux : note courte → un seul", resumer.morceaux(note) == [tia])
+
+
+def section_longue(k, taille):
+    corps, j = [f"# Partie {k}", ""], 0
+    while len("\n".join(corps)) < taille:
+        corps += [f"Phrase {j} de la partie {k}, recopiée mot pour mot depuis le document source.", ""]
+        j += 1
+    return "\n".join(corps)
+
+
+LONG = "---\ntype: document\n---\n\n" + "\n".join(section_longue(k, 21650) for k in range(1, 7)) + "\n"
+tl = resumer.texte_pour_ia(LONG)
+ml = resumer.morceaux(LONG)
+verif("note longue : ~130'000 caractères", 129000 <= len(tl) <= 131500, len(tl))
+verif("note longue : 3 morceaux de 60'000 au plus", len(ml) == 3 and all(len(m) <= 60000 for m in ml), [len(m) for m in ml])
+verif("note longue : aucune section coupée", "\n".join(ml) == tl and all(m.startswith("# Partie") for m in ml)
+      and all(sum(f"# Partie {k}\n" in m for m in ml) == 1 for k in range(1, 7)))
+GEANT = section_longue("géante", 150000)
+mg = resumer.morceaux(GEANT)
+paras = [p for p in GEANT.split("\n") if p.startswith("Phrase")]
+verif("section seule trop longue : coupée aux lignes vides, titre repris",
+      len(mg) == 3 and all(len(m) <= 60000 and m.startswith("# Partie géante\n\n") for m in mg)
+      and sum(m.count("\nPhrase ") for m in mg) == len(paras)
+      and all(p in "\n".join(mg).split("\n") for p in paras[:: 97]), [len(m) for m in mg])
+
+# ───────────── consignes ─────────────
+c2 = resumer.consigne_resume("### Diapo 1 — A\n\nTexte.", ["diapo 1", "section « Méthode »"])
+verif("consigne : repère, sources exactes, règles",
+      c2.startswith("RÉSUMÉ DE CONTENU\n") and "SOURCES AUTORISÉES\n- diapo 1\n- section « Méthode »\nFIN DES SOURCES" in c2
+      and "citations exactes, copiées sans changer un mot" in c2 and "3 à 7 points clés" in c2
+      and "N'invente rien" in c2 and "TEXTE DE LA LEÇON\n<<<\n### Diapo 1 — A\n\nTexte.\n>>>" in c2
+      and all(f'"{k}"' in c2 for k in ("nature", "question", "idee_centrale", "deroule", "points_cles", "liens",
+                                         "notions", "synonymes_proposes", "sujets", "structure_annoncee", "position",
+                                         "divergences", "exemples", "definition")))
+cs = resumer.consigne_synthese([{"question": "Q1"}], ["diapo 1"])
+verif("consigne de synthèse : repère, partiels, sources", cs.startswith("RÉSUMÉ DE CONTENU — SYNTHÈSE\n")
+      and '"question": "Q1"' in cs and "- diapo 1\nFIN DES SOURCES" in cs and "3 à 7 points clés" in cs)
+
+# ───────────── valider ─────────────
+import json  # noqa: E402
+
+REPONSE = {
+    "nature": "roman", "question": " Comment ? ", "idee_centrale": "Le ROE.", "deroule": ["A", "", "B"],
+    "points_cles": [{"texte": "Le ROE dépend des ventes.", "source": "diapo 17"},
+                    {"texte": "Point inventé.", "source": "diapo 99"},
+                    {"texte": "Graphiques.", "source": "diapo 18"}],
+    "notions": [
+        {"nom": "Phrase finale", "definition": "Texte après la formule.", "source": "diapo 19",
+         "exemples": [{"texte": "ROE = bénéfice net / fonds propres", "source": "diapo 17"},
+                      {"texte": "exemple inventé de toutes pièces", "source": "diapo 17"}]},
+        {"nom": "Mot changé", "definition": "Texte avant la formule.", "source": "diapo 19"},
+        {"nom": "Mauvaise source", "definition": "Texte après la formule.", "source": "diapo 17"},
+        {"nom": "Endettement", "definition": "(return on sales)\nRatio d'endettement", "source": "diapo 17"},
+        {"nom": "Trop court", "definition": "Ratio d’endettement", "source": "diapo 17"},
+        {"nom": "roe", "definition": "Rendement des ventes (return on sales)", "source": "diapo 17"},
+        {"nom": "Emphase", "definition": "**Rendement des fonds propres (ROE)**", "source": "diapo 17"},
+    ],
+}
+cv, rj = resumer.valider("Voici :\n```json\n" + json.dumps(REPONSE, ensure_ascii=False) + "\n```\nFin.", DIAPOS)
+verif("valider : JSON dans un bloc ```json accepté", isinstance(cv, dict))
+verif("valider : nature inconnue → autre", cv["nature"] == "autre")
+verif("valider : listes absentes → []", all(cv[k] == [] for k in ("liens", "synonymes_proposes", "sujets",
+                                                                   "structure_annoncee", "divergences")))
+verif("valider : textes nettoyés", cv["question"] == "Comment ?" and cv["deroule"] == ["A", "B"] and cv["position"] == "")
+verif("valider : point clé sur diapo 99 rejeté, les autres gardés",
+      [p["source"] for p in cv["points_cles"]] == ["diapo 17", "diapo 18"], cv["points_cles"])
+noms_v = [n["nom"] for n in cv["notions"]]
+verif("valider : citation exacte gardée (apostrophe, retour à la ligne, emphase normalisés)",
+      noms_v == ["Phrase finale", "Endettement", "Emphase"], noms_v)
+verif("valider : citation gardée telle quelle", cv["notions"][1]["definition"] == "(return on sales)\nRatio d'endettement")
+verif("valider : exemple inventé retiré, exemple exact gardé",
+      cv["notions"][0]["exemples"] == [{"texte": "ROE = bénéfice net / fonds propres", "source": "diapo 17"}],
+      cv["notions"][0]["exemples"])
+raisons = "\n".join(rj)
+verif("valider : rejets motivés", len(rj) == 6 and "point clé : source inconnue (diapo 99)\tPoint inventé." in rj
+      and "citation absente de diapo 19\tTexte avant la formule." in raisons
+      and "citation absente de diapo 17\tTexte après la formule." in raisons
+      and "citation trop courte" in raisons and "notion déjà présente (encadré)\troe" in rj
+      and "exemple de « Phrase finale » : citation absente de diapo 17" in raisons, rj)
+try:
+    resumer.valider("Désolé, je ne peux pas.", DIAPOS)
+    verif("valider : pas de JSON → ValueError", False)
+except ValueError:
+    verif("valider : pas de JSON → ValueError", True)
+cd_, rd_ = resumer.valider(json.dumps({"points_cles": [{"texte": "Méthode exposée.", "source": "section « Méthode »"}]}),
+                           DOCUMENT)
+verif("valider : source de section (mode document)", cd_["points_cles"] == [{"texte": "Méthode exposée.",
+                                                                             "source": "section « Méthode »"}] and not rd_)
+
+# ───────────── partie Résumé ─────────────
+pr = resumer.partie_resume({"question": "Comment financer la croissance ?", "idee_centrale": "Le ROE.",
+                            "deroule": ["Cycle de rentabilité", "Plan"],
+                            "points_cles": [{"texte": "Le ROE dépend des ventes.", "source": "diapo 17"},
+                                            {"texte": "Méthode.", "source": "section « Méthode »"}],
+                            "liens": []}, "pret")
+verif("partie Résumé prête au format exact", pr ==
+      "%% smartexplorer:resume %%\n## Résumé\n> [!abstract] Résumé de la leçon\n"
+      "> **Repères :** à compléter à l'envoi\n"
+      "> **Question traitée :** Comment financer la croissance ?\n"
+      "> **Idée centrale :** Le ROE.\n"
+      "> **Déroulé :**\n> - Cycle de rentabilité\n> - Plan\n"
+      "> **Points clés :**\n> - Le ROE dépend des ventes. (diapo 17)\n> - Méthode. (section « Méthode »)\n"
+      "> **Liens :** —", pr)
+verif("partie Résumé en erreur", resumer.partie_resume(None, "erreur", "Claude Code a échoué (code 1)") ==
+      "%% smartexplorer:resume %%\n## Résumé\n> [!abstract] Résumé de la leçon\n"
+      "> **Repères :** à compléter à l'envoi\n> Résumé indisponible : Claude Code a échoué (code 1)")
+verif("partie Résumé non attendue", resumer.partie_resume(None, "non_attendu") ==
+      "%% smartexplorer:resume %%\n## Résumé\n> [!abstract] Résumé de la leçon\n"
+      "> **Repères :** à compléter à l'envoi\n> Résumé non attendu")
+
 print(f"\nBilan : OK {sum(res)}/{len(res)}")
 sys.exit(0 if all(res) else 1)
