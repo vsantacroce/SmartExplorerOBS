@@ -249,6 +249,11 @@ En plus des propriétés existantes : `nature`, `seance` (numéro), `date_seance
 
 ### 8.4 Note générée « Plan — <cours>.md »
 
+**Décision de Vincent du 23.11.2026 — un dossier par cours.** Après l'essai du chantier 1, Vincent veut une arborescence : `SmartExplorer\Plan\<cours>\`, avec à l'intérieur la liste de contrôle Moodle et la note du plan du cours. Le plan suit la structure donnée par le professeur dans ses leçons, pas celle de Moodle : thèmes dans l'ordre, puis leçons par thème. Les thèmes sont des titres dans une seule note (le panneau « Plan » d'Obsidian montre l'arbre), pas des sous-dossiers, pour qu'une réorganisation du professeur ne touche qu'une note. Conséquences pour la construction du chantier 3 :
+- les deux notes générées passent de `SmartExplorer\Plan\` à `SmartExplorer\Plan\<cours>\` (règle de remplacement 6.7 adaptée au sous-dossier du cours) ;
+- l'ancienne note « Moodle — <cours>.md » à la racine de `Plan\` n'est pas supprimée par Placer (ajout seulement) : le menu signale à Vincent qu'il peut la supprimer à la main ;
+- le lien vers chaque leçon est retrouvé par la propriété `conversion:` dans tout le vault, pour rester juste quand Vincent renomme ou déplace une leçon (demande du 23.11.2026, valable aussi pour la carte Moodle).
+
 ```
 ---
 type: plan-cours
