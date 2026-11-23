@@ -4,6 +4,7 @@ import datetime as dt
 import json
 import os
 import re
+import tempfile
 
 import commun
 import moodle
@@ -15,18 +16,57 @@ def _slug(nom):
 
 
 def lire(cfg, slug):
+    """Carte du cours, ou None (pas de carte, nom invalide). Un carte.json illisible est mis de côté
+    (carte.json.illisible-AAAAMMJJ-HHMMSS) et journalisé, au lieu d'être traité en silence comme absent."""
     try:
-        with open(commun.dossier_cours(cfg, slug, "carte.json"), encoding="utf-8") as f:
-            return json.load(f)
-    except (OSError, ValueError):
+        chemin = commun.dossier_cours(cfg, slug, "carte.json")
+    except ValueError:
         return None
+    try:
+        with open(chemin, encoding="utf-8") as f:
+            c = json.load(f)
+        if isinstance(c, dict):
+            return c
+    except OSError:
+        return None
+    except ValueError:
+        pass
+    _mettre_de_cote(chemin)
+    return None
+
+
+def _mettre_de_cote(chemin):
+    dossier = os.path.dirname(chemin)
+    base = chemin + ".illisible-" + dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+    cible, n = base, 1
+    while os.path.exists(cible):
+        n += 1
+        cible = f"{base}-{n}"
+    try:
+        os.replace(chemin, cible)
+        texte = "carte illisible mise de côté\t" + os.path.basename(cible)
+    except OSError as e:
+        texte = "carte illisible (pas pu la mettre de côté : " + str(e) + ")"
+    try:
+        with open(os.path.join(dossier, "journal.log"), "a", encoding="utf-8") as f:
+            f.write(f"{commun.maintenant()}\t{texte}\n")
+    except OSError:
+        pass
 
 
 def _ecrire_json(chemin, carte):
-    tmp = chemin + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(carte, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, chemin)
+    """Écriture atomique : fichier temporaire unique dans le même dossier, puis os.replace."""
+    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(chemin), prefix=os.path.basename(chemin) + ".", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(carte, f, ensure_ascii=False, indent=1)
+        os.replace(tmp, chemin)
+    except BaseException:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def ecrire(cfg, carte, historique=True):
@@ -280,8 +320,8 @@ def _plur(n, mot):
     return f"{n} {mot}" + ("s" if n > 1 else "")
 
 
-def _dates_texte(r):
-    return " · ".join(_md(d) for d in r.get("dates") or [])
+def _dates_texte(r, esc=_md):
+    return " · ".join(esc(d) for d in r.get("dates") or [])
 
 
 def _ligne_ressource(r, fiche):
@@ -318,27 +358,29 @@ def _ligne_ressource(r, fiche):
     return ligne
 
 
-def _libelle_diff(d, carte, titre):
+def _libelle_diff(d, carte, titre, esc=None):
+    """Libellé d'une différence ; esc=_md (défaut) pour la note, _plat pour le menu (texte brut)."""
+    esc = esc or _md
     ress = carte["ressources"].get(d.get("cmid")) or {}
     detail = d.get("detail", "")
     t = d.get("type")
     if t == "nouvelle":
-        return f"Nouvelle : « {_md(ress.get('nom', detail))} » en {titre(ress.get('section'))}"
+        return f"Nouvelle : « {esc(ress.get('nom', detail))} » en {titre(ress.get('section'))}"
     if t == "disparue":
-        return f"Disparue : « {_md(detail)} »"
+        return f"Disparue : « {esc(detail)} »"
     if t == "deplacee":
         m = re.search(r"section (\S+) -> (\S+)$", detail)
         ancienne = titre(m.group(1), None) if m else None
         nouvelle = titre(ress.get("section"))
-        nom = _md(ress.get("nom", detail))
+        nom = esc(ress.get("nom", detail))
         return f"Déplacée : « {nom} » " + (f"de {ancienne} à {nouvelle}" if ancienne else f"vers {nouvelle}")
     if t == "renommee":
         a, _, b = detail.partition(" -> ")
-        return f"Renommée : « {_md(a)} » en « {_md(b)} »"
+        return f"Renommée : « {esc(a)} » en « {esc(b)} »"
     if t == "date_changee":
-        d_ = _dates_texte(ress)
-        return f"Dates changées : « {_md(ress.get('nom', detail))} »" + (f" ({d_})" if d_ else "")
-    return f"{_md(t)} : {_md(detail)}"
+        d_ = _dates_texte(ress, esc)
+        return f"Dates changées : « {esc(ress.get('nom', detail))} »" + (f" ({d_})" if d_ else "")
+    return f"{esc(t)} : {esc(detail)}"
 
 
 def rendre(carte, bilan, cfg):

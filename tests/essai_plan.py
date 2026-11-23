@@ -225,6 +225,15 @@ livrer("20261123-100000-a021", "---\ntitre: \"y\"\n---\n\n# y\n")
 placer.placer(CFG, "20261123-100000-a021", "Note sans Moodle", "MAS1_IA")
 verif("placer : pas de propriété moodle sans ressource Moodle", "moodle:" not in open(os.path.join(VAULT, "SmartExplorer", "Note sans Moodle.md"), encoding="utf-8").read())
 
+# Carte : carte.json illisible mis de côté et journalisé ; écriture sans fichier temporaire restant
+d_sem = commun.dossier_cours(CFG, "MAS1_Séminaire de restructuration")
+os.makedirs(d_sem, exist_ok=True)
+open(os.path.join(d_sem, "carte.json"), "w", encoding="utf-8").write("{ pas du json")
+verif("carte illisible : traitée comme absente", carte.lire(CFG, "MAS1_Séminaire de restructuration") is None)
+verif("carte illisible : mise de côté", not os.path.exists(os.path.join(d_sem, "carte.json"))
+      and any(n.startswith("carte.json.illisible-") for n in os.listdir(d_sem)), os.listdir(d_sem))
+verif("carte illisible : journalisée", "illisible" in open(os.path.join(d_sem, "journal.log"), encoding="utf-8").read())
+verif("écriture : aucun fichier temporaire restant", not [n for n in os.listdir(commun.dossier_cours(CFG, "MAS1_IA")) if n.endswith(".tmp")])
 
 # Pages réelles (hors dépôt) : seulement si présentes
 REEL = os.path.join(ICI, "moodle")
