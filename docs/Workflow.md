@@ -16,7 +16,7 @@ statut: "à valider après les tests de faisabilité"
 
 1. **Deux droits séparés.** La conversion (Claude Code + skill `convertisseur-obsidian`) n'a aucun droit sur le vault et n'en connaît pas le chemin. Seul le script **Placer** (Python, sans IA) ajoute des fichiers dans le vault.
 2. **Rien n'entre dans le vault sans un clic de Vincent** sur « Envoyer ».
-3. **Ajout seulement, et seulement dans `SmartExplorer`**, dossier à la racine du vault, à plat. Aucun fichier existant n'est remplacé, modifié ni supprimé. Les dossiers de cours ne sont jamais touchés.
+3. **Ajout seulement, et seulement dans `SmartExplorer`**, dossier à la racine du vault, à plat. Aucun fichier existant n'est remplacé, modifié ni supprimé (seule exception : les notes générées de `SmartExplorer\Plan\`, § 6 bis). Les dossiers de cours ne sont jamais touchés.
 4. **Le cours vient uniquement du vault** (liste déroulante, sans saisie libre ; `PASS` exclu). Il est écrit dans la propriété `cours:` de la note.
 5. **Tout document converti est archivé**, avec sa source, sa note, les réponses des agents et ses rapports. On peut y revenir des semaines plus tard pour signaler un défaut.
 6. **Chaque erreur devient un test.** Un défaut signalé ou détecté entre au registre (`defauts_connus`) **et** au corpus de tests ; aucune correction du programme n'est enregistrée sans que tout le corpus repasse.
@@ -30,7 +30,7 @@ statut: "à valider après les tests de faisabilité"
 flowchart TD
     subgraph Brave
         A["PDF ou page web ouvert"] -->|"icône → menu → « Convertir cette page »"| B["① Extension<br/>capture + indices"]
-        M["Menu : Notes prêtes · Archive"]
+        M["Menu : Notes prêtes · Plan · Historique"]
     end
     B -->|"native messaging"| C["② Relais local (Python)"]
     C -->|"lance en arrière-plan"| D["③ Conversion<br/>claude -p + skill<br/>(aucun accès au vault)"]
@@ -122,11 +122,32 @@ Pour chaque note : nom (modifiable), cours (liste), séance (affichée), destina
 
 ### Étape 6 — Placer (sur clic « Envoyer »)
 
-**A. Retouches dans Arrivée (hors vault)** : propriétés `cours:` et `conversion: <id>` ajoutées ; si le nom a changé, note, dossier `Attachments - <nom>` et propriété `titre` renommés. Les liens `![[image.png]]` ne changent pas.
+**A. Retouches dans Arrivée (hors vault)** : propriétés `cours:` et `conversion: <id>` ajoutées, plus `moodle: <cmid>` si le document vient d'une ressource Moodle connue ; si le nom a changé, note, dossier `Attachments - <nom>` et propriété `titre` renommés. Les liens `![[image.png]]` ne changent pas.
 
 **B. Vérifications** (une seule échoue → rien n'est copié) : cours présent dans la liste ; destination dans `SmartExplorer` ; aucun doublon de note ou de dossier d'images ; aucun nom d'image déjà présent dans le vault (sinon renommage proposé dans Arrivée, liens mis à jour) ; chaque `![[…]]` pointe vers une image présente.
 
 **C. Copie** : images puis note, relecture des tailles, ligne dans `placés.log`, `prêts\<id>\` → `archive\<id>\`, ouverture de la note dans Obsidian.
+
+## 6 bis. Planifier un cours Moodle
+
+Depuis une page de cours Moodle, **Planifier ce cours** envoie la page au relais, qui l'analyse sans IA (`moodle.py`) et tient une carte par cours (`carte.py`) dans `Documents\Obsidian-Arrivée\cours\<cours>\` : `carte.json`, `historique\` (copies datées), `journal.log` ; la page d'un cours pas encore relié attend dans `cours\_attente\`. Un `carte.json` illisible est mis de côté (`carte.json.illisible-<date>`) et noté au journal. La première fois, Vincent confirme le cours du vault. Pour chaque ressource, le relais calcule un état : reçue par SmartExplorerOBS, placée dans le vault, ou déjà copiée dans la partie personnelle du vault (propriété `source:` ou `moodle:`). L'onglet **Plan de cours** du menu (où se trouve aussi le bouton Planifier) liste les changements, les ressources à envoyer, les ressemblances à rattacher à la main. **Mettre à jour** écrit `SmartExplorer\Plan\Moodle — <cours>.md` : seules ces notes, reconnues à la propriété `type: carte-moodle` de leur en-tête (et `Plan — <cours>.md` à `type: plan-cours`, réservé au plan du cours à venir), peuvent être remplacées par Placer.
+
+```
+Page Moodle ──« Planifier ce cours »──▶ relais (moodle.py, sans IA)
+                                           │
+                                           ▼
+                        cours\<cours>\carte.json (historique daté)
+                                           │
+                    état par ressource : reçue · placée · déjà dans le vault
+                                           │
+                       onglet « Plan de cours » : changements · à envoyer · ressemblances
+                          │                                    │
+              « Ouvrir » ▶ « Convertir » (flux § 5)     « Mettre à jour »
+              (la ressource Moodle est mémorisée)                ▼
+                                              Placer ▶ SmartExplorer\Plan\Moodle — <cours>.md
+```
+
+Limites : dates lues dans les titres de section ; fichiers d'un dossier Moodle connus à sa première ouverture dans Brave (permission `webNavigation`).
 
 ## 7. Améliorations de la conversion
 
@@ -155,7 +176,7 @@ Chaque document converti reste consultable, même longtemps après.
 
 **Index `archive.csv`** : id, date, nom, cours, source (URL), pages, statut, nombre de défauts signalés.
 
-**Dans le menu, onglet « Archive »** : liste triée par date, recherche par nom ou cours. Pour chaque document : ouvrir la note dans Obsidian, ouvrir la source, voir le rapport, **Signaler un défaut**.
+**Dans le menu, onglet « Historique »** (dernier onglet) : liste triée par date, recherche par nom ou cours. Pour chaque document : ouvrir la note dans Obsidian, ouvrir la source, voir le rapport, **Signaler un défaut**.
 
 **Depuis Obsidian** : la propriété `conversion: <id>` de la note donne l'identifiant à chercher dans l'onglet Archive.
 

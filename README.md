@@ -36,7 +36,16 @@ Si Claude Code n'a jamais été utilisé sur cet ordinateur, connectez-le une fo
 1. Ouvrez un PDF ou une page dans Brave, cliquez l'icône (ou Alt+Maj+O), puis **Convertir cette page**.
 2. La conversion tourne en arrière-plan (quelques minutes à plus d'une demi-heure selon le document). Le badge de l'icône indique le nombre de notes prêtes.
 3. Rouvrez le menu : corrigez le **nom**, choisissez le **cours**, cliquez **Envoyer**. La note et son dossier `Attachments - <nom>` sont copiés dans `SmartExplorer`, puis la note s'ouvre dans Obsidian.
-4. Onglet **Archive** : tous les documents placés ; **Signaler un défaut** à tout moment.
+4. Onglet **Historique** (le dernier du menu) : tous les documents placés ; **Signaler un défaut** à tout moment.
+
+### Planifier un cours Moodle
+
+1. Sur une page de cours Moodle, ouvrez le menu : il s'ouvre sur l'onglet **Plan de cours**. Cliquez **Planifier ce cours**. La première fois, confirmez à quel cours du vault cette page Moodle correspond.
+2. Le relais lit la page sans IA et garde une carte du cours (`Documents\Obsidian-Arrivée\cours\<cours>\carte.json`, avec l'historique daté). Pour chaque ressource, il détermine si SmartExplorerOBS l'a reçue, si elle est placée dans le vault, ou si elle est déjà copiée dans votre partie du vault (propriété `source:` ou `moodle:` de la note).
+3. Onglet **Plan de cours** : pour chaque cours, les changements depuis la dernière note, les ressources **à envoyer** (bouton **Ouvrir**, puis **Convertir** comme d'habitude : l'extension retient de quelle ressource Moodle vient le PDF, et Placer pose la propriété `moodle: <numéro de la ressource>` sur la note placée) et les ressemblances à rattacher à la main.
+4. **Mettre à jour** écrit la note `<vault>\SmartExplorer\Plan\Moodle — <cours>.md`.
+
+L'extension demande la permission `webNavigation` (version 0.2.0).
 
 ## Ce qui écrit où
 
@@ -44,12 +53,15 @@ Si Claude Code n'a jamais été utilisé sur cet ordinateur, connectez-le une fo
 |---|---|
 | Conversion (Claude Code) | `Documents\Obsidian-Arrivée\<id>\` seulement ; elle ne connaît pas le chemin du vault |
 | Placer (sans IA, sur votre clic) | `<vault>\SmartExplorer\` seulement ; ajoute, ne remplace jamais |
+| Placer (Mettre à jour) | `<vault>\SmartExplorer\Plan\` seulement ; remplace uniquement les notes générées, reconnues à la propriété `type: carte-moodle` (ou `type: plan-cours`, réservée au plan du cours à venir) de leur en-tête |
+| Relais (Planifier) | `Documents\Obsidian-Arrivée\cours\<cours>\` (`carte.json`, `historique\`, `journal.log`) et `cours\_attente\` (page Moodle en attente du choix du cours) ; lit le vault sans l'écrire |
 
 Chaque document garde son dossier `Documents\Obsidian-Arrivée\<id>\` : source, travail, livraison, `fiche.json` (état, durée, coût, défauts signalés). `suivi.csv` liste durée et coût de chaque conversion ; `journal\` garde envois, conversions, placements et signalements.
 
 ## Limites connues du MVP
 
 - Pages web : conversion par Claude selon les règles de la charte, sans les contrôles par script du convertisseur PDF (branche « page web » du skill à construire).
+- Carte Moodle : les dates des ressources sont lues dans les titres de section ; les fichiers d'un dossier Moodle ne sont connus qu'à sa première ouverture dans Brave.
 - Le coût affiché est l'équivalent au tarif de l'API indiqué par Claude Code.
 - La conversion tourne avec le modèle par défaut de Claude Code ; `modele` dans `config.json` permet d'en imposer un.
 - Tests de fiabilité F1 à F15 : voir `docs\Feuille_de_route.md` (prévus après le MVP).

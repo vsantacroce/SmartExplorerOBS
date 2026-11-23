@@ -3,6 +3,12 @@
 const HOTE = "com.envoyer_obsidian.relais";
 const $ = (s, r = document) => r.querySelector(s);
 let etat = { cours: [], actives: [], archive: [] };
+let pageMoodle = false;                    // l'onglet actif est une page de cours Moodle
+let planCours = [];
+let dernierPlanVu = null;
+const messagesPlan = {};                 // statut de chaque carte du Plan, par slug : survit au re-rendu
+const DUREE_MESSAGE_PLAN = 2 * 60 * 1000;
+const TYPES_RESSOURCE = { resource: "Fichier", url: "Lien", folder: "Dossier", page: "Page", book: "Livre" };
 
 function relais(msg) {
   return new Promise((resolve) => {
@@ -54,11 +60,33 @@ async function initPage() {
     }
   }
   $("#page-type").textContent = type;
+  let chemin = "";
+  try { chemin = new URL((tab && tab.url) || "").pathname; } catch (e) { /* adresse illisible */ }
+  if (chemin.includes("/course/view.php")) {
+    pageMoodle = true;
+    $("#plan-hors-moodle").hidden = true;
+    $("#zone-planifier").hidden = false;
+    $("#plan-page-titre").textContent = tab.title || "";
+    $("#btn-planifier").onclick = () => {
+      $("#btn-planifier").disabled = true;
+      poserStatut($("#statut-plan"), "Lecture de la page Moodle…");
+      chrome.runtime.sendMessage({ cmd: "planifier", tabId: tab.id });
+    };
+    $("#btn-confirmer-cours").onclick = () => {
+      const cours = $("#cours-plan").value, r = dernierPlanVu && dernierPlanVu.reponse;
+      if (!cours || !r) return;
+      $("#btn-confirmer-cours").disabled = true;
+      poserStatut($("#statut-plan"), "Envoi au relais…");
+      chrome.runtime.sendMessage({ cmd: "planifier_confirmer", moodle_id: r.moodle_id, cours_vault: cours });
+    };
+    $("#cours-plan").onchange = () => { $("#btn-confirmer-cours").disabled = !$("#cours-plan").value; };
+  }
   $("#btn-convertir").onclick = async () => {
     $("#btn-convertir").disabled = true;
     poserStatut($("#statut-envoi"), "Capture en cours…");
     chrome.runtime.sendMessage({ cmd: "convertir", tabId: tab.id });
   };
+  if (pageMoodle) montrerVue("plan");      // sur une page de cours Moodle, le menu s'ouvre sur « Plan de cours »
 }
 
 async function afficherDernierEnvoi() {
@@ -70,8 +98,29 @@ async function afficherDernierEnvoi() {
   else if ($("#page-type").textContent !== "Non capturable") $("#btn-convertir").disabled = false;
 }
 
+async function afficherDernierPlan() {
+  if (!pageMoodle) return;
+  const { dernierPlan } = await chrome.storage.local.get("dernierPlan");
+  dernierPlanVu = dernierPlan || null;
+  const choix = $("#choix-cours");
+  if (!dernierPlan || Date.now() - dernierPlan.le > 10 * 60 * 1000) { choix.hidden = true; return; }
+  const type = dernierPlan.etat === "erreur" ? "err" : dernierPlan.etat === "ok" ? "ok" : "";
+  poserStatut($("#statut-plan"), dernierPlan.message, type);
+  $("#btn-planifier").disabled = dernierPlan.etat === "envoi";
+  choix.hidden = dernierPlan.etat !== "besoin_cours";
+  if (dernierPlan.etat === "besoin_cours") {
+    const sel = $("#cours-plan"), garde = sel.value;
+    remplirCours(sel, garde || (dernierPlan.reponse && dernierPlan.reponse.cours_propose));
+    $("#btn-confirmer-cours").disabled = !sel.value;
+  }
+}
+
 chrome.storage.onChanged.addListener((ch) => {
   if (ch.dernierEnvoi) { afficherDernierEnvoi(); if (ch.dernierEnvoi.newValue.etat !== "envoi") charger(); }
+  if (ch.dernierPlan) {
+    afficherDernierPlan();
+    if (ch.dernierPlan.newValue && ch.dernierPlan.newValue.etat === "ok") chargerPlan();
+  }
 });
 
 // ── Notes en cours et prêtes ─────────────────────────────────────
@@ -289,6 +338,142 @@ function afficherArchive() {
   }
 }
 
+// ── Onglet Plan ──────────────────────────────────────────────────
+
+function titreH3(texte) {
+  const h = document.createElement("h3");
+  h.textContent = texte;
+  return h;
+}
+
+function statutPlan(slug, el, texte, type) {
+  messagesPlan[slug] = { texte, type, le: Date.now() };
+  poserStatut(el, texte, type);
+}
+
+function carteCoursPlan(c) {
+  const d = $("#modele-cours-plan").content.firstElementChild.cloneNode(true);
+  const st = $(".statut", d), b = c.bilan || {};
+  const garde = messagesPlan[c.slug];
+  if (garde && Date.now() - garde.le < DUREE_MESSAGE_PLAN) poserStatut(st, garde.texte, garde.type);
+  $(".titre", d).textContent = c.cours_vault;
+  $(".resume", d).textContent = (c.derniere_carte ? "Carte du " + dateCourte(c.derniere_carte) : "Pas encore de carte")
+    + ` · ${b.recues || 0} reçues / ${b.total || 0} · ${(c.a_envoyer || []).length} à envoyer`;
+
+  const diffs = c.differences_nouvelles || [];
+  if (diffs.length) {
+    const zone = $(".diffs", d);
+    zone.appendChild(titreH3("Changements"));
+    const ul = document.createElement("ul");
+    for (const x of diffs.slice(0, 5)) {
+      const li = document.createElement("li");
+      li.className = "diff";
+      li.textContent = x.libelle || x.detail || x.type;
+      ul.appendChild(li);
+    }
+    if (diffs.length > 5) {
+      const li = document.createElement("li");
+      li.className = "diff petit";
+      li.textContent = `… et ${diffs.length - 5} autres`;
+      ul.appendChild(li);
+    }
+    zone.appendChild(ul);
+  }
+
+  const aEnvoyer = c.a_envoyer || [];
+  if (aEnvoyer.length) {
+    const zone = $(".a-envoyer", d);
+    zone.appendChild(titreH3("À envoyer"));
+    const ul = document.createElement("ul");
+    for (const r of aEnvoyer) {
+      const li = document.createElement("li");
+      const nom = document.createElement("span");
+      nom.className = "nom-ress";
+      nom.textContent = `${r.nom} — ${TYPES_RESSOURCE[r.type] || r.type || "Ressource"}${r.section ? " · " + r.section : ""}`;
+      nom.title = nom.textContent;
+      const ob = document.createElement("button");
+      ob.textContent = "Ouvrir";
+      ob.onclick = () => chrome.tabs.create({ url: r.url });
+      li.append(nom, ob);
+      ul.appendChild(li);
+    }
+    zone.appendChild(ul);
+  }
+
+  for (const r of c.ressemblances || []) {
+    const bloc = document.createElement("div");
+    bloc.className = "ressemblance";
+    const l = document.createElement("div");
+    l.className = "petit";
+    l.textContent = `« ${r.nom} » ressemble à un document reçu :`;
+    const sel = document.createElement("select");
+    for (const k of r.candidats || []) {
+      const o = document.createElement("option");
+      o.value = k.id; o.textContent = k.nom;
+      sel.appendChild(o);
+    }
+    const rb = document.createElement("button");
+    rb.textContent = "Rattacher";
+    rb.onclick = async () => {
+      rb.disabled = true;
+      statutPlan(c.slug, st, "Rattachement…");
+      const rep = await relais({ action: "rattacher", slug: c.slug, cmid: r.cmid, id: sel.value });
+      if (rep.ok) { statutPlan(c.slug, st, "Rattaché.", "ok"); chargerPlan(); }
+      else { statutPlan(c.slug, st, rep.refus || rep.erreur, "err"); rb.disabled = false; }
+    };
+    bloc.append(l, sel, rb);
+    $(".ressemblances", d).appendChild(bloc);
+  }
+
+  const mj = $(".mettre-a-jour", d);
+  mj.disabled = !c.a_mettre_a_jour;
+  mj.onclick = async () => {
+    mj.disabled = true;
+    statutPlan(c.slug, st, "Mise à jour…");
+    const rep = await relais({ action: "mettre_a_jour", slug: c.slug });
+    if (rep.ok) {
+      statutPlan(c.slug, st, "Note mise à jour dans " + ((rep.chemins || [])[0] || "le vault"), "ok");
+      relais({ action: "ouvrir", quoi: "plan", slug: c.slug });
+      setTimeout(chargerPlan, 2500);
+    } else {
+      statutPlan(c.slug, st, rep.refus || rep.erreur, "err");
+      mj.disabled = !c.a_mettre_a_jour;
+    }
+  };
+  $(".ouvrir-note", d).onclick = async () => {
+    const rep = await relais({ action: "ouvrir", quoi: "plan", slug: c.slug });
+    if (!rep.ok) statutPlan(c.slug, st, rep.refus || rep.erreur, "err");
+  };
+  return d;
+}
+
+function afficherPlan() {
+  const zone = $("#plan");
+  zone.textContent = "";
+  const n = planCours.filter((c) => c.a_mettre_a_jour).length;
+  $("#onglet-plan").textContent = n ? `Plan de cours (${n})` : "Plan de cours";
+  if (!planCours.length) {
+    const p = document.createElement("p");
+    p.className = "vide";
+    p.textContent = "Aucun cours cartographié pour l'instant.";
+    zone.appendChild(p);
+    return;
+  }
+  for (const c of planCours) zone.appendChild(carteCoursPlan(c));
+}
+
+async function chargerPlan() {
+  const rep = await relais({ action: "plan_etat" });
+  if (!rep.ok) {
+    const err = $("#erreur-relais");
+    err.hidden = false;
+    err.textContent = rep.erreur || rep.refus || "Plan indisponible";
+    return;
+  }
+  planCours = rep.cours || [];
+  afficherPlan();
+}
+
 // ── Chargement ───────────────────────────────────────────────────
 
 async function charger() {
@@ -305,16 +490,21 @@ async function charger() {
   etat = rep;
   afficherActives();
   afficherArchive();
+  afficherDernierPlan();
   chrome.runtime.sendMessage({ cmd: "badge" });
 }
 
-document.querySelectorAll(".onglet").forEach((o) => (o.onclick = () => {
-  document.querySelectorAll(".onglet").forEach((x) => x.classList.toggle("actif", x === o));
-  $("#vue-envoyer").hidden = o.dataset.vue !== "envoyer";
-  $("#vue-archive").hidden = o.dataset.vue !== "archive";
-}));
+function montrerVue(vue) {
+  document.querySelectorAll(".onglet").forEach((x) => x.classList.toggle("actif", x.dataset.vue === vue));
+  $("#vue-envoyer").hidden = vue !== "envoyer";
+  $("#vue-archive").hidden = vue !== "archive";
+  $("#vue-plan").hidden = vue !== "plan";
+  if (vue === "plan") chargerPlan();
+}
+document.querySelectorAll(".onglet").forEach((o) => (o.onclick = () => montrerVue(o.dataset.vue)));
 $("#recherche").oninput = afficherArchive;
 
-initPage().then(afficherDernierEnvoi);
+initPage().then(() => { afficherDernierEnvoi(); afficherDernierPlan(); });
 charger();
+chargerPlan();
 setInterval(() => { if (etat.actives.some((f) => f.etat !== "prete" && f.etat !== "erreur")) charger(); }, 5000);

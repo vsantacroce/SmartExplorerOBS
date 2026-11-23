@@ -180,6 +180,13 @@ def nettoyer_nom(nom):
     return nom[:150]
 
 
+def dossier_cours(cfg, slug, *sous):
+    """Dossier de travail d'un cours : arrivee/cours/<slug>/..."""
+    if not slug or slug != nettoyer_nom(slug):
+        raise ValueError("nom de cours invalide")
+    return os.path.join(cfg["arrivee"], "cours", slug, *sous)
+
+
 def liste_cours(cfg):
     vault = cfg["vault"]
     exclus = {e.casefold() for e in cfg["exclusions_cours"]} | {cfg["dossier_depot"].casefold()}

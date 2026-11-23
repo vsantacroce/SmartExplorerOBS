@@ -48,3 +48,15 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 4px
 .squelette button { margin-top: 4px; }
 .ligne-prog { display: flex; justify-content: space-between; font-size: 12px; margin-bottom: 2px; }
 .ligne-prog .pct { color: var(--doux); font-variant-numeric: tabular-nums; }
+#bloc-plan #btn-planifier { width: 100%; margin-top: 4px; padding: 7px; }
+#btn-planifier { width: 100%; padding: 7px; }
+#choix-cours { margin-top: 4px; }
+#choix-cours button { margin-top: 6px; }
+.carte.cours-plan .diff { font-size: 12px; margin: 2px 0; }
+.carte.cours-plan h3 { font-size: 12px; margin: 8px 0 4px; color: var(--doux); font-weight: 600; }
+.a-envoyer ul, .carte.cours-plan .diffs ul { margin: 0; padding-left: 16px; }
+.a-envoyer li { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin: 3px 0; font-size: 12px; }
+.a-envoyer li .nom-ress { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.a-envoyer li button, .ressemblances button { padding: 2px 8px; font-size: 12px; }
+.ressemblance { margin-top: 6px; font-size: 12px; }
+.ressemblance .ligne { margin-bottom: 2px; }

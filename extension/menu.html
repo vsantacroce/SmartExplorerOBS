@@ -7,8 +7,9 @@
 </head>
 <body>
   <nav class="onglets">
-    <button class="onglet actif" data-vue="envoyer">Envoyer</button>
-    <button class="onglet" data-vue="archive">Archive</button>
+    <button class="onglet actif" data-vue="envoyer">Envoyer une leçon</button>
+    <button class="onglet" data-vue="plan" id="onglet-plan">Plan de cours</button>
+    <button class="onglet" data-vue="archive">Historique</button>
   </nav>
 
   <section id="vue-envoyer">
@@ -27,7 +28,38 @@
     <div id="archive"></div>
   </section>
 
+  <section id="vue-plan" hidden>
+    <div class="carte" id="bloc-plan">
+      <p class="petit" id="plan-hors-moodle">Ouvrez la page d'un cours Moodle pour le planifier.</p>
+      <div id="zone-planifier" hidden>
+        <div class="ligne"><span class="pastille">Cours Moodle</span><span class="titre" id="plan-page-titre"></span></div>
+        <button class="principal" id="btn-planifier">Planifier ce cours</button>
+        <div id="choix-cours" hidden>
+          <label>Cours du vault<select id="cours-plan"></select></label>
+          <button class="principal" id="btn-confirmer-cours">Confirmer le cours</button>
+        </div>
+        <div class="statut" id="statut-plan"></div>
+      </div>
+    </div>
+    <div id="plan"><p class="vide">Chargement…</p></div>
+  </section>
+
   <div class="erreur-relais" id="erreur-relais" hidden></div>
+
+  <template id="modele-cours-plan">
+    <div class="carte cours-plan">
+      <div class="ligne"><span class="pastille cours">Cours</span><span class="titre"></span></div>
+      <div class="petit resume"></div>
+      <div class="diffs"></div>
+      <div class="a-envoyer"></div>
+      <div class="ressemblances"></div>
+      <div class="boutons">
+        <button class="principal mettre-a-jour">Mettre à jour</button>
+        <button class="ouvrir-note">Ouvrir la note</button>
+      </div>
+      <div class="statut"></div>
+    </div>
+  </template>
 
   <template id="modele-prete">
     <div class="carte note">
