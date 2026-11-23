@@ -212,12 +212,26 @@ def callout(type_, titre, corps):
 
 # ───────────── encadré de formule (partagé par les assemblages diapositives et documents) ─────────────
 def nom_verifie(nom, texte, defaut):
-    """Nom proposé par un agent : gardé (nettoyé) seulement s'il figure dans `texte` (casse, espaces et gras ignorés)."""
+    """Nom proposé par un agent : gardé seulement s'il figure dans `texte` (casse, espaces et gras ignorés) ;
+    renvoie alors la sous-chaîne du DOCUMENT (sa casse et son orthographe, espaces réduits, gras retiré)."""
     propre = " ".join((nom or "").replace("**", "").split())[:80].strip()
     if not propre:
         return defaut
-    norm = " ".join((texte or "").replace("**", "").lower().split())
-    return propre if propre.lower() in norm else defaut
+    brut = (texte or "").replace("**", "")
+    norm, pos = [], []                              # texte normalisé caractère par caractère, et position dans `brut`
+    for i, c in enumerate(brut):
+        if c.isspace():
+            if norm and norm[-1] != " ":
+                norm.append(" ")
+                pos.append(i)
+            continue
+        b = c.lower()
+        norm.append(b if len(b) == 1 else c)
+        pos.append(i)
+    k = "".join(norm).find("".join(b if len(b := c.lower()) == 1 else c for c in propre))
+    if k < 0:
+        return defaut
+    return " ".join(brut[pos[k]:pos[k + len(propre) - 1] + 1].split())
 
 
 def latex_lignes(latex):
@@ -233,6 +247,7 @@ def latex_lignes(latex):
 _MOT = re.compile(r"[^\W\d_]+(?:['’][^\W\d_]+)*")
 _NOMBRE = re.compile(r"\d+(?:[.,]\d+)?")
 _AMBIGU = re.compile(r"^\d{1,3}[.,]\d{3}$")
+_MILLIERS_ESPACE = re.compile(r"(?<![\d.,'’])\d{1,3}(?: \d{3}(?!\d))+(?:[.,]\d+)?")   # « 10 120 » : un espace ordinaire entre groupes
 _EXPOSANTS = re.compile("[⁰¹²³⁴⁵⁶⁷⁸⁹]+|[₀₁₂₃₄₅₆₇₈₉]+")
 _CHIFFRES_EXPOSANTS = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹₀₁₂₃₄₅₆₇₈₉", "01234567890123456789")
 _CMD = re.compile(r"\\([A-Za-z]+|.)", re.S)
@@ -391,6 +406,8 @@ def latex_fidele(lignes, texte_origine, nom=None):
     latex = unicodedata.normalize("NFC", "\n".join(lignes))
     texte = unicodedata.normalize("NFC", texte_origine or "")
     mots_l, nb_l = _jetons(latex, True)
+    ecrits_nb = {k[1] if k[0] == "n" else k[2] for k in nb_l}    # 10 120 de l'original fusionné seulement si 10120 est au LaTeX
+    texte = _MILLIERS_ESPACE.sub(lambda m: m.group().replace(" ", "") if m.group().replace(" ", "") in ecrits_nb else m.group(), texte)
     mots_o, nb_o = _jetons(texte, False)
     if not mots_o and not nb_o:
         return False, "texte d'origine vide ou sans mot ni nombre"
@@ -408,17 +425,20 @@ def latex_fidele(lignes, texte_origine, nom=None):
     for m in mots_l:
         if m.lower().replace("’", "'") not in connus:
             return False, f"mot absent du document : {m}"
-    ecrits = {m.lower().replace("’", "'") for m in mots_l}       # mots du LaTeX, \log et noms grecs compris
-    ecrits |= {_CMD_MOTS.get(n, n).lower() for n in _CMD.findall(latex) if n in _CMD_MOTS or n in _GREC_MIN or n in _GREC_MAJ}
-    ecrits |= {_GREC_NOMS[c].lower() for c in latex if c in _GREC_NOMS}
+    def cle(m):
+        return m.lower().replace("’", "'")
+    tapes = Counter(cle(m) for m in mots_l if len(m) >= 3)        # mots du LaTeX (3 lettres ou plus), \log compris
+    tapes.update(_CMD_MOTS[x] for x in _CMD.findall(latex) if x in _CMD_MOTS and len(_CMD_MOTS[x]) >= 3)
+    ecrits = Counter(tapes)                                       # + noms grecs (\beta, β), comptés pour l'original seulement
+    ecrits.update(x.lower() for x in _CMD.findall(latex) if x in _GREC_MIN or x in _GREC_MAJ)
+    ecrits.update(_GREC_NOMS[c].lower() for c in latex if c in _GREC_NOMS)
     n = _norm_nom(unicodedata.normalize("NFC", nom or ""))
     if n in ("", "formule", "concept"):                           # noms par défaut : rien n'est excusé
         mots_titre = mots_o
     else:                                                         # ligne-titre égale au nom de l'encadré : excusée
         mots_titre = _jetons("\n".join(l for l in texte.split("\n") if _norm_nom(l) != n or _LIGNE_FORMULE.search(l)), False)[0]
-    for m in mots_titre:                                          # mot de 3 lettres ou plus de l'original oublié
-        if len(m) >= 3 and m.lower().replace("’", "'") not in ecrits:
-            return False, f"mot absent du LaTeX : {m}"
+    exiges = Counter(cle(m) for m in mots_titre if len(m) >= 3)   # hors lignes-titres excusées
+    tous = Counter(cle(m) for m in mots_o if len(m) >= 3)          # lignes-titres comprises
     cl, co = Counter(nb_l), Counter(nb_o)
     tot_l, tot_o = Counter(cl), Counter(co)
     for k in list(cl) + list(co):                                 # mêmes nombres, même écriture
@@ -434,6 +454,13 @@ def latex_fidele(lignes, texte_origine, nom=None):
         if cl[k] != co[k]:
             v = k[1] if k[0] == "n" else k[2][:-3] + k[1] + k[2][-3:]
             return False, f"nombre en trop/en moins : {v} (LaTeX {tot_l[k]}, document {tot_o[k]})"
+    for m in mots_titre:                                          # mot de 3 lettres ou plus de l'original oublié (en nombre)
+        if len(m) >= 3 and ecrits[cle(m)] < exiges[cle(m)]:
+            return False, f"mot absent du LaTeX : {m}" if not ecrits[cle(m)] else \
+                f"mot en moins dans le LaTeX : {m} (LaTeX {ecrits[cle(m)]}, document {exiges[cle(m)]})"
+    for m in tapes:                                               # mot répété dans le LaTeX plus que dans l'original
+        if tapes[m] > tous[m]:
+            return False, f"mot en trop dans le LaTeX : {m} (LaTeX {tapes[m]}, document {tous[m]})"
     rl, _ = _relations(latex, True)
     ro, texte_sans = _relations(texte, False)
     for g in dict.fromkeys(list(rl) + list(ro)):

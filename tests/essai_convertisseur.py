@@ -15,7 +15,7 @@ import assemble
 verif("nom présent", assemble.nom_verifie("Return on  Equity (ROE)", "LE PLAN\n**Return on Equity (ROE)**\nROE = …", "Formule") == "Return on Equity (ROE)")
 verif("nom absent → défaut", assemble.nom_verifie("Formule de DuPont", "Return on Equity (ROE)", "Formule") == "Formule")
 verif("nom vide → défaut", assemble.nom_verifie(None, "x", "Concept") == "Concept")
-verif("nom : casse ignorée, nom nettoyé renvoyé", assemble.nom_verifie("**return on equity**", "Return  on Equity", "F") == "return on equity")
+verif("nom : casse ignorée, sous-chaîne du document renvoyée", assemble.nom_verifie("**return on equity**", "Return  on Equity", "F") == "Return on Equity")
 ORIG = "Net Income Sales Assets\nROE = ------- * ------ * ---------\nSales Assets Shareholders' Equity\n640 10'120 3'996\nROE = ---- * ------ * ------ = 22.5%\n10'120 3'996 2'886"
 L1 = r"ROE = \frac{\text{Net Income}}{\text{Sales}} \times \frac{\text{Sales}}{\text{Assets}} \times \frac{\text{Assets}}{\text{Shareholders' Equity}}"
 L2 = r"ROE = \frac{640}{10'120} \times \frac{10'120}{3'996} \times \frac{3'996}{2'886} = 22.5\%"
@@ -186,6 +186,34 @@ verif("C1 nom égal à une ligne de formule n'excuse rien", F([r"\text{ROE} = \t
 verif("C1 ligne-titre sans chiffre ni opérateur toujours excusée", F(L19, O19, "Return on Equity (ROE)") == (True, ""))
 verif("C2 lettres latines Lo refusées", all(F([f"rate = n {c}"], "rate = n")[0] is False for c in "ǃǀǂ"), str(F(["rate = n ǃ"], "rate = n")))
 verif("C2 lettres latines accentuées toujours acceptées", F([r"\text{Écart} = 5"], "Écart = 5")[0] is True)
+
+# ───────── Vague finale A : facteur omis (F1), milliers en espace (F3), nom du document (F4) ─────────
+L1_OMIS = r"ROE = \frac{\text{Net Income}}{\text{Sales}} \times \frac{\text{Assets}}{\text{Shareholders' Equity}}"
+verif("VA F1 facteur omis (diapositive 19) refusé", F([L1_OMIS, L2, L19[2]], O19, "Return on Equity (ROE)")[0] is False,
+      str(F([L1_OMIS, L2, L19[2]], O19, "Return on Equity (ROE)")))
+verif("VA F1 facteur omis : raison en nombre", "Sales" in F([L1_OMIS, L2, L19[2]], O19, "Return on Equity (ROE)")[1])
+verif("VA F1 facteur omis (ORIG, deux lignes) refusé", F([L1_OMIS, L2], ORIG)[0] is False)
+verif("VA F1 diapositive 19 complète acceptée", F(L19, O19, "Return on Equity (ROE)") == (True, ""), F(L19, O19, "Return on Equity (ROE)")[1])
+verif("VA F1 mot répété en trop ou en moins refusé", F([r"\text{Prix} = \text{Coût} \times \text{Marge}"], "Prix = Coût × Marge Marge")[0] is False
+      and F([r"\text{Prix} = \text{Coût} \times \text{Marge} \times \text{Marge}"], "Prix = Coût × Marge")[0] is False)
+verif("VA F1 formules courantes toujours acceptées",
+      F([r"WACC = \frac{E}{V} \times r_{E} + \frac{D}{V} \times r_{D} \times (1 - t)"], "WACC = E/V × rE + D/V × rD × (1 − t)")[0] is True
+      and F([r"WACC = \frac{E}{V} \times r_{E} + \frac{D}{V} \times r_{D} \times (1 - t)"], "WACC = E/V × rE + D/V × rD × (1 – t)")[0] is True
+      and F([r"WACC = \frac{E}{V} r_E + \frac{D}{V} r_D (1-t)"], "WACC = E/V × rE + D/V × rD × (1 − t)")[0] is True
+      and F([r"E(R_{i}) = R_{f} + \beta_{i} (E(R_{m}) - R_{f})"], "E(Ri) = Rf + βi (E(Rm) − Rf)")[0] is True
+      and F([r"\text{Écart} = (\text{Prix réel} - \text{Prix budgété}) \times \text{Quantité réelle}"], "Écart = (Prix réel − Prix budgété) × Quantité réelle")[0] is True
+      and F([r"\text{Marge} = 22{,}5\ \%"], "Marge = 22,5 %")[0] is True
+      and F([r"\text{Variation} = -3\ \%"], "Variation = -3 %")[0] is True)
+verif("VA F3 10\\,120 accepté contre « 10 120 »", F([r"\text{Total} = 10\,120"], "Total = 10 120") == (True, ""), str(F([r"\text{Total} = 10\,120"], "Total = 10 120")))
+verif("VA F3 1 250 000, 10{,}120 et 10120 acceptés", F([r"\text{Total} = 1\,250\,000"], "Total = 1 250 000")[0] is True
+      and F([r"\text{Total} = 10{,}120"], "Total = 10 120")[0] is True and F([r"\text{Total} = 10120"], "Total = 10 120")[0] is True)
+verif("VA F3 « 640 120 » : deux nombres distincts non fusionnés", F([r"\text{Total} = 640 \times 120"], "Total = 640 120")[0] is True
+      and F([r"\text{Total} = 640 + 120"], "Total = 640 + 120")[0] is True and F([r"\text{Total} = 640120"], "Total = 640 + 120")[0] is False)
+verif("VA F3 10\\,121 refusé contre « 10 120 »", F([r"\text{Total} = 10\,121"], "Total = 10 120")[0] is False)
+verif("VA F3 groupe de 2 chiffres non fusionné", F([r"\text{Total} = 1012"], "Total = 10 12")[0] is False)
+verif("VA F4 nom : sous-chaîne du document", assemble.nom_verifie("return on equity", "LE PLAN\n**Return on  Equity (ROE)**", "F") == "Return on Equity",
+      assemble.nom_verifie("return on equity", "LE PLAN\n**Return on  Equity (ROE)**", "F"))
+verif("VA F4 nom absent → défaut", assemble.nom_verifie("return of equity", "Return on Equity", "F") == "F")
 
 # ───────── Tâche 2 : rôles formule et concept de l'Agent Diapo ─────────
 import json, tempfile, yaml, valide_json
