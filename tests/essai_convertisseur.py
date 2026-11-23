@@ -33,8 +33,8 @@ verif("point ambigu = milliers si la forme simple existe", assemble.latex_fidele
 verif("point ambigu = décimal sinon", assemble.latex_fidele(["x = 10.120"], "x = 10.120")[0] is True)
 verif("décimal différent refusé", assemble.latex_fidele(["x = 10.120"], "x = 10.121")[0] is False)
 verif("virgule décimale", assemble.latex_fidele(["x = 22,5"], "x = 22,5")[0] is True)
-verif("lettres seules non vérifiées", assemble.latex_fidele(["E_{t} = V r"], "ROE =")[0] is True)
-verif("commandes ignorées", assemble.latex_fidele([r"\left( \cdot \right) \%"], "rien %")[0] is True)
+verif("lettres seules non vérifiées", assemble.latex_fidele(["ROE E_{t} = V r"], "ROE =")[0] is True)
+verif("commandes ignorées", assemble.latex_fidele([r"\left( \cdot \right) \text{rien} \%"], "rien %")[0] is True)
 verif("casse ignorée pour les mots", assemble.latex_fidele([r"\text{NET income}"], "net Income")[0] is True)
 f = {"lisible": True, "latex": L1 + "\n" + L2, "affichage": "bloc", "nom": None}
 e, raison = assemble.encadre_formule("Return on Equity (ROE)", f, ORIG)
@@ -97,7 +97,7 @@ verif("N4 \\delta / \\Delta", F([r"rate = \delta"], "rate = Delta")[0] is False 
       and F([r"rate = \Delta"], "rate = Delta")[0] is True and F([r"rate = \delta"], "rate = δ")[0] is True)
 verif("N5 moins", F(["rate = a - b"], "rate = a b")[0] is False and "signes −" in F(["rate = a - b"], "rate = a b")[1]
       and F(["rate = a - b"], "rate = a − b")[0] is True and F(["rate = a - b"], "rate = a – b")[0] is True and F(["rate = a b"], "rate = a - b")[0] is False)
-verif("N5 trait de fraction et mot composé ignorés", F(["rate = tax"], "rate = tax\n-----\nLog-normal")[0] is True
+verif("N5 trait de fraction et mot composé ignorés", F([r"rate = \text{tax Log normal}"], "rate = tax\n-----\nLog-normal")[0] is True
       and F(["rate = tax"], "rate = ------ tax")[0] is True)
 verif("N5 WACC", F([r"WACC = \frac{E}{V} \times r_{E} + \frac{D}{V} \times r_{D} \times (1 - t)"],
                    "WACC = E/V × rE + D/V × rD × (1 − t)")[0] is True)
@@ -120,9 +120,43 @@ verif("C \\leq contre <=", F([r"rate a \leq b"], "rate a <= b")[0] is True)
 verif("C relation en trop dans l'original", F(["rate a b"], "rate a ≤ b")[0] is False)
 verif("C ≤ tapé dans le LaTeX compté", F(["rate a ≤ b"], "rate a <= b")[0] is True and F(["rate a ≤ b"], "rate a b")[0] is False)
 verif("C flèche ASCII -> comptée", F([r"rate a \to b"], "rate a --> b")[0] is True and F([r"rate a \to b"], "rate a <- b")[0] is False)
-verif("B puce de l'original ignorée", F([r"ROE = \frac{a}{b}"], "- ROE = a / b")[0] is True)
+verif("F1 puce de l'original comptée comme moins (refus sûr)", F([r"ROE = \frac{a}{b}"], "- ROE = a / b")[0] is False)
 verif("B moins du LaTeX toujours compté", F([r"ROE = \text{Log-normal}"], "ROE = Log-normal")[0] is False)
 verif("D % précédé de deux antislash", F([r"rate = 5 \\% tax"], "rate = 5 % tax")[0] is False and F([r"rate = 5 \\\% tax"], "rate = 5 % tax")[0] is True)
+
+# ───────── Tâche 1, correctifs tour 4 : moins en début de ligne, U+2212, symboles Unicode ─────────
+RC = "Résultat = Produits\n− Charges"
+verif("F1 moins renvoyé à la ligne : \\times refusé", F([r"\text{Résultat} = \text{Produits} \times \text{Charges}"], RC)[0] is False)
+verif("F1 moins renvoyé à la ligne (tiret ASCII) : refusé", F([r"\text{Résultat} = \text{Produits} \times \text{Charges}"], "Résultat = Produits\n- Charges")[0] is False)
+verif("F1 moins renvoyé à la ligne (demi-cadratin) : refusé", F([r"\text{Résultat} = \text{Produits} \times \text{Charges}"], "Résultat = Produits\n– Charges")[0] is False)
+verif("F1 moins renvoyé à la ligne : version fidèle acceptée", F([r"\text{Résultat} = \text{Produits} - \text{Charges}"], RC) == (True, ""))
+verif("F2 U+2212 entre deux lettres = moins", F([r"rate = x \times y"], "rate = x−y")[0] is False and F(["rate = x - y"], "rate = x−y")[0] is True)
+verif("F2 trait d'union ASCII et demi-cadratin entre lettres ignorés", F([r"\text{Log normal} = x"], "Log-normal = x")[0] is True
+      and F([r"\text{Log normal} = x"], "Log–normal = x")[0] is True)
+verif("F2 suite de tirets ignorée", F([r"rate = \frac{a}{b}"], "rate = a\n−−−\nb")[0] is True)
+verif("F3 ⇔ tapé dans le LaTeX refusé", F(["rate a ⇔ b"], "rate a ⇔ b") == (False, "symbole non vérifiable dans le LaTeX : ⇔"))
+verif("F3 autres symboles refusés", all(F([f"rate a {c} b"], f"rate a {c} b")[0] is False for c in "∀∃∈⊂∧←↔⟹∗∕⁄＋＝⁻°½—‐"))
+verif("F3 × et · tapés acceptés", F(["rate = a × b"], "rate = a * b")[0] is True and F(["rate = a · b"], "rate = a b")[0] is True)
+verif("F3 accents, €, £, $, % acceptés", F([r"\text{Coût} = 5 € + 3 £ + 2 \$ + 1 \%"], "Coût = 5 € + 3 £ + 2 $ + 1 %")[0] is True)
+verif("F3 ∑ tapé : glyphe exigé dans l'original", F(["rate = ∑ x"], "rate = x")[0] is False and F(["rate = ∑ x"], "rate = Σ x")[0] is True)
+verif("F3 lettre grecque tapée : glyphe ou nom exigé", F(["rate = α x"], "rate = β x")[0] is False
+      and F(["rate = α x"], "rate = α x")[0] is True and F(["rate = α x"], "rate = alpha x")[0] is True)
+verif("F3 relations tapées toujours comptées", F(["rate a ≤ b"], "rate a <= b")[0] is True)
+# passe adverse
+verif("Adv mot de l'original oublié refusé", F([r"\text{Prix} = \text{Coût} \times \text{Coût}"], "Prix = Coût × Marge")
+      == (False, "mot absent du LaTeX : Marge"))
+verif("Adv mot de l'original remplacé par des lettres seules refusé", F([r"R\!O\!E = 5"], "ROE = 5")[0] is False)
+verif("Adv \\log compte pour le mot de l'original", F([r"rate = \log x"], "rate = log x")[0] is True)
+verif("Adv \\beta compte pour le nom de l'original", F([r"rate = \beta x"], "rate = beta x")[0] is True)
+verif("Adv tiret cadratin de l'original = moins", F([r"\text{Résultat} = \text{Produits} \times \text{Charges}"], "Résultat = Produits — Charges")[0] is False
+      and F([r"\text{Résultat} = \text{Produits} - \text{Charges}"], "Résultat = Produits — Charges")[0] is True)
+verif("Adv moins exposant de l'original compté", F(["rate = x^{-1}"], "rate = x⁻¹")[0] is True and F(["rate = x^{1}"], "rate = x⁻¹")[0] is False)
+verif("Adv pour mille compté", F(["rate = 5"], "rate = 5 ‰")[0] is False and F(["rate = 5 ‰"], "rate = 5 ‰")[0] is True)
+verif("Adv caractère combinant refusé", F(["rate = x̄"], "rate = x̄")[0] is False)
+verif("Adv accents décomposés de l'original tolérés", F([r"\text{Écart} = 5"], "Écart = 5")[0] is True)
+verif("Adv valeur absolue et factorielle comptées", F(["rate = |a|"], "rate = a")[0] is False and F(["rate = n!"], "rate = n")[0] is False
+      and F(["rate = |a| n!"], "rate = |a| n!")[0] is True and F([r"rate = a\!b"], "rate = a b")[0] is True)
+verif("Adv variation négative toujours acceptée", F([r"\text{Variation} = -3\ \%"], "Variation = -3 %")[0] is True)
 
 ok = sum(1 for _, c in res if c)
 print(f"\nOK {ok}/{len(res)}")

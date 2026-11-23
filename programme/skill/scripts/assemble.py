@@ -10,6 +10,7 @@ import datetime
 import json
 import os
 import re
+import unicodedata
 import zipfile
 from collections import Counter
 from difflib import SequenceMatcher
@@ -248,6 +249,12 @@ _CMD_SYMBOLES = {"sum": ("Σ", "∑"), "prod": ("Π", "∏"), "int": ("∫",), "
 _GREC_MIN = dict(zip("alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi pi rho sigma tau upsilon phi chi psi omega".split(),
                      "αβγδεζηθικλμνξπρστυφχψω"))
 _GREC_MAJ = {"Delta": "Δ", "Sigma": "Σ∑", "Omega": "Ω", "Gamma": "Γ", "Lambda": "Λ", "Phi": "Φ", "Pi": "Π∏", "Theta": "Θ"}
+_GLYPHES_COMPTES = set("≤≥≠≈≃±∓÷→⇒−×·–⁰¹²³⁴⁵⁶⁷⁸⁹₀₁₂₃₄₅₆₇₈₉")   # comptés ailleurs, ou neutres (× ·)
+_GLYPHES_SYMBOLES = {"∑": "Σ∑", "∏": "Π∏", "∫": "∫", "√": "√", "∞": "∞", "∂": "∂"}
+_GREC_NOMS = {g: n for n, g in _GREC_MIN.items()} | {g: n for n, gs in _GREC_MAJ.items() for g in gs}
+_MOINS_TOUJOURS = "−－﹣‒⁻₋"                        # original : toujours un moins (hors suite de tirets)
+_MOINS_TRAIT = "-–—"                                # original : trait d'union s'il est entre deux lettres
+_POURCENTS = "%‰‱"
 
 
 def _jetons(texte, est_latex):
@@ -291,19 +298,22 @@ def _relations(texte, est_latex):
 
 def _signes(texte, est_latex):
     """((nb de +, nb de =), nb de signes moins, (nb de <, nb de >)). Original : lignes de traits, traits accolés,
-    traits d'union entre deux lettres et puces ignorés ; LaTeX : chaque trait compte."""
-    t = "\n".join(l for l in texte.split("\n") if not re.fullmatch(r"[\s\-=_*—–]{3,}", l))
+    traits d'union (`-` `–` `—`) entre deux lettres ignorés ; `−` et un tiret en début de ligne (puce ou moins renvoyé
+    à la ligne) comptent. LaTeX : chaque `-` `−` `–` compte (les autres tirets y sont refusés par _glyphes_ok)."""
+    t = "\n".join(l for l in texte.split("\n") if not re.fullmatch(r"[\s\-=_*—–−]{3,}", l))
+    tirets = _MOINS_TOUJOURS + _MOINS_TRAIT
     moins = 0
     for ligne in t.split("\n"):
-        debut = len(ligne) - len(ligne.lstrip())
         for i, c in enumerate(ligne):
-            if c not in "-−–":
+            if est_latex:
+                moins += c in "-−–"
                 continue
-            if not est_latex:
-                av = ligne[i - 1] if i else " "
-                ap = ligne[i + 1] if i + 1 < len(ligne) else " "
-                if av in "-−–—" or ap in "-−–—" or (av.isalpha() and ap.isalpha()) or (i == debut and ap == " "):
-                    continue
+            if c not in tirets:
+                continue
+            av = ligne[i - 1] if i else " "
+            ap = ligne[i + 1] if i + 1 < len(ligne) else " "
+            if av in tirets or ap in tirets or (c in _MOINS_TRAIT and av.isalpha() and ap.isalpha()):
+                continue
             moins += 1
     return (t.count("+"), t.count("=")), moins, (t.count("<"), t.count(">"))
 
@@ -336,12 +346,35 @@ def _commandes_ok(latex, texte, connus, bruts):
     return ""
 
 
+def _glyphes_ok(latex, texte, bruts):
+    """Caractères non ASCII tapés dans le LaTeX : lettres, chiffres, ponctuation, monnaies et glyphes comptés ailleurs ;
+    ∑ ∏ ∫ √ ∞ ∂ et lettres grecques exigent leur glyphe (ou leur nom) dans l'original ; tout autre symbole est refusé."""
+    for ch in dict.fromkeys(latex):
+        if ch.isascii() or ch in _GLYPHES_COMPTES:
+            continue
+        if ch in _GLYPHES_SYMBOLES:
+            if not any(g in texte for g in _GLYPHES_SYMBOLES[ch]):
+                return f"symbole absent du document : {ch}"
+            continue
+        if unicodedata.name(ch, "").startswith("GREEK"):
+            nom = _GREC_NOMS.get(ch)
+            equiv = _GREC_MAJ.get(nom, ch) if nom else ch
+            if not any(g in texte for g in equiv) and not (nom and (nom in bruts or nom.upper() in bruts)):
+                return f"lettre grecque absente du document : {ch}"
+            continue
+        cat = unicodedata.category(ch)
+        if cat[0] == "L" or cat in ("Nd", "Sc", "Zs", "Ps", "Pe", "Pi", "Pf", "Po", "Pc"):
+            continue
+        return f"symbole non vérifiable dans le LaTeX : {ch}"
+    return ""
+
+
 def latex_fidele(lignes, texte_origine):
     """Fidélité du LaTeX au texte d'origine : commandes vérifiables, mots (≥ 2 lettres) du LaTeX présents dans l'origine,
     nombres en multi-ensemble dans les deux sens (milliers ignorés), relations par genre, nombre de %, de +, de =,
     de − et de < >. Retourne (True, "") ou (False, raison courte)."""
-    latex = "\n".join(lignes)
-    texte = texte_origine or ""
+    latex = unicodedata.normalize("NFC", "\n".join(lignes))
+    texte = unicodedata.normalize("NFC", texte_origine or "")
     mots_l, nb_l = _jetons(latex, True)
     mots_o, nb_o = _jetons(texte, False)
     if not mots_o and not nb_o:
@@ -350,6 +383,9 @@ def latex_fidele(lignes, texte_origine):
         return False, "% non échappé dans le LaTeX"
     if _ASCII_LATEX.search(_CMD.sub(" ", latex)):
         return False, "relation ou tiret ASCII non vérifiable dans le LaTeX"
+    raison = _glyphes_ok(latex, texte, set(mots_o))
+    if raison:
+        return False, raison
     connus = {m.lower().replace("’", "'") for m in mots_o}
     raison = _commandes_ok(latex, texte, connus, set(mots_o))
     if raison:
@@ -357,6 +393,12 @@ def latex_fidele(lignes, texte_origine):
     for m in mots_l:
         if m.lower().replace("’", "'") not in connus:
             return False, f"mot absent du document : {m}"
+    ecrits = {m.lower().replace("’", "'") for m in mots_l}       # mots du LaTeX, \log et noms grecs compris
+    ecrits |= {_CMD_MOTS.get(n, n).lower() for n in _CMD.findall(latex) if n in _CMD_MOTS or n in _GREC_MIN or n in _GREC_MAJ}
+    ecrits |= {_GREC_NOMS[c].lower() for c in latex if c in _GREC_NOMS}
+    for m in mots_o:                                              # mot de 3 lettres ou plus de l'original oublié
+        if len(m) >= 3 and m.lower().replace("’", "'") not in ecrits:
+            return False, f"mot absent du LaTeX : {m}"
     cl, co = Counter(nb_l), Counter(nb_o)
     tot_l, tot_o = Counter(cl), Counter(co)
     for k in list(cl) + list(co):                                 # mêmes nombres, même écriture
@@ -377,8 +419,8 @@ def latex_fidele(lignes, texte_origine):
     for g in dict.fromkeys(list(rl) + list(ro)):
         if rl[g] != ro[g]:
             return False, f"relation {g} : LaTeX {rl[g]}, document {ro[g]}"
-    if latex.count("%") != texte.count("%"):
-        return False, "signes % différents"
+    if any(latex.count(c) != texte.count(c) for c in _POURCENTS):
+        return False, "signes % ou ‰ différents"
     sl, so = _signes(latex, True), _signes(texte_sans, False)
     if sl[0] != so[0]:
         return False, "signes + ou = différents"
@@ -386,6 +428,9 @@ def latex_fidele(lignes, texte_origine):
         return False, "signes − différents"
     if sl[2] != so[2]:
         return False, "signes < ou > différents"
+    nu = _CMD.sub(" ", latex)                                     # \| et \! sont des commandes, pas des signes
+    if nu.count("|") != texte_sans.count("|") or nu.count("!") != texte_sans.count("!"):
+        return False, "signes | ou ! différents"
     return True, ""
 
 
