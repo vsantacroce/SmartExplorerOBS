@@ -1196,6 +1196,19 @@ verif("I2 : vos notes (dernière diapo, non rattachées, générales) au-dessus 
       and b"Mes notes" not in bas_i2, (err_i2, pi2[-900:]))
 verif("I2 : parties du bas identiques octet pour octet à la note préparée",
       bas_i2 and bas_i2 == vus_i2.get("octets", b"").partition(mq)[2], bas_i2[:200])
+
+# M1 : texte libre de l'IA → aucun lien ni intégration Obsidian
+pm1 = resumer.partie_resume({"question": "Voir [[Note privée]] ?", "idee_centrale": "![[secret.png]]",
+                             "deroule": ["Étape [[A|a]]"], "liens": ["[[Séance 1]]"],
+                             "points_cles": [{"texte": "Point ![[Autre note]]", "source": "diapo 17"}]}, "pret")
+verif("M1 : [[ neutralisé dans le texte libre de l'IA", "[[" not in pm1 and "> **Question traitée :** Voir \\[\\[Note privée]] ?"
+      in pm1 and "> **Idée centrale :** !\\[\\[secret.png]]" in pm1 and "> - \\[\\[Séance 1]]" in pm1
+      and "> - Point !\\[\\[Autre note]] (diapo 17)" in pm1, pm1)
+verif("M1 : raison d'erreur neutralisée aussi", "[[" not in resumer.partie_resume(None, "erreur", "voir [[x]]"))
+verif("M1 : citations des notions ajoutées et liens « → dans la leçon » intacts",
+      "> [[#^formule-1|→ dans la leçon]]" in resumer.partie_formules(e2)
+      and resumer.partie_notions([], [{"nom": "N", "definition": "texte [[cité]] tel quel", "source": "diapo 4"}])
+      .endswith("> texte [[cité]] tel quel"))
 verif("I2 : une ligne vide avant la marque Formules", haut_i2.replace(b"\r\n", b"\n").endswith(b"\n\n")
       and not haut_i2.replace(b"\r\n", b"\n").endswith(b"\n\n\n"), haut_i2[-80:])
 

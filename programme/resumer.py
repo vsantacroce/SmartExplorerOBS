@@ -553,12 +553,17 @@ def valider(reponse_texte, md):
     return c, rejets
 
 
+def _sans_lien(t):
+    """Texte libre de l'IA : `[[` échappé, pour qu'il ne lie ni n'intègre (`![[…]]`) aucune note du vault."""
+    return t.replace("[[", "\\[\\[")
+
+
 def _rubrique(nom, valeur):
     if isinstance(valeur, list):
         if not valeur:
             return [f"> **{nom} :** —"]
-        return [f"> **{nom} :**"] + [f"> - {_une_ligne(v)}" for v in valeur]
-    return [f"> **{nom} :** {_une_ligne(valeur) or '—'}"]
+        return [f"> **{nom} :**"] + [f"> - {_sans_lien(_une_ligne(v))}" for v in valeur]
+    return [f"> **{nom} :** {_sans_lien(_une_ligne(valeur)) or '—'}"]
 
 
 def partie_resume(contenu, etat, raison=""):
@@ -566,7 +571,7 @@ def partie_resume(contenu, etat, raison=""):
     "non_attendu" (envoyé sans résumé). La ligne Repères est complétée par script à l'envoi."""
     out = [MARQUE_RESUME, "## Résumé", "> [!abstract] Résumé de la leçon", "> **Repères :** à compléter à l'envoi"]
     if etat == "erreur":
-        out.append(f"> Résumé indisponible : {_abrege(raison or 'erreur inconnue', 200)}")
+        out.append(f"> Résumé indisponible : {_sans_lien(_abrege(raison or 'erreur inconnue', 200))}")
     elif etat == "non_attendu":
         out.append("> Résumé non attendu")
     else:
