@@ -99,7 +99,7 @@ verif("dossier_cours", commun.dossier_cours(CFG, "MAS1_IA", "historique") == os.
 def poser_fiche(ident, **champs):
     os.makedirs(commun.dossier(CFG, ident), exist_ok=True)
     commun.ecrire_fiche(CFG, {"id": ident, **champs})
-poser_fiche("20261123-100000-a001", etat="placee", moodle={"cmid": "102", "cours": "MAS1_IA"}, chemin_vault="SmartExplorer/Syllabus.md", cours="MAS1_IA", nom="Syllabus")
+poser_fiche("20261123-100000-a001", etat="placee", moodle={"cmid": "102", "cours": "MAS1_IA"}, chemin_vault="SmartExplorer/Syllabus.md", cours="MAS1_IA", nom="Syllabus", place_le="2026-11-18T14:30:00")
 poser_fiche("20261123-100000-a002", etat="prete", url="https://moodle.test/mod/url/view.php?id=105", cours="MAS1_IA", nom="Class SharePoint")
 poser_fiche("20261123-100000-a003", etat="placee", url="https://moodle.test/pluginfile.php/9/mod_resource/content/1/slides1.pdf", cours="MAS1_IA", nom="Slides séance 1 (v2)", chemin_vault="SmartExplorer/Slides 1 v2.md")
 os.makedirs(os.path.join(VAULT, "MAS1_IA", "Mes notes"))
@@ -123,6 +123,22 @@ verif("cache écrit", os.path.isfile(os.path.join(CFG["arrivee"], "cache_vault.j
 os.remove(os.path.join(VAULT, "MAS1_IA", "Cours.md"))
 idx = carte.index_vault(CFG)
 verif("cache : fichier supprimé retiré de l'index", "https://moodle.test/mod/resource/view.php?id=108" not in idx["source"] and "MAS1_IA/Cours.md" not in json.load(open(os.path.join(CFG["arrivee"], "cache_vault.json"), encoding="utf-8")))
+
+
+# Carte : rendu de la note
+md = carte.rendre(c2, bilan, CFG)
+verif("en-tête de la note", md.startswith("---\ntype: carte-moodle\n") and 'cours: "MAS1_IA"' in md)
+verif("bilan", "> 6 ressources · 2 reçues · 1 placée · **1 à envoyer**" in md)
+verif("à envoyer", "## À envoyer\n- [ ] [Slides séance 1](https://moodle.test/mod/resource/view.php?id=104)" in md)
+verif("placée liée", "- [x] Syllabus → [[Syllabus]] · placée le 18.11.2026" in md)
+verif("copie dans le vault liée", "[[Case]] · copie dans le vault" in md)
+verif("forum non convertible", "*Annonces* — forum" in md)
+verif("changements", "## Changements depuis la dernière carte (23.11.2026)" in md and "Disparue : « Quiz 1 »" in md and "Déplacée : « Slides séance 1 »" in md)
+verif("reçue pas placée, ressemblance", "reçue, pas encore placée" in md and "ressemble à : Slides séance 1 (v2)" in md)
+verif("mise à jour déterministe", 'mise_a_jour: "30.11.2026 10:00"' in md)
+md1 = carte.rendre(c1, {"total": 6, "recues": 0, "placees": 0, "a_envoyer": []}, CFG)
+verif("première carte", "## Changements depuis la dernière carte\nPremière carte du cours." in md1, md1[-200:])
+verif("nom de la note", carte.nom_note(c2) == "Moodle — MAS1_IA.md")
 
 # Pages réelles (hors dépôt) : seulement si présentes
 REEL = os.path.join(ICI, "moodle")
