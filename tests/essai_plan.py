@@ -95,6 +95,35 @@ except ValueError:
     verif("dossier_cours refuse un slug invalide", True)
 verif("dossier_cours", commun.dossier_cours(CFG, "MAS1_IA", "historique") == os.path.join(ARRIVEE, "cours", "MAS1_IA", "historique"))
 
+# Carte : état des ressources (reçue, placée, copie dans le vault)
+def poser_fiche(ident, **champs):
+    os.makedirs(commun.dossier(CFG, ident), exist_ok=True)
+    commun.ecrire_fiche(CFG, {"id": ident, **champs})
+poser_fiche("20261123-100000-a001", etat="placee", moodle={"cmid": "102", "cours": "MAS1_IA"}, chemin_vault="SmartExplorer/Syllabus.md", cours="MAS1_IA", nom="Syllabus")
+poser_fiche("20261123-100000-a002", etat="prete", url="https://moodle.test/mod/url/view.php?id=105", cours="MAS1_IA", nom="Class SharePoint")
+poser_fiche("20261123-100000-a003", etat="placee", url="https://moodle.test/pluginfile.php/9/mod_resource/content/1/slides1.pdf", cours="MAS1_IA", nom="Slides séance 1 (v2)", chemin_vault="SmartExplorer/Slides 1 v2.md")
+os.makedirs(os.path.join(VAULT, "MAS1_IA", "Mes notes"))
+def ecrire_note(chemin, prop, val):
+    with open(os.path.join(VAULT, *chemin), "w", encoding="utf-8") as f:
+        f.write("---" + chr(10) + prop + ": " + chr(34) + val + chr(34) + chr(10) + "---" + chr(10) + "Corps")
+ecrire_note(("MAS1_IA", "Mes notes", "Case.md"), "moodle", "106")
+ecrire_note(("MAS1_IA", "Cours.md"), "source", "https://moodle.test/mod/resource/view.php?id=108")
+idx = carte.index_vault(CFG)
+verif("index du vault : moodle et source", idx["moodle"]["106"].endswith("Case.md") and idx["source"]["https://moodle.test/mod/resource/view.php?id=108"].endswith("Cours.md"), idx)
+verif("index : chemins relatifs avec /", idx["moodle"]["106"] == "MAS1_IA/Mes notes/Case.md", idx["moodle"])
+bilan = carte.calculer_etats(CFG, c2, commun.toutes_les_fiches(CFG))
+r = c2["ressources"]
+verif("102 reçue et placée par cmid", r["102"]["etat"]["recu"] == ["20261123-100000-a001"] and r["102"]["etat"]["place"] == ["SmartExplorer/Syllabus.md"], r["102"]["etat"])
+verif("105 reçue par adresse", r["105"]["etat"]["recu"] and not r["105"]["etat"]["place"], r["105"]["etat"])
+verif("104 pas reçue (pluginfile != view.php) mais ressemble", not r["104"]["etat"]["recu"] and r["104"]["etat"]["ressemble"][0]["nom"] == "Slides séance 1 (v2)", r["104"]["etat"])
+verif("106 copie dans le vault", (r["106"]["etat"]["copie_vault"] or "").endswith("Case.md"), r["106"]["etat"])
+verif("108 copie dans le vault par source", (r["108"]["etat"]["copie_vault"] or "").endswith("Cours.md"), r["108"]["etat"])
+verif("à envoyer = 104 seulement (forum/quiz exclus, 107 disparue)", bilan["a_envoyer"] == ["104"] and bilan["total"] == 6 and bilan["recues"] == 2 and bilan["placees"] == 1, bilan)
+verif("cache écrit", os.path.isfile(os.path.join(CFG["arrivee"], "cache_vault.json")))
+os.remove(os.path.join(VAULT, "MAS1_IA", "Cours.md"))
+idx = carte.index_vault(CFG)
+verif("cache : fichier supprimé retiré de l'index", "https://moodle.test/mod/resource/view.php?id=108" not in idx["source"] and "MAS1_IA/Cours.md" not in json.load(open(os.path.join(CFG["arrivee"], "cache_vault.json"), encoding="utf-8")))
+
 # Pages réelles (hors dépôt) : seulement si présentes
 REEL = os.path.join(ICI, "moodle")
 if os.path.isdir(REEL):
