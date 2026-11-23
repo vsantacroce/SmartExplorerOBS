@@ -9,30 +9,36 @@ def faux_resume():
     """Appel de résumé (consigne avec « RÉSUMÉ DE CONTENU ») : JSON 7.2 bâti sur les sources de la consigne.
     FAUX_RESUME=erreur → code 1 ; invente → notion à citation inventée et point clé sur « diapo 99 » ;
     relance → la fiche change d'essai pendant l'appel."""
-    mode = os.environ.get("FAUX_RESUME", "")
+    modes = set(os.environ.get("FAUX_RESUME", "").split(","))
+    mode = "invente" if "invente" in modes else next(iter(modes))
     with open(os.path.join(travail, "faux_resume_args.txt"), "a", encoding="utf-8") as f:
-        f.write(" ".join(sys.argv[1:]) + "\n")
-    if mode == "erreur":
+        f.write(" ".join(repr(a) if a == "" else a for a in sys.argv[1:]) + "\n")
+    if "erreur" in modes or ("synthese_erreur" in modes and "SYNTHÈSE" in consigne):
         print("panne simulée", file=sys.stderr)
         sys.exit(1)
-    if mode == "relance":
+    if mode in ("relance", "place"):     # la fiche change pendant l'appel : relance, ou Placer (« Envoyer sans résumé »)
         fiche = os.path.join(travail, "..", "fiche.json")
-        d = json.load(open(fiche, encoding="utf-8"))
-        d["essai"] = "autre-essai"
-        json.dump(d, open(fiche, "w", encoding="utf-8"), ensure_ascii=False)
+        with open(fiche, encoding="utf-8") as f:
+            d = json.load(f)
+        if mode == "relance":
+            d["essai"] = "autre-essai"
+        else:
+            d.update(etat="placee", place_le="2026-11-23T12:00:00", chemin_place="SmartExplorer/X.md")
+        with open(fiche, "w", encoding="utf-8") as f:
+            json.dump(d, f, ensure_ascii=False)
     debut = consigne.index("SOURCES AUTORISÉES\n") + len("SOURCES AUTORISÉES\n")
     sources = [l[2:] for l in consigne[debut:consigne.index("\nFIN DES SOURCES")].split("\n")]
     if "SYNTHÈSE" in consigne:      # fusion des résumés partiels
-        bloc = consigne[consigne.index("RÉSUMÉS PARTIELS\n<<<\n") + 21:consigne.rindex("\n>>>")]
+        bloc = consigne[consigne.index("=====DEBUT_RESUMES=====\n") + 24:consigne.rindex("\n=====FIN_RESUMES=====")]
         partiels = json.loads(bloc)
         c = dict(partiels[0])
         c["question"] = "Synthèse de " + str(len(partiels)) + " parties"
         c["points_cles"] = [p for x in partiels for p in x.get("points_cles", [])][:7]
         c["notions"] = [n for x in partiels for n in x.get("notions", [])]
     else:
-        texte = consigne[consigne.index("TEXTE DE LA LEÇON\n<<<\n"):consigne.rindex("\n>>>")]
+        texte = consigne[consigne.index("=====DEBUT_LECON=====\n") + 22:consigne.rindex("\n=====FIN_LECON=====")]
         courante, citation = sources[0], None
-        for l in texte.split("\n")[2:]:
+        for l in texte.split("\n"):
             t = l.strip()
             if t.startswith("#"):
                 m = re.match(r"^#+\s+Diapo\s+(\d+)", t)
@@ -54,6 +60,8 @@ def faux_resume():
         if citation:
             c["notions"].append({"nom": "Notion de test", "definition": citation[0], "source": citation[1],
                                  "exemples": [{"texte": citation[0], "source": citation[1]}]})
+        if "peu" in modes:
+            c["points_cles"] = c["points_cles"][:1]
         if mode == "invente":
             c["notions"].append({"nom": "Notion inventée", "definition": "citation inventée de toutes pièces",
                                  "source": sources[0], "exemples": []})
