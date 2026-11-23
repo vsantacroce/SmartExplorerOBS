@@ -516,6 +516,155 @@ if os.path.exists(PDF):
 else:
     print("(cs_seance10.pdf absent : essais réels de la tâche 4 sautés)")
 
+# ───────── Tâche 5 : mode document, passe formules et encadré LaTeX ─────────
+# Dossier de travail fabriqué à la main : une unité native, deux zones texte, image blanche ; vraie chaîne de scripts
+# (preparer_agents → valide_json → assemble → controle), sans PDF.
+import subprocess
+from PIL import Image
+SCR5 = os.path.join(ICI, "..", "programme", "skill", "scripts")
+CH5 = os.path.join(ICI, "..", "programme", "skill", "charte.yaml")
+PHRASE5 = "Le coût du capital pondère les sources de financement."
+WACC5 = "WACC = E/V × rE + D/V × rD × (1 − t)"
+LATEX5 = r"WACC = \frac{E}{V} r_E + \frac{D}{V} r_D (1-t)"
+
+
+def lancer5(*args):
+    return subprocess.run([sys.executable, *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8")
+
+
+def fabriquer5(lignes_formule):
+    """inventaire d'une unité (phrase, puis zone de formule), Agent Texte : seconde zone `callout: formule « WACC »`."""
+    W = tempfile.mkdtemp()
+    os.makedirs(os.path.join(W, "pages"))
+    Image.new("RGB", (1000, 800), "white").save(os.path.join(W, "pages", "p01.png"))
+    def zone(i, y, lignes):
+        return {"id": f"p01-z0{i}", "type": "texte", "bbox": [100, y, 900, y + 40 * len(lignes)],
+                "lignes": [[{"texte": l, "gras": False, "taille": 11.0}] for l in lignes], "texte_natif": "\n".join(lignes)}
+    inv = {"source": "essai.pdf", "unites": [{"id": "p01", "page": 1, "cote": None, "scannee": False, "image": "pages/p01.png",
+                                              "taille": [1000, 800], "zones": [zone(1, 100, [PHRASE5]), zone(2, 300, lignes_formule)]}]}
+    for nom, contenu in (("inventaire.json", inv), ("rejets.json", [])):
+        with open(os.path.join(W, nom), "w", encoding="utf-8") as f:
+            json.dump(contenu, f, ensure_ascii=False)
+    lancer5(os.path.join(SCR5, "preparer_agents.py"), W, CH5).check_returncode()
+    ecrire5(W, "agent_texte_01", {"zones": [
+        {"zone": "p01-z01", "role": "paragraphe", "niveau": None, "source": "natif", "texte": None, "callout": None},
+        {"zone": "p01-z02", "role": "paragraphe", "niveau": None, "source": "natif", "texte": None, "callout": {"type": "formule", "titre": "WACC"}}]})
+    return W
+
+
+def ecrire5(W, lot, sortie):
+    os.makedirs(os.path.join(W, "lots", lot), exist_ok=True)       # lot absent (passe non faite) : sortie ignorée par l'index
+    with open(os.path.join(W, "lots", lot, "sortie.json"), "w", encoding="utf-8") as f:
+        json.dump(sortie, f, ensure_ascii=False)
+
+
+def index5(W):
+    with open(os.path.join(W, "lots", "index.json"), encoding="utf-8") as f:
+        return [os.path.basename(x) for x in json.load(f)]
+
+
+def assembler5(W):
+    """valide_json + assemble.py + controle.py → (note, rapport, controle, dossier d'images) ; note "" si échec."""
+    v = lancer5(os.path.join(SCR5, "valide_json.py"), W, CH5)
+    a_ = lancer5(os.path.join(SCR5, "assemble.py"), W, "--titre", "Cout du capital", "--sigle", "FIN", "--date", "2026-11-23")
+    if v.returncode or a_.returncode:
+        return "", {"erreur": (v.stdout[-500:], a_.stderr[-800:])}, {}, ""
+    k = lancer5(os.path.join(SCR5, "controle.py"), W, CH5)
+    liv = os.path.join(W, "livraison")
+    with open(os.path.join(liv, "rapport.json"), encoding="utf-8") as f:
+        rap = json.load(f)
+    with open(os.path.join(liv, rap["dossier"], rap["note"]), encoding="utf-8") as f:
+        note = f.read()
+    ctl = {"erreur": k.stderr[-800:]}
+    if not k.returncode:
+        with open(os.path.join(liv, "controle.json"), encoding="utf-8") as f:
+            ctl = json.load(f)
+    return note, rap, ctl, os.path.join(liv, rap["dossier"], rap["dossier_images"])
+
+
+def formules5(W):
+    r = lancer5(os.path.join(SCR5, "preparer_agents.py"), "--formules", W, CH5)
+    return r.returncode, r.stdout, [x for x in index5(W) if x.startswith("agent_formules")]
+
+
+# note produite par le code d'avant la tâche 5 (encadré avec le texte brut)
+NOTE5_AVANT = ('---\ntype: document\ntitre: "Cout du capital"\ndate: 2026-11-23\nstatut: à traiter\nsource: essai.pdf\n---\n\n'
+               + PHRASE5 + "\n\n> [!success] Formule\n> " + WACC5 + "\n")
+W5 = fabriquer5([WACC5])
+W6 = None
+try:
+    note, rap, ctl, dimg = assembler5(W5)
+    verif("T5 sans sortie d'Agent Formules : note identique à avant", note == NOTE5_AVANT, (note, rap))
+    verif("T5 sans sortie d'Agent Formules : rapport sans formules, contrôle OK", "formules" not in rap and ctl.get("ok") is True, (rap, ctl))
+    code, sortie, lots = formules5(W5)
+    crop5 = os.path.join(W5, "lots", "agent_formules_01", "img", "p01-z02.png")
+    verif("T5 lot de formule créé", code == 0 and lots == ["agent_formules_01"] and os.path.isfile(crop5), (code, sortie, lots))
+    if os.path.isfile(crop5):
+        with Image.open(crop5) as im:
+            verif("T5 recadrage = zone + marge 8", im.size == (800 + 16, 40 + 16), im.size)
+    try:
+        with open(os.path.join(W5, "lots", "agent_formules_01", "lot.json"), encoding="utf-8") as f:
+            lj5 = json.load(f)
+        with open(os.path.join(W5, "lots", "agent_formules_01", "consigne.md"), encoding="utf-8") as f:
+            e5 = next((json.loads(l[2:]) for l in f.read().split("\n") if l.startswith("- {")), {})
+    except OSError:
+        lj5, e5 = {}, {}
+    verif("T5 lot.json et entrée", lj5 == {"agent": "agent_formules", "zones": ["p01-z02"]}
+          and e5 == {"zone": "p01-z02", "image": "img/p01-z02.png", "texte": WACC5, "contexte": ""}, (lj5, e5))
+    code, sortie, lots = formules5(W5)
+    verif("T5 relance de --formules : aucun lot en double", code == 0 and lots == ["agent_formules_01"]
+          and len(index5(W5)) == len(set(index5(W5))) and "1" in sortie, (sortie, index5(W5)))
+    F5 = {"zone": "p01-z02", "lisible": True, "latex": LATEX5, "affichage": "bloc", "nom": "WACC"}
+    if lots:
+        ecrire5(W5, "agent_formules_01", {"zones": [F5]})
+    note, rap, ctl, dimg = assembler5(W5)
+    verif("T5 LaTeX seul dans l'encadré", "> [!success] WACC\n> $$" + LATEX5 + "$$" in note and "E/V × rE" not in note
+          and PHRASE5 in note, note or rap)
+    verif("T5 contrôle : aucun texte manquant pour la zone de formule", ctl.get("texte_manquant") == [] and ctl.get("ok") is True, ctl)
+    f5 = (rap.get("formules") or [{}])[0]
+    verif("T5 rapport : formule acceptée, texte d'origine", f5.get("zone") == "p01-z02" and f5.get("page") == 1 and f5.get("accepte") is True
+          and f5.get("a_verifier") == "" and f5.get("nom") == "WACC" and "E/V" in f5.get("texte_origine", "") and f5.get("capture") is None,
+          rap.get("formules"))
+    verif("T5 acceptée : aucune capture dans le dossier d'images", os.path.isdir(dimg) and os.listdir(dimg) == [], dimg and os.listdir(dimg))
+    # formule refusée (nombre faux) → capture de la zone dans l'encadré
+    ecrire5(W5, "agent_formules_01", {"zones": [dict(F5, latex=LATEX5.replace("1-t", "2-t"))]})
+    note, rap, ctl, dimg = assembler5(W5)
+    cap5 = "FIN_formule_p1_1.png"
+    verif("T5 refusée : encadré = capture", "> [!success] WACC\n> ![[" + cap5 + "]]\n" in note and note.count(cap5) == 1
+          and "$$" not in note and "E/V × rE" not in note, note or rap)
+    verif("T5 refusée : fichier de capture créé", os.path.isfile(os.path.join(dimg, cap5)), dimg and os.listdir(dimg))
+    f5 = (rap.get("formules") or [{}])[0]
+    verif("T5 refusée : rapport", f5.get("accepte") is False and "2" in f5.get("a_verifier", "") and f5.get("capture") == cap5
+          and f5.get("nom") == "WACC" and "E/V" in f5.get("texte_origine", ""), rap.get("formules"))
+    verif("T5 refusée : contrôle OK (texte sauté, capture référencée une fois)", ctl.get("ok") is True and ctl.get("texte_manquant") == [], ctl)
+    # capture effacée après l'assemblage → anomalie claire du contrôle
+    os.remove(os.path.join(dimg, cap5))
+    k5 = lancer5(os.path.join(SCR5, "controle.py"), W5, CH5)
+    with open(os.path.join(W5, "livraison", "controle.json"), encoding="utf-8") as f:
+        ctl = json.load(f)
+    verif("T5 contrôle : capture absente signalée", ctl.get("ok") is False
+          and any(cap5 in x and "capture de formule" in x for x in ctl.get("images", [])), ctl.get("images"))
+    # de nouveau acceptée : l'ancienne capture ne reste pas dans le dossier d'images
+    ecrire5(W5, "agent_formules_01", {"zones": [dict(F5, latex=LATEX5.replace("1-t", "2-t"))]})
+    assembler5(W5)
+    ecrire5(W5, "agent_formules_01", {"zones": [F5]})
+    note, rap, ctl, dimg = assembler5(W5)
+    verif("T5 réacceptée : ancienne capture retirée, contrôle OK", os.listdir(dimg) == [] and ctl.get("ok") is True, (os.listdir(dimg), ctl))
+    # Review Focus 2 : la zone de formule porte aussi une phrase avec un nombre que le LaTeX ne reprend pas
+    W6 = fabriquer5([WACC5, "Avec un taux d'impôt de 25 %, le coût de la dette baisse."])
+    code, _, lots = formules5(W6)
+    if lots:
+        ecrire5(W6, "agent_formules_01", {"zones": [F5]})
+    note, rap, ctl, dimg = assembler5(W6)
+    f6 = (rap.get("formules") or [{}])[0]
+    verif("T5 Focus 2 : phrase avec nombre → refus et capture", "![[FIN_formule_p1_1.png]]" in note and "$$" not in note
+          and os.path.isfile(os.path.join(dimg, "FIN_formule_p1_1.png")) and f6.get("accepte") is False and f6.get("a_verifier"), (note, rap))
+    verif("T5 Focus 2 : texte d'origine complet dans le rapport, contrôle OK", "25 %" in f6.get("texte_origine", "") and ctl.get("ok") is True, (f6, ctl))
+finally:
+    shutil.rmtree(W5, ignore_errors=True)
+    if W6:
+        shutil.rmtree(W6, ignore_errors=True)
+
 ok = sum(1 for _, c in res if c)
 print(f"\nOK {ok}/{len(res)}")
 sys.exit(0 if ok == len(res) else 1)

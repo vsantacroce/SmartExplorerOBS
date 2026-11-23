@@ -511,12 +511,16 @@ def main(travail, chemin_charte=None):
          "chiffres_a_verifier": [], "incoherences_source": [], "images": [], "forme": []}
 
     # 1-3. texte : natif mot à mot et dans l'ordre ; vision comparé à l'OCR
+    # zones de formule passées par l'Agent Formules : LaTeX seul ou capture à la place du texte (vérifiées en 5)
+    formules = {f["zone"] for f in rapport.get("formules", [])}
     curseur = 0
     for u in inv["unites"]:
         if u.get("fusionnee_dans"):
             continue
         for z in u["zones"]:
             zid = z["id"]
+            if zid in formules:
+                continue
             if z["type"] == "notes_orateur":
                 attendu = mots(z["texte_natif"])
             elif z["type"] in ("titre", "texte"):
@@ -600,6 +604,10 @@ def main(travail, chemin_charte=None):
     for nom in os.listdir(images_dir):
         if nom not in refs:
             c["images"].append(f"{nom} : fichier non référencé dans la note")
+    for f in rapport.get("formules", []):           # formule refusée : sa capture remplace le texte, présente une fois
+        if f.get("capture") and (not os.path.exists(os.path.join(images_dir, f["capture"])) or refs.count(f["capture"]) != 1):
+            c["images"].append(f"{f['capture']} : capture de formule de la zone {f['zone']} absente du dossier d'images "
+                               f"ou insérée {refs.count(f['capture'])} fois (attendu : 1)")
 
     # 6. forme
     if not md.startswith("---\n") or "\n---\n" not in md[4:]:

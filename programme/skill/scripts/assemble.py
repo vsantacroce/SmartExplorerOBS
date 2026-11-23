@@ -516,6 +516,10 @@ def main():
     prefixe = n["prefixe"].format(**champs).strip("-")
     racine = os.path.join(a.travail, "livraison", n["dossier"].format(**champs))
     os.makedirs(os.path.join(racine, dossier_img), exist_ok=True)
+    capture_formule = re.compile(re.escape(prefixe) + r"_formule_p\d+_\d+\.png")
+    for ancien in os.listdir(os.path.join(racine, dossier_img)):   # relance : captures de formules d'un assemblage précédent
+        if capture_formule.fullmatch(ancien):
+            os.remove(os.path.join(racine, dossier_img, ancien))
     rapport = {"surlignages_places": 0, "marques_non_recalees": [], "notes_en_callout": 0, "photos_manuscrit": 0,
                "retraits_agent": [], "doutes_lecture": [], "zones_sans_sortie": [],
                "grilles_refusees": [], "grilles_vision": []}
@@ -677,6 +681,7 @@ def main():
     legende_en_cours = None     # légende imprimée en attente de sa figure (même unité)
 
     ids_utilises = set()
+    captures_page = {}          # page → nombre de formules refusées (captures) déjà posées
 
     def id_bloc(legende):
         m = LEGENDE_N.match(legende or "")
@@ -775,7 +780,25 @@ def main():
                     titre_c = c["titre"]
                     if t.replace("**", "").strip().lower().startswith((titre_c or "").replace("**", "").strip().lower()):
                         titre_c = {"concept": "Concept", "formule": "Formule", "point_cle": "Point clé"}[c["type"]]
-                    ajouter(callout(typ, titre_c, t))
+                    f = s["agent_formules"].get(zid) if c["type"] == "formule" else None
+                    if f is None:
+                        ajouter(callout(typ, titre_c, t))
+                    else:                       # texte de la zone sans surlignage : le LaTeX le remplace, il est comparé à lui
+                        origine = textes[zid]
+                        nom_f = nom_verifie(f.get("nom"), origine, titre_c)
+                        bloc, raison = encadre_formule(nom_f, f, origine)
+                        capture = None
+                        if bloc is None:        # refusée : capture de la zone (marge 8), créée seulement dans ce cas
+                            captures_page[u["page"]] = captures_page.get(u["page"], 0) + 1
+                            capture = f"{prefixe}_formule_p{u['page']}_{captures_page[u['page']]}.png"
+                            x0, y0, x1, y1 = z["bbox"]
+                            img.crop((max(0, x0 - 8), max(0, y0 - 8), min(img.width, x1 + 8), min(img.height, y1 + 8))) \
+                                .save(os.path.join(racine, dossier_img, capture))
+                            bloc, raison = encadre_formule(nom_f, f, origine, capture)
+                        ajouter(bloc)
+                        rapport.setdefault("formules", []).append({"zone": zid, "page": u["page"], "accepte": capture is None,
+                                                                   "a_verifier": raison, "nom": nom_f,
+                                                                   "texte_origine": origine, "capture": capture})
                 elif not z.get("lignes_logiques") and suite_de_paragraphe(t, r["role"]):
                     blocs[-1]["md"] = blocs[-1]["md"].rstrip() + " " + t.lstrip()
                 else:
@@ -869,7 +892,7 @@ def main():
     json.dump(rejets, open(os.path.join(a.travail, "livraison", "rejets_final.json"), "w"), ensure_ascii=False, indent=1)
     rapport["note"], rapport["dossier"], rapport["dossier_images"] = nom_note, os.path.basename(racine), dossier_img
     rapport["plan_document"] = [d["item"] for d in s["agent_plan"]]
-    json.dump(rapport, open(os.path.join(a.travail, "livraison", "rapport.json"), "w"), ensure_ascii=False, indent=1)
+    json.dump(rapport, open(os.path.join(a.travail, "livraison", "rapport.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     print(json.dumps({"note": nom_note, "figures": num_fig, "zip": os.path.basename(chemin_zip),
                       **{k: (v if isinstance(v, int) else len(v)) for k, v in rapport.items() if not isinstance(v, str)}}, ensure_ascii=False))
 
