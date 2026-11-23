@@ -211,5 +211,64 @@ verif("après écriture : ancres toujours idempotentes", resumer.poser_ancres(no
 verif("après écriture : corps de la leçon inchangé", corps_sans_ajouts(note) == DIAPOS.rstrip("\n"))
 verif("sections ignorent les parties du bas", [x["source"] for x in resumer.sections(note)] == ["diapo 17", "diapo 18", "diapo 19"])
 
+# ───────────── correctifs (relecture 1) ─────────────
+# I1 : une ancre déjà numérotée n'est jamais attribuée deux fois
+DEJA = "### Diapo 1 — A\n\n> [!info] A\n> déf A\n\n^notion-2\n\n### Diapo 2 — B\n\n> [!info] B\n> déf B\n"
+ed = resumer.encadres(DEJA)
+verif("ancre existante gardée, nouvelle = plus petit numéro libre",
+      [(x["nom"], x["ancre"]) for x in ed] == [("A", "notion-2"), ("B", "notion-1")], ed)
+ad = resumer.poser_ancres(DEJA, ed)
+verif("pas d'identifiant de bloc en double", ad.count("^notion-2") == 1 and ad.count("^notion-1") == 1
+      and "> déf B\n\n^notion-1\n" in ad, ad)
+pd = resumer.partie_notions(resumer.encadres(ad))
+verif("liens vers la bonne ancre", "> déf A\n> [[#^notion-2|" in pd and "> déf B\n> [[#^notion-1|" in pd, pd)
+verif("ancres existantes : second passage identique", resumer.poser_ancres(ad, resumer.encadres(ad)) == ad)
+TROIS = "> [!success] X\n> $$x$$\n\n^formule-1\n\n> [!success] Y\n> $$y$$\n\n> [!success] Z\n> $$z$$\n\n^formule-3\n"
+verif("numéros libres en trou", [x["ancre"] for x in resumer.encadres(TROIS)] == ["formule-1", "formule-2", "formule-3"])
+
+# M1 : note en CRLF, aucune fin de ligne mélangée
+CRLF = DIAPOS.replace("\n", "\r\n")
+ec = resumer.encadres(CRLF)
+ac = resumer.poser_ancres(CRLF, ec)
+nc = resumer.ecrire_parties(ac, resumer.partie_formules(resumer.encadres(ac)),
+                            resumer.partie_notions(resumer.encadres(ac)), resume)
+
+
+def lf_seuls(t):
+    return t.count("\n") - t.count("\r\n")
+
+
+verif("CRLF : aucune fin de ligne LF seule", lf_seuls(ac) == 0 and lf_seuls(nc) == 0 and nc.endswith("\r\n")
+      and not nc.endswith("\r\n\r\n"), (lf_seuls(ac), lf_seuls(nc)))
+verif("CRLF : même texte que la note LF, en CRLF", nc == note.replace("\n", "\r\n"))
+verif("CRLF : idempotence", resumer.poser_ancres(nc, resumer.encadres(nc)) == nc
+      and resumer.ecrire_parties(nc, resumer.partie_formules(resumer.encadres(nc)),
+                                 resumer.partie_notions(resumer.encadres(nc)), resume) == nc)
+verif("CRLF : aucun \\r dans les lignes recopiées", all(not l.endswith("\r") for x in ec for l in x["lignes"]))
+SANS_FIN = "### Diapo 1 — T\r\n\r\n> [!success] F\r\n> $$f$$"
+asf = resumer.poser_ancres(SANS_FIN, resumer.encadres(SANS_FIN))
+verif("CRLF : encadré en dernière ligne sans fin de ligne", asf == SANS_FIN + "\r\n\r\n^formule-1", repr(asf))
+
+# M2 : type d'encadré sans casse, ligne d'origine intacte
+MAJ = "### Diapo 2 — M\n\n> [!INFO]- Marge\n> déf\n\n> [!Success] Taux\n> $$t$$\n"
+em = resumer.encadres(MAJ)
+verif("encadrés en majuscules reconnus", [(x["type"], x["nom"]) for x in em] == [("notion", "Marge"), ("formule", "Taux")], em)
+am = resumer.poser_ancres(MAJ, em)
+verif("encadrés en majuscules : lignes d'origine intactes", "> [!INFO]- Marge\n> déf\n\n^notion-1\n" in am
+      and "> [!Success] Taux\n> $$t$$\n\n^formule-1\n" in am, am)
+
+# M3 : ligne non vide juste après l'encadré → pas d'ancre, pas de lien
+PARESSE = "### Diapo 3 — P\n\n> [!info] Paresse\n> déf\nsuite paresseuse\n\n> [!success] Bloc\n> $$b$$\n^autre-id\n"
+ep = resumer.encadres(PARESSE)
+verif("ligne de continuation / autre id : pas d'ancre", [x["ancre"] for x in ep] == [None, None], ep)
+verif("ligne de continuation / autre id : note inchangée", resumer.poser_ancres(PARESSE, ep) == PARESSE)
+verif("entrée sans lien (notion)", resumer.partie_notions(ep) ==
+      "%% smartexplorer:notions %%\n## Notions\n> [!info] Paresse — diapo 3\n> déf")
+verif("entrée sans lien (formule)", resumer.partie_formules(ep) ==
+      "%% smartexplorer:formules %%\n## Formules\n> [!success] Bloc — diapo 3\n> $$b$$")
+COLLEE = "> [!info] C\n> déf\n^notion-4\n"
+verif("ancre collée sous l'encadré : gardée", [(x["ancre"], x["ancre_existante"]) for x in resumer.encadres(COLLEE)]
+      == [("notion-4", True)] and resumer.poser_ancres(COLLEE, resumer.encadres(COLLEE)) == COLLEE)
+
 print(f"\nBilan : OK {sum(res)}/{len(res)}")
 sys.exit(0 if all(res) else 1)

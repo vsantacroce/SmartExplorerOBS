@@ -12,7 +12,7 @@ MARQUE_RESUME = "%% smartexplorer:resume %%"
 
 _TITRE = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
 _DIAPO = re.compile(r"^#{1,4}\s+Diapo\s+(\d+)\b\s*(?:[—–-]\s*(.*?))?\s*$")
-_ENCADRE = re.compile(r"^>\s*\[!(success|info)\][-+]?\s*(.*?)\s*$")
+_ENCADRE = re.compile(r"^>\s*\[!(success|info)\][-+]?\s*(.*?)\s*$", re.I)
 _ANCRE = re.compile(r"^\^(formule|notion)-(\d+)$")
 _TYPES = {"success": "formule", "info": "notion"}
 _DEFAUT = {"formule": "Formule", "notion": "Notion"}
@@ -90,55 +90,77 @@ def _source_de(secs, ligne):
     return "section « début du document »"
 
 
+def _fin_de_ligne(md):
+    """Fin de ligne dominante de la note : CRLF si majoritaire, sinon LF."""
+    crlf = md.count("\r\n")
+    return "\r\n" if crlf > md.count("\n") - crlf else "\n"
+
+
 def encadres(md):
-    """Chaque encadré `[!success]` (formule) et `[!info]` (notion) du corps, dans l'ordre :
-    {"type", "nom", "lignes" (lignes `>` du corps de l'encadré, à l'identique), "source", "ligne" (titre),
-     "ancre" (ancre existante sous l'encadré, ou celle à poser : `formule-N` / `notion-N`, numérotée par type)}."""
+    """Chaque encadré `[!success]` (formule) et `[!info]` (notion) du corps (type sans casse), dans l'ordre :
+    {"type", "nom", "lignes" (lignes `>` du corps de l'encadré, fin de ligne retirée), "source", "ligne" (titre),
+     "ancre" (`formule-N` / `notion-N`, ou None si aucune ancre ne peut être posée),
+     "ancre_existante" (True si l'ancre est déjà sous l'encadré)}.
+    Une ancre déjà présente sous l'encadré est gardée ; sinon l'encadré reçoit le plus petit numéro libre de son
+    type parmi toutes les ancres du corps. Pas d'ancre si la ligne qui suit l'encadré n'est pas vide
+    (ligne de continuation, autre identifiant de bloc), sauf si c'est déjà son ancre."""
     lignes = _lignes(md)
     fin_corps = _fin_corps(lignes)
     secs = sections(md)
-    res, compte = [], {"formule": 0, "notion": 0}
     indices = list(_hors_code(lignes, _debut_texte(lignes), fin_corps))
-    vus = set()
+    pris = {"formule": set(), "notion": set()}
+    for i in indices:
+        a = _ANCRE.match(lignes[i].strip())
+        if a:
+            pris[a.group(1)].add(int(a.group(2)))
+    res, vus = [], set()
     for i in indices:
         if i in vus:
             continue
         m = _ENCADRE.match(lignes[i].rstrip("\r"))
         if not m:
             continue
-        typ = _TYPES[m.group(1)]
+        typ = _TYPES[m.group(1).lower()]
         j = i + 1
         while j < fin_corps and lignes[j].startswith(">"):
             vus.add(j)
             j += 1
-        compte[typ] += 1
-        ancre = f"{typ}-{compte[typ]}"
+        ancre, existante = None, False
         k = j
         while k < fin_corps and not lignes[k].strip():
             k += 1
-        if k < fin_corps:
-            a = _ANCRE.match(lignes[k].strip())
-            if a and a.group(1) == typ:
-                ancre = f"{typ}-{a.group(2)}"
-        res.append({"type": typ, "nom": _une_ligne(m.group(2)) or _DEFAUT[typ], "lignes": lignes[i + 1:j],
-                    "source": _source_de(secs, i), "ligne": i, "ancre": ancre})
+        a = _ANCRE.match(lignes[k].strip()) if k < fin_corps else None
+        if a and a.group(1) == typ:
+            ancre, existante = f"{typ}-{a.group(2)}", True
+        elif j >= fin_corps or not lignes[j].strip():
+            ancre = ""  # numéro attribué une fois toutes les ancres du corps relevées
+        res.append({"type": typ, "nom": _une_ligne(m.group(2)) or _DEFAUT[typ],
+                    "lignes": [l.rstrip("\r") for l in lignes[i + 1:j]],
+                    "source": _source_de(secs, i), "ligne": i, "ancre": ancre, "ancre_existante": existante})
+    for e in res:
+        if e["ancre"] == "":
+            n = 1
+            while n in pris[e["type"]]:
+                n += 1
+            pris[e["type"]].add(n)
+            e["ancre"] = f"{e['type']}-{n}"
     return res
 
 
 def poser_ancres(md, encadres_):
-    """Ajoute sous chaque encadré une ligne vide puis `^formule-N` / `^notion-N` ; rien si l'ancre y est déjà."""
+    """Ajoute sous chaque encadré une ligne vide puis `^formule-N` / `^notion-N` (fin de ligne de la note) ;
+    rien si l'ancre y est déjà ou si aucune ancre ne peut être posée."""
     lignes = _lignes(md)
-    fin_corps = _fin_corps(lignes)
+    cr = "\r" if _fin_de_ligne(md) == "\r\n" else ""
     for e in sorted(encadres_, key=lambda x: x["ligne"], reverse=True):
+        if not e.get("ancre") or e.get("ancre_existante"):
+            continue
         j = e["ligne"] + 1 + len(e["lignes"])
-        k = j
-        while k < fin_corps and not lignes[k].strip():
-            k += 1
-        if k < fin_corps:
-            a = _ANCRE.match(lignes[k].strip())
-            if a and a.group(1) == e["type"]:
-                continue
-        lignes[j:j] = ["", "^" + e["ancre"]]
+        if j == len(lignes):  # encadré en dernière ligne, sans fin de ligne
+            lignes[j - 1] += cr
+            lignes[j:j] = [cr, "^" + e["ancre"]]
+        else:
+            lignes[j:j] = [cr, "^" + e["ancre"] + cr]
     return "\n".join(lignes)
 
 
@@ -173,10 +195,16 @@ def partie_notions(encadres_, ajoutees=()):
 
 def ecrire_parties(md, formules, notions, resume):
     """Retire les parties déjà présentes (de la première marque Formules à la fin), puis ajoute les trois parties."""
+    eol = _fin_de_ligne(md)
     lignes = _lignes(md)
     corps = lignes[:_fin_corps(lignes)]
     while corps and not corps[-1].strip():
         corps.pop()
-    corps = "\n".join(corps)
-    parties = [p.strip("\n") for p in (formules, notions, resume)]
-    return corps + "\n\n" + "\n\n".join(parties) + "\n"
+    if corps:
+        corps[-1] = corps[-1].rstrip("\r")
+    nouvelles = ["", ""]  # fin de la dernière ligne du corps, puis ligne vide
+    for k, p in enumerate((formules, notions, resume)):
+        if k:
+            nouvelles.append("")
+        nouvelles += [l.rstrip("\r") for l in p.strip("\r\n").split("\n")]
+    return "\n".join(corps) + eol.join(nouvelles) + eol
