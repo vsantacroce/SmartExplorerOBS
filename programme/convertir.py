@@ -164,7 +164,7 @@ def main(ident):
     cfg = commun.charger_config()
     fiche = commun.lire_fiche(cfg, ident)
     debut = time.time()
-    fiche.update(etat="en_conversion", debut_conversion=commun.maintenant())
+    fiche.update(etat="en_conversion", debut_conversion=commun.maintenant(), pid=os.getpid())
     commun.ecrire_fiche(cfg, fiche)
 
     base = commun.dossier(cfg, ident)

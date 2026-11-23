@@ -21,7 +21,9 @@ ICI = os.path.dirname(os.path.abspath(__file__))
 RACINE = os.path.dirname(ICI)
 CONFIG = os.path.join(RACINE, "config.json")
 
-ETATS = ("recu", "en_conversion", "prete", "erreur", "placee", "ecartee")
+ETATS = ("recu", "en_conversion", "prete", "erreur", "interrompue", "placee", "ecartee")
+
+DELAI_SANS_DEMARRAGE = 10 * 60      # reçu mais jamais démarré (lancement raté) : interrompu après 10 min sans aucun fichier
 
 
 def charger_config():
@@ -100,6 +102,63 @@ def ajouter_suivi(cfg, fiche):
         if neuf:
             w.writeheader()
         w.writerow(ligne)
+
+
+# ── Conversions interrompues ────────────────────────────────────
+# La conversion tourne dans un processus détaché (convertir.py) qui note son numéro (pid) dans la fiche.
+# Si ce processus n'existe plus alors que la fiche dit « en conversion » (ordinateur éteint ou redémarré,
+# processus tué), la conversion est interrompue : rien ne la terminera, Vincent peut la relancer.
+
+def processus_vivant(pid):
+    """Vrai si un processus de ce numéro existe encore."""
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return False
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        import ctypes
+        k32 = ctypes.windll.kernel32
+        h = k32.OpenProcess(0x1000, False, pid)          # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            return False
+        try:
+            code = ctypes.c_ulong()
+            if not k32.GetExitCodeProcess(h, ctypes.byref(code)):
+                return False
+            return code.value == 259                       # STILL_ACTIVE
+        finally:
+            k32.CloseHandle(h)
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
+def dernier_signe_de_vie(cfg, fiche):
+    """Date (secondes) du fichier le plus récent du dossier du document."""
+    import glob
+    base = dossier(cfg, fiche["id"])
+    dates = [os.path.getmtime(p) for p in glob.glob(os.path.join(base, "**", "*"), recursive=True) if os.path.isfile(p)]
+    return max(dates) if dates else 0.0
+
+
+def conversion_interrompue(cfg, fiche, maintenant_s=None):
+    """Raison de l'interruption, ou None si la conversion est en cours (ou n'est pas en conversion)."""
+    import time
+    if fiche.get("etat") not in ("recu", "en_conversion"):
+        return None
+    pid = fiche.get("pid")
+    if pid:
+        if processus_vivant(pid):
+            return None
+        return "le programme de conversion s'est arrêté (ordinateur éteint ou redémarré ?)"
+    t = maintenant_s if maintenant_s is not None else time.time()
+    if t - dernier_signe_de_vie(cfg, fiche) > DELAI_SANS_DEMARRAGE:
+        return "la conversion n'a jamais démarré"
+    return None
 
 
 # ── Avancement et temps estimé ──────────────────────────────────

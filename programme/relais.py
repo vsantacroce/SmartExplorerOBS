@@ -8,6 +8,7 @@ Actions :
   envoyer    → enregistre le fichier reçu et lance la conversion en arrière-plan
   placer     → appelle Placer (seul code qui écrit dans le vault)
   ecarter    → met une note de côté (rien n'est supprimé)
+  relancer   → relance une conversion interrompue ou en erreur (essais précédents gardés dans essais/)
   signaler   → enregistre un défaut constaté sur un document
   ouvrir     → ouvre la note dans Obsidian, la source ou le dossier du document, ou la note « Moodle — » d'un cours
   cartographier, plan_etat, rattacher, mettre_a_jour, dossier_fichiers
@@ -19,6 +20,7 @@ import os
 import struct
 import subprocess
 import sys
+import time
 import traceback
 
 import carte
@@ -49,7 +51,7 @@ def repondre(obj):
 
 def resume_fiche(f):
     cles = ("id", "etat", "type", "titre", "url", "nom_fichier", "nom_propose", "cours_propose", "nom", "cours",
-            "recu_le", "termine_le", "place_le", "erreur", "alertes", "a_verifier", "resume", "mesures",
+            "recu_le", "termine_le", "place_le", "erreur", "interrompue_le", "relances", "alertes", "a_verifier", "resume", "mesures",
             "chemin_vault", "remarques_placement", "signalements", "etape", "pages", "scan", "debut_conversion",
             "squelette", "moodle")
     return {k: f.get(k) for k in cles if f.get(k) is not None}
@@ -72,8 +74,11 @@ def action_etat(cfg, msg):
     fiches = commun.toutes_les_fiches(cfg)
     actives = []
     for f in fiches:
-        if f.get("etat") not in ("recu", "en_conversion", "prete", "erreur"):
+        if f.get("etat") not in ("recu", "en_conversion", "prete", "erreur", "interrompue"):
             continue
+        raison = commun.conversion_interrompue(cfg, f)
+        if raison:                                   # rien ne terminera cette conversion : on le note
+            f = marquer_interrompue(cfg, f["id"], raison) or f
         r = resume_fiche(f)
         if f.get("etat") in ("recu", "en_conversion"):
             r["progression"] = commun.progression(cfg, f)
@@ -85,6 +90,41 @@ def action_etat(cfg, msg):
     while len(json.dumps(rep, ensure_ascii=False).encode("utf-8")) > TAILLE_MAX_REPONSE and rep["archive"]:
         rep["archive"] = rep["archive"][:-5]
     return rep
+
+
+def marquer_interrompue(cfg, ident, raison):
+    """Relit la fiche et la passe en « interrompue » si elle est toujours en conversion. Retourne la fiche écrite."""
+    actuelle = commun.lire_fiche(cfg, ident)
+    if actuelle.get("etat") not in ("recu", "en_conversion"):
+        return actuelle
+    actuelle.update(etat="interrompue", interrompue_le=commun.maintenant(), erreur="Conversion interrompue : " + raison)
+    commun.ecrire_fiche(cfg, actuelle)
+    commun.journal(cfg, "conversions", f"{ident}	interrompue	{raison}")
+    return actuelle
+
+
+def action_relancer(cfg, msg):
+    """Relance la conversion d'un document interrompu ou en erreur. Les essais précédents sont gardés de côté."""
+    fiche = commun.lire_fiche(cfg, msg["id"])
+    if fiche.get("etat") not in ("interrompue", "erreur"):
+        return {"ok": False, "refus": "seule une conversion interrompue ou en erreur peut être relancée"}
+    if fiche.get("pid") and commun.processus_vivant(fiche["pid"]):
+        return {"ok": False, "refus": "la conversion tourne encore : attendez qu'elle se termine"}
+    base = commun.dossier(cfg, fiche["id"])
+    essai = os.path.join(base, "essais", time.strftime("%Y%m%d-%H%M%S"))
+    for nom in ("travail", "livraison", "conversion.log"):
+        p = os.path.join(base, nom)
+        if os.path.exists(p):
+            os.makedirs(essai, exist_ok=True)
+            os.replace(p, os.path.join(essai, nom))
+    for cle in ("erreur", "mesures", "termine_le", "interrompue_le", "pid", "debut_conversion", "resume",
+                "nom_propose", "alertes", "a_verifier"):
+        fiche.pop(cle, None)
+    fiche.update(etat="recu", relance_le=commun.maintenant(), relances=int(fiche.get("relances") or 0) + 1)
+    commun.ecrire_fiche(cfg, fiche)
+    commun.journal(cfg, "conversions", f"{fiche['id']}	relancée")
+    lancer_conversion(cfg, fiche["id"])
+    return {"ok": True}
 
 
 def lancer_conversion(cfg, ident):
@@ -257,6 +297,7 @@ def action_ouvrir(cfg, msg):
 
 
 ACTIONS = {"etat": action_etat, "envoyer": action_envoyer, "placer": action_placer, "ecarter": action_ecarter,
+           "relancer": action_relancer,
            "placer_squelette": action_placer_squelette,
            "signaler": action_signaler, "ouvrir": action_ouvrir,
            "cartographier": plan_relais.cartographier, "plan_etat": plan_relais.plan_etat,
