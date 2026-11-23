@@ -256,6 +256,8 @@ verif("relais : identifiant Moodle hors format refusé", not r.get("ok"), r)
 r = appel({"action": "cartographier", "moodle_id": "4242", "cours_vault": "MAS1_IA"})
 verif("relais : carte créée après confirmation", r.get("ok") and r.get("slug") == "MAS1_IA" and r.get("bilan", {}).get("total") == 6
       and len(r.get("differences_nouvelles", [])) == 6, r)
+dif = (appel({"action": "plan_etat"}).get("cours") or [{}])[0].get("differences_nouvelles", [])
+verif("relais : plan_etat, une différence porte un libellé lisible", len(dif) == 6 and all(d.get("libelle") for d in dif), dif)
 verif("relais : fichier d'attente supprimé", attente_vide())
 verif("relais : carte et journal du cours", os.path.isfile(os.path.join(ARRIVEE2, "cours", "MAS1_IA", "carte.json"))
       and "\tcartographie\t6\t6" in open(os.path.join(ARRIVEE2, "cours", "MAS1_IA", "journal.log"), encoding="utf-8").read())

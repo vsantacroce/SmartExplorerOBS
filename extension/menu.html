@@ -9,6 +9,7 @@
   <nav class="onglets">
     <button class="onglet actif" data-vue="envoyer">Envoyer</button>
     <button class="onglet" data-vue="archive">Archive</button>
+    <button class="onglet" data-vue="plan" id="onglet-plan">Plan</button>
   </nav>
 
   <section id="vue-envoyer">
@@ -16,6 +17,14 @@
       <div class="ligne"><span class="pastille" id="page-type">…</span><span class="titre" id="page-titre"></span></div>
       <button class="principal" id="btn-convertir">Convertir cette page</button>
       <div class="statut" id="statut-envoi"></div>
+      <div id="bloc-plan" hidden>
+        <button id="btn-planifier">Planifier ce cours</button>
+        <div id="choix-cours" hidden>
+          <label>Cours du vault<select id="cours-plan"></select></label>
+          <button class="principal" id="btn-confirmer-cours">Confirmer le cours</button>
+        </div>
+        <div class="statut" id="statut-plan"></div>
+      </div>
     </div>
 
     <h2>Notes <span id="compte-actives"></span></h2>
@@ -27,7 +36,26 @@
     <div id="archive"></div>
   </section>
 
+  <section id="vue-plan" hidden>
+    <div id="plan"><p class="vide">Chargement…</p></div>
+  </section>
+
   <div class="erreur-relais" id="erreur-relais" hidden></div>
+
+  <template id="modele-cours-plan">
+    <div class="carte cours-plan">
+      <div class="ligne"><span class="pastille cours">Cours</span><span class="titre"></span></div>
+      <div class="petit resume"></div>
+      <div class="diffs"></div>
+      <div class="a-envoyer"></div>
+      <div class="ressemblances"></div>
+      <div class="boutons">
+        <button class="principal mettre-a-jour">Mettre à jour</button>
+        <button class="ouvrir-note">Ouvrir la note</button>
+      </div>
+      <div class="statut"></div>
+    </div>
+  </template>
 
   <template id="modele-prete">
     <div class="carte note">

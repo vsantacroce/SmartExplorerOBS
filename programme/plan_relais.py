@@ -169,6 +169,11 @@ def _resume_cours(cfg, c, fiches):
         diffs = [d for d in toutes_diffs if (d.get("date") or "") > note]
     else:
         diffs = [d for d in toutes_diffs if d.get("date") == c.get("derniere_carte")]
+
+    def titre(sid, defaut="(sans section)"):
+        return titres.get(sid) or defaut
+
+    diffs = [dict(d, libelle=carte._libelle_diff(d, c, titre)) for d in diffs]
     a_jour = (bool(note) and note >= (c.get("derniere_carte") or "")
               and vue.get("cartes") == len(c.get("cartes") or [])
               and c.get("empreinte_note") == empreinte(carte.rendre(c, bilan, cfg)))
