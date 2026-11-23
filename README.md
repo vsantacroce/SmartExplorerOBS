@@ -36,7 +36,7 @@ Si Claude Code n'a jamais été utilisé sur cet ordinateur, connectez-le une fo
 1. Ouvrez un PDF ou une page dans Brave, cliquez l'icône (ou Alt+Maj+O), puis **Convertir cette page**.
 2. La conversion tourne en arrière-plan (quelques minutes à plus d'une demi-heure selon le document). Le badge de l'icône indique le nombre de notes prêtes.
 3. Rouvrez le menu : corrigez le **nom**, choisissez le **cours**, cliquez **Envoyer**. La note et son dossier `Attachments - <nom>` sont copiés dans `SmartExplorer`, puis la note s'ouvre dans Obsidian.
-4. Onglet **Archive** : tous les documents placés ; **Signaler un défaut** à tout moment.
+4. Onglet **Historique** (le dernier du menu) : tous les documents placés ; **Signaler un défaut** à tout moment.
 
 ### Planifier un cours Moodle
 

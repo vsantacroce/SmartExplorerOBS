@@ -30,7 +30,7 @@ statut: "à valider après les tests de faisabilité"
 flowchart TD
     subgraph Brave
         A["PDF ou page web ouvert"] -->|"icône → menu → « Convertir cette page »"| B["① Extension<br/>capture + indices"]
-        M["Menu : Notes prêtes · Archive"]
+        M["Menu : Notes prêtes · Plan · Historique"]
     end
     B -->|"native messaging"| C["② Relais local (Python)"]
     C -->|"lance en arrière-plan"| D["③ Conversion<br/>claude -p + skill<br/>(aucun accès au vault)"]
@@ -176,7 +176,7 @@ Chaque document converti reste consultable, même longtemps après.
 
 **Index `archive.csv`** : id, date, nom, cours, source (URL), pages, statut, nombre de défauts signalés.
 
-**Dans le menu, onglet « Archive »** : liste triée par date, recherche par nom ou cours. Pour chaque document : ouvrir la note dans Obsidian, ouvrir la source, voir le rapport, **Signaler un défaut**.
+**Dans le menu, onglet « Historique »** (dernier onglet) : liste triée par date, recherche par nom ou cours. Pour chaque document : ouvrir la note dans Obsidian, ouvrir la source, voir le rapport, **Signaler un défaut**.
 
 **Depuis Obsidian** : la propriété `conversion: <id>` de la note donne l'identifiant à chercher dans l'onglet Archive.
 
