@@ -1158,5 +1158,46 @@ _, corpsi2 = entete_yaml(placee("Leçon interrompue 2")) if r.get("ok") else ({}
 verif("I1 final : sans raison → « Résumé indisponible : résumé interrompu »", r.get("ok")
       and "> Résumé indisponible : résumé interrompu\n" in corpsi2 and resumer.MARQUE_FORMULES in corpsi2, corpsi2[-300:])
 
+# I2 : squelette rempli + note avec parties du bas → vos notes au-dessus de Formules, parties inchangées
+ii3 = "20261123-160000-0003"
+SQ_NOM = "Leçon squelette (notes)"
+chemin_sq3 = os.path.join(DEPOT_R, SQ_NOM + ".md")
+os.makedirs(DEPOT_R, exist_ok=True)
+with open(chemin_sq3, "w", encoding="utf-8") as fh:
+    fh.write(f'---\ntype: squelette\nconversion: "{ii3}"\nsquelette: true\n---\n\n# Leçon\n\nNote générale du cours\n\n'
+             "## Diapo 17 — X\n\nnote sur la diapo 17\n\n## Diapo 19 — Y\n\nnote sur la dernière diapo\n"
+             "- puce de la dernière diapo\n\n## Diapo 42 — absente\n\nnote sur une diapo absente\n")
+os.utime(chemin_sq3, (time.time() - 60, time.time() - 60))
+fiche_prete(ii3, md_e, contenu_etat="erreur", contenu_erreur="panne",
+            squelette={"etat": "place", "chemin_vault": os.path.join("SmartExplorer", SQ_NOM + ".md")})
+vus_i2 = {}
+
+
+def preparer_note_i2(cfg, fiche, *a, **k):
+    res_ = _preparer_orig(cfg, fiche, *a, **k)
+    vus_i2["octets"] = res_[3]
+    return res_
+
+
+placer_mod.preparer = preparer_note_i2
+try:
+    placer_mod.placer(CFG_P, ii3, "Leçon fusionnée", "MAS1_IA")
+    err_i2 = None
+except Exception as e:  # noqa: BLE001
+    err_i2 = e
+finally:
+    placer_mod.preparer = _preparer_orig
+pi2 = placee("Leçon fusionnée") if err_i2 is None else b""
+mq = resumer.MARQUE_FORMULES.encode()
+haut_i2, _, bas_i2 = pi2.partition(mq)
+verif("I2 : vos notes (dernière diapo, non rattachées, générales) au-dessus de la marque Formules", err_i2 is None
+      and all(x.encode() in haut_i2 for x in ("note sur la dernière diapo", "puce de la dernière diapo",
+                                               "note sur une diapo absente", "Note générale du cours", "Notes non rattachées"))
+      and b"Mes notes" not in bas_i2, (err_i2, pi2[-900:]))
+verif("I2 : parties du bas identiques octet pour octet à la note préparée",
+      bas_i2 and bas_i2 == vus_i2.get("octets", b"").partition(mq)[2], bas_i2[:200])
+verif("I2 : une ligne vide avant la marque Formules", haut_i2.replace(b"\r\n", b"\n").endswith(b"\n\n")
+      and not haut_i2.replace(b"\r\n", b"\n").endswith(b"\n\n\n"), haut_i2[-80:])
+
 print(f"\nBilan : OK {sum(res)}/{len(res)}")
 sys.exit(0 if all(res) else 1)

@@ -403,7 +403,15 @@ def _placer_suite(cfg, ident, fiche, nom, cours, vault, depot, dest_note, dest_a
         notes, generales = squelette.extraire_notes(texte_sq)
         chemin_note = os.path.join(livraison, note)
         final = octets.decode("utf-8").replace("\r\n", "\n")
+        # Seul le corps de la leçon est fusionné ; les parties du bas (dès la marque Formules) suivent, inchangées.
+        lignes_f = final.split("\n")
+        i_bas = next((k for k, l in enumerate(lignes_f) if l.strip() == resumer.MARQUE_FORMULES), None)
+        bas = "" if i_bas is None else "\n".join(lignes_f[i_bas:])
+        if i_bas is not None:
+            final = "\n".join(lignes_f[:i_bas])
         final, annotees, non_rattachees = squelette.fusionner(final, notes, generales)
+        if bas:
+            final = final.rstrip("\n") + "\n\n" + bas
         manquantes = squelette.verifier(final, notes, generales)
         if manquantes:
             raise Refus("fusion incomplète, rien n'a été placé. Lignes non retrouvées : " + " | ".join(manquantes[:3]))
