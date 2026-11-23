@@ -350,12 +350,13 @@ agents:
                   additionalProperties: false
                   required: [role]
                   properties:
-                    role:   { enum: [titre, sous_titre, paragraphe, liste, grille, retirer] }
-                    blocs:  { type: array, items: { type: string } }          # titre, sous_titre, paragraphe, retirer
+                    role:   { enum: [titre, sous_titre, paragraphe, liste, grille, retirer, formule, concept] }
+                    blocs:  { type: array, items: { type: string } }          # titre, sous_titre, paragraphe, retirer, formule, concept (non vide pour ces deux derniers)
                     items:  { type: array, items: { type: array, items: { type: string } } }   # liste : un item = ses blocs
                     entete: { type: [array, "null"], items: { type: array, items: { type: string } } }   # grille : une cellule par colonne
                     lignes: { type: array, items: { type: array, items: { type: array, items: { type: string } } } }   # grille : rangées → cellules → blocs
                     raison: { type: [string, "null"] }                       # retirer : obligatoire
+                    nom:    { type: [string, "null"], maxLength: 80 }       # concept : terme défini, copié tel qu'écrit ; formule : null (nommée par un autre agent)
 
 # ─────────────────────────────────────────────────────────────
 # 6 bis. SUPPORTS DE COURS EN DIAPOSITIVES (scripts/assemble_slides.py)

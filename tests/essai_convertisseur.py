@@ -187,6 +187,31 @@ verif("C1 ligne-titre sans chiffre ni opérateur toujours excusée", F(L19, O19,
 verif("C2 lettres latines Lo refusées", all(F([f"rate = n {c}"], "rate = n")[0] is False for c in "ǃǀǂ"), str(F(["rate = n ǃ"], "rate = n")))
 verif("C2 lettres latines accentuées toujours acceptées", F([r"\text{Écart} = 5"], "Écart = 5")[0] is True)
 
+# ───────── Tâche 2 : rôles formule et concept de l'Agent Diapo ─────────
+import json, tempfile, yaml, valide_json
+with open(os.path.join(ICI, "..", "programme", "skill", "charte.yaml"), encoding="utf-8") as f:
+    CHARTE = yaml.safe_load(f)
+def erreurs(sortie):
+    with tempfile.TemporaryDirectory() as d:
+        with open(os.path.join(d, "lot.json"), "w", encoding="utf-8") as f:
+            json.dump({"agent": "agent_diapo", "zones": ["p19"], "blocs": {"p19": ["t", "a", "b", "c"]}}, f)
+        with open(os.path.join(d, "sortie.json"), "w", encoding="utf-8") as f:
+            json.dump(sortie, f, ensure_ascii=False)
+        return valide_json.valider_lot(d, CHARTE)
+def remplacer(sortie, i, el):
+    els = list(sortie["zones"][0]["elements"])
+    els[i] = el
+    return {"zones": [{"zone": "p19", "elements": els}]}
+ok2 = {"zones": [{"zone": "p19", "elements": [{"role": "titre", "blocs": ["b01"]}, {"role": "formule", "blocs": ["b02", "b03"]}, {"role": "concept", "blocs": ["b04"], "nom": "ROE"}]}]}
+verif("formule et concept acceptés", erreurs(ok2) == [], str(erreurs(ok2)))
+verif("formule sans blocs refusée", erreurs(remplacer(ok2, 1, {"role": "formule", "blocs": []})) != [])
+verif("concept sans blocs refusé", erreurs(remplacer(ok2, 2, {"role": "concept", "nom": "ROE"})) != [])
+verif("nom sur un paragraphe refusé", erreurs(remplacer(ok2, 2, {"role": "paragraphe", "blocs": ["b04"], "nom": "x"})) != [])
+verif("nom null sur une formule accepté", erreurs(remplacer(ok2, 1, {"role": "formule", "blocs": ["b02", "b03"], "nom": None})) == [])
+verif("nom de plus de 80 caractères refusé", erreurs(remplacer(ok2, 2, {"role": "concept", "blocs": ["b04"], "nom": "x" * 81})) != [])
+verif("bloc oublié toujours refusé", erreurs({"zones": [{"zone": "p19", "elements": [{"role": "formule", "blocs": ["b02"]}]}]}) != [])
+verif("bloc en double refusé", erreurs(remplacer(ok2, 2, {"role": "concept", "blocs": ["b04", "b02"]})) != [])
+
 ok = sum(1 for _, c in res if c)
 print(f"\nOK {ok}/{len(res)}")
 sys.exit(0 if ok == len(res) else 1)

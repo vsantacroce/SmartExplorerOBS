@@ -18,14 +18,16 @@ ICI = os.path.dirname(os.path.abspath(__file__))
 
 
 def valider_lot(d, charte):
-    lot = json.load(open(os.path.join(d, "lot.json"), encoding="utf-8"))
+    with open(os.path.join(d, "lot.json"), encoding="utf-8") as f:
+        lot = json.load(f)
     agent = lot["agent"]
     erreurs = []
     chemin = os.path.join(d, "sortie.json")
     if not os.path.exists(chemin):
         return ["sortie.json absent"]
     try:
-        brut = open(chemin, encoding="utf-8").read().strip()
+        with open(chemin, encoding="utf-8") as f:
+            brut = f.read().strip()
         if brut.startswith("```"):                       # tolère un bloc de code autour du JSON
             brut = brut.split("\n", 1)[1].rsplit("```", 1)[0]
         sortie = json.loads(brut)
@@ -81,6 +83,10 @@ def valider_lot(d, charte):
                                 erreurs.append(f"{z['zone']} : {i} retiré alors qu'il fait plus de 3 caractères")
                     if e["role"] == "grille" and not e.get("lignes"):
                         erreurs.append(f"{z['zone']} : grille sans lignes")
+                    if e["role"] in ("formule", "concept") and not e.get("blocs"):
+                        erreurs.append(f"{z['zone']} : {e['role']} sans blocs")
+                    if e.get("nom") is not None and e["role"] not in ("formule", "concept"):
+                        erreurs.append(f"{z['zone']} : nom sur un élément {e['role']} (réservé à formule et concept)")
                     if e["role"] == "liste" and not e.get("items"):
                         erreurs.append(f"{z['zone']} : liste sans items")
                 if sum(e["role"] == "titre" for e in z["elements"]) > 1:
