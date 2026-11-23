@@ -41,6 +41,17 @@ function texteMesures(m) {
 function poserStatut(el, texte, type) {
   el.textContent = texte || "";
   el.className = "statut" + (type ? " " + type : "");
+  el.dataset.pose = String(Date.now());
+}
+
+// Un message de carte retient le rafraîchissement des notes : sans type (action en vol, « Placement… ») tant qu'il
+// est là, avec un type (ok / err) pendant DUREE_MESSAGE_CARTE seulement, pour qu'une erreur ne fige pas la carte.
+const DUREE_MESSAGE_CARTE = 30 * 1000;
+let rafraichirEnAttente = false;          // un rafraîchissement a été reporté : le refaire dès que possible
+function statutRetient(s) {
+  if (!s.textContent.trim()) return false;
+  if (!/\b(ok|err)\b/.test(s.className)) return true;
+  return Date.now() - Number(s.dataset.pose || 0) < DUREE_MESSAGE_CARTE;
 }
 
 // ── Page courante ────────────────────────────────────────────────
@@ -334,9 +345,10 @@ function afficherActives(force) {
   if (!force) {                             // ne pas reconstruire sous les doigts de Vincent
     const a = document.activeElement;
     const enSaisie = a && zone.contains(a) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName);
-    const message = [...zone.querySelectorAll(".statut")].some((s) => s.textContent.trim());
-    if (enSaisie || message) return;        // reporté au prochain rafraîchissement
+    const message = [...zone.querySelectorAll(".statut")].some(statutRetient);
+    if (enSaisie || message) { rafraichirEnAttente = true; return; }   // reporté au prochain rafraîchissement
   }
+  rafraichirEnAttente = false;
   const saisies = {};                       // garde ce que Vincent a déjà tapé lors d'un rafraîchissement
   const CH = [".res-nature", ".res-seance", ".res-date", ".res-sujets"];
   zone.querySelectorAll(".note[data-id]").forEach((c) => (saisies[c.dataset.id] = { nom: $(".nom", c).value, cours: $(".cours", c).value,
@@ -592,4 +604,9 @@ $("#recherche").oninput = afficherArchive;
 initPage().then(() => { afficherDernierEnvoi(); afficherDernierPlan(); });
 charger();
 chargerPlan();
-setInterval(() => { if (etat.actives.some((f) => f.etat === "recu" || f.etat === "en_conversion" || (f.etat === "prete" && f.contenu_etat === "en_cours"))) charger(); }, 5000);
+// Le focus quitte la zone des notes : un rafraîchissement reporté pendant la saisie est fait tout de suite.
+$("#actives").addEventListener("focusout", (ev) => {
+  if (!rafraichirEnAttente || (ev.relatedTarget && $("#actives").contains(ev.relatedTarget))) return;
+  setTimeout(() => { if (rafraichirEnAttente) afficherActives(); }, 0);
+});
+setInterval(() => { if (rafraichirEnAttente || etat.actives.some((f) => f.etat === "recu" || f.etat === "en_conversion" || (f.etat === "prete" && f.contenu_etat === "en_cours"))) charger(); }, 5000);
