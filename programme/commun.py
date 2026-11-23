@@ -21,7 +21,10 @@ ICI = os.path.dirname(os.path.abspath(__file__))
 RACINE = os.path.dirname(ICI)
 CONFIG = os.path.join(RACINE, "config.json")
 
-ETATS = ("recu", "en_conversion", "prete", "erreur", "placee", "ecartee")
+ETATS = ("recu", "en_conversion", "prete", "erreur", "interrompue", "placee", "ecartee")
+
+DELAI_SANS_DEMARRAGE = 10 * 60      # reçu mais jamais démarré (lancement raté) : interrompu après 10 min sans aucun fichier
+DELAI_MAX_SANS_PID = 3 * 3600 + 15 * 60   # en conversion sans pid (fiche ancienne) : au-delà du délai de convertir.py (3 h)
 
 
 def charger_config():
@@ -100,6 +103,141 @@ def ajouter_suivi(cfg, fiche):
         if neuf:
             w.writeheader()
         w.writerow(ligne)
+
+
+# ── Conversions interrompues ────────────────────────────────────
+# La conversion tourne dans un processus détaché (convertir.py) qui note son numéro (pid) dans la fiche.
+# Si ce processus n'existe plus alors que la fiche dit « en conversion » (ordinateur éteint ou redémarré,
+# processus tué), la conversion est interrompue : rien ne la terminera, Vincent peut la relancer.
+
+_K32 = None
+STILL_ACTIVE = 259
+ECART_CREATION = 2 * 10_000_000     # 2 s en unités FILETIME (100 ns)
+
+
+def _kernel32():
+    """kernel32 privé (use_last_error, prototypes déclarés) : ne dépend pas de ctypes.windll partagé."""
+    global _K32
+    if _K32 is None:
+        import ctypes
+        from ctypes import wintypes
+        k = ctypes.WinDLL("kernel32", use_last_error=True)
+        k.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+        k.OpenProcess.restype = wintypes.HANDLE
+        k.GetExitCodeProcess.argtypes = (wintypes.HANDLE, ctypes.POINTER(wintypes.DWORD))
+        k.GetExitCodeProcess.restype = wintypes.BOOL
+        k.GetProcessTimes.argtypes = (wintypes.HANDLE,) + (ctypes.POINTER(wintypes.FILETIME),) * 4
+        k.GetProcessTimes.restype = wintypes.BOOL
+        k.CloseHandle.argtypes = (wintypes.HANDLE,)
+        k.CloseHandle.restype = wintypes.BOOL
+        k.GetCurrentProcess.argtypes = ()
+        k.GetCurrentProcess.restype = wintypes.HANDLE
+        _K32 = k
+    return _K32
+
+
+def _creation_handle(k, h):
+    """Date de création (FILETIME entier) du processus de ce handle, ou None."""
+    from ctypes import byref
+    from ctypes import wintypes
+    c, e, ke, u = wintypes.FILETIME(), wintypes.FILETIME(), wintypes.FILETIME(), wintypes.FILETIME()
+    if not k.GetProcessTimes(h, byref(c), byref(e), byref(ke), byref(u)):
+        return None
+    return (c.dwHighDateTime << 32) | c.dwLowDateTime
+
+
+def creation_processus(pid=None):
+    """Date de création du processus (FILETIME entier, Windows) ; pid None = processus courant. None si inconnue."""
+    if os.name != "nt":
+        return None
+    try:
+        k = _kernel32()
+        if pid is None:
+            return _creation_handle(k, k.GetCurrentProcess())     # pseudo-handle : pas de CloseHandle
+        h = k.OpenProcess(0x1000, False, int(pid))
+        if not h:
+            return None
+        try:
+            return _creation_handle(k, h)
+        finally:
+            k.CloseHandle(h)
+    except (OSError, ValueError, TypeError, AttributeError):
+        return None
+
+
+def processus_vivant(pid, cree=None):
+    """Vrai si le processus de ce numéro existe encore (et, si `cree` est donné, est bien celui créé à cette date).
+
+    Dans le doute, on répond « vivant » : déclarer interrompue une conversion qui tourne coûterait une
+    deuxième conversion facturée et deux processus écrivant la même fiche."""
+    try:
+        pid = int(pid)
+    except (TypeError, ValueError):
+        return False
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        import ctypes
+        from ctypes import wintypes
+        k = _kernel32()
+        h = k.OpenProcess(0x1000, False, pid)          # PROCESS_QUERY_LIMITED_INFORMATION
+        if not h:
+            err = ctypes.get_last_error()
+            return err != 87                           # 87 = paramètre invalide : aucun processus ; 5 (accès refusé) et autres : vivant
+        try:
+            code = wintypes.DWORD()
+            if not k.GetExitCodeProcess(h, ctypes.byref(code)):
+                return True
+            if code.value != STILL_ACTIVE:
+                return False
+            if cree:
+                c = _creation_handle(k, h)
+                if c is not None and abs(c - int(cree)) > ECART_CREATION:
+                    return False                       # numéro réutilisé par un autre processus
+            return True
+        finally:
+            k.CloseHandle(h)
+    try:
+        os.kill(pid, 0)
+        return True
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+
+def dernier_signe_de_vie(cfg, fiche):
+    """Date (secondes) du fichier le plus récent du dossier du document."""
+    import glob
+    base = dossier(cfg, fiche["id"])
+    dates = [os.path.getmtime(p) for p in glob.glob(os.path.join(base, "**", "*"), recursive=True) if os.path.isfile(p)]
+    return max(dates) if dates else 0.0
+
+
+def conversion_interrompue(cfg, fiche, maintenant_s=None):
+    """Raison de l'interruption, ou None si la conversion est en cours (ou n'est pas en conversion)."""
+    import time
+    etat = fiche.get("etat")
+    if etat not in ("recu", "en_conversion"):
+        return None
+    t = maintenant_s if maintenant_s is not None else time.time()
+    pid = fiche.get("pid")
+    if pid:
+        if processus_vivant(pid, fiche.get("pid_cree")):
+            return None
+        return "le programme de conversion s'est arrêté (ordinateur éteint ou redémarré ?)"
+    if etat == "recu":
+        if t - dernier_signe_de_vie(cfg, fiche) > DELAI_SANS_DEMARRAGE:
+            return "la conversion n'a jamais démarré"
+        return None
+    # en conversion sans pid : fiche d'avant le suivi des processus ; seul le délai maximal tranche
+    try:
+        debut = dt.datetime.fromisoformat(fiche.get("debut_conversion") or "").timestamp()
+    except (TypeError, ValueError):
+        return None
+    if t - debut > DELAI_MAX_SANS_PID:
+        return "la conversion a dépassé sa durée maximale"
+    return None
 
 
 # ── Avancement et temps estimé ──────────────────────────────────

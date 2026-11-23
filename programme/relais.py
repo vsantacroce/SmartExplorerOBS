@@ -8,6 +8,7 @@ Actions :
   envoyer    → enregistre le fichier reçu et lance la conversion en arrière-plan
   placer     → appelle Placer (seul code qui écrit dans le vault)
   ecarter    → met une note de côté (rien n'est supprimé)
+  relancer   → relance une conversion interrompue ou en erreur (essais précédents gardés dans essais/)
   signaler   → enregistre un défaut constaté sur un document
   ouvrir     → ouvre la note dans Obsidian, la source ou le dossier du document, ou la note « Moodle — » d'un cours
   cartographier, plan_etat, rattacher, mettre_a_jour, dossier_fichiers
@@ -17,8 +18,10 @@ import base64
 import json
 import os
 import struct
+import secrets
 import subprocess
 import sys
+import time
 import traceback
 
 import carte
@@ -49,7 +52,7 @@ def repondre(obj):
 
 def resume_fiche(f):
     cles = ("id", "etat", "type", "titre", "url", "nom_fichier", "nom_propose", "cours_propose", "nom", "cours",
-            "recu_le", "termine_le", "place_le", "erreur", "alertes", "a_verifier", "resume", "mesures",
+            "recu_le", "termine_le", "place_le", "erreur", "interrompue_le", "relances", "alertes", "a_verifier", "resume", "mesures",
             "chemin_vault", "remarques_placement", "signalements", "etape", "pages", "scan", "debut_conversion",
             "squelette", "moodle")
     return {k: f.get(k) for k in cles if f.get(k) is not None}
@@ -72,8 +75,11 @@ def action_etat(cfg, msg):
     fiches = commun.toutes_les_fiches(cfg)
     actives = []
     for f in fiches:
-        if f.get("etat") not in ("recu", "en_conversion", "prete", "erreur"):
+        if f.get("etat") not in ("recu", "en_conversion", "prete", "erreur", "interrompue"):
             continue
+        raison = commun.conversion_interrompue(cfg, f)
+        if raison:                                   # rien ne terminera cette conversion : on le note
+            f = marquer_interrompue(cfg, f["id"], raison) or f
         r = resume_fiche(f)
         if f.get("etat") in ("recu", "en_conversion"):
             r["progression"] = commun.progression(cfg, f)
@@ -87,20 +93,88 @@ def action_etat(cfg, msg):
     return rep
 
 
-def lancer_conversion(cfg, ident):
+def marquer_interrompue(cfg, ident, raison):
+    """Relit la fiche et la passe en « interrompue » si elle est toujours en conversion. Retourne la fiche écrite,
+    ou None si elle n'a pas pu être lue ou écrite (fichier occupé : on réessaiera au prochain affichage)."""
+    try:
+        actuelle = commun.lire_fiche(cfg, ident)
+        if actuelle.get("etat") not in ("recu", "en_conversion"):
+            return actuelle
+        if commun.conversion_interrompue(cfg, actuelle) is None:     # relue : elle a démarré entre-temps
+            return actuelle
+        actuelle.update(etat="interrompue", interrompue_le=commun.maintenant(), erreur="Conversion interrompue : " + raison)
+        commun.ecrire_fiche(cfg, actuelle)
+    except (OSError, ValueError):
+        return None
+    commun.journal(cfg, "conversions", f"{ident}\tinterrompue\t{raison}")
+    return actuelle
+
+
+REFUS_RANGEMENT = ("Impossible de ranger l'essai précédent : un fichier du document est ouvert ailleurs. "
+                   "Fermez le dossier du document puis réessayez.")
+
+
+def action_relancer(cfg, msg):
+    """Relance la conversion d'un document interrompu ou en erreur. Les essais précédents sont gardés de côté."""
+    fiche = commun.lire_fiche(cfg, msg["id"])
+    if fiche.get("etat") not in ("interrompue", "erreur"):
+        return {"ok": False, "refus": "seule une conversion interrompue ou en erreur peut être relancée"}
+    if fiche.get("pid") and commun.processus_vivant(fiche["pid"], fiche.get("pid_cree")):
+        return {"ok": False, "refus": "la conversion tourne encore : attendez qu'elle se termine"}
+    base = commun.dossier(cfg, fiche["id"])
+    racine_essais = os.path.join(base, "essais")
+    horodatage = time.strftime("%Y%m%d-%H%M%S")
+    rangement, n = os.path.join(racine_essais, horodatage), 1
+    while os.path.exists(rangement):                 # un dossier par relance, même deux dans la même seconde
+        n += 1
+        rangement = os.path.join(racine_essais, f"{horodatage}-{n}")
+    try:
+        for nom in ("travail", "livraison", "conversion.log"):
+            p = os.path.join(base, nom)
+            if os.path.exists(p):
+                os.makedirs(rangement, exist_ok=True)
+                os.replace(p, os.path.join(rangement, nom))
+    except OSError:
+        try:
+            os.rmdir(rangement)                      # rien n'a pu y être rangé : pas de dossier d'essai vide
+        except OSError:
+            pass
+        return {"ok": False, "refus": REFUS_RANGEMENT}
+    # La fiche « reçue » portant le nouveau jeton est écrite juste avant le lancement (le processus lancé la
+    # relit aussitôt et s'arrête si elle n'est pas « reçue ») ; si le lancement échoue, l'ancienne fiche revient.
+    avant = dict(fiche)
+    for cle in ("erreur", "mesures", "termine_le", "interrompue_le", "pid", "pid_cree", "debut_conversion",
+                "resume", "nom_propose", "alertes", "a_verifier"):
+        fiche.pop(cle, None)
+    fiche.update(etat="recu", essai=secrets.token_hex(8), relance_le=commun.maintenant(),
+                 relances=int(fiche.get("relances") or 0) + 1)
+    commun.ecrire_fiche(cfg, fiche)
+    try:
+        lancer_conversion(cfg, fiche["id"], fiche["essai"])
+    except Exception as e:
+        commun.ecrire_fiche(cfg, avant)
+        return {"ok": False, "refus": f"La conversion n'a pas pu être relancée : {e}"}
+    commun.journal(cfg, "conversions", f"{fiche['id']}\trelancée")
+    return {"ok": True}
+
+
+def lancer_conversion(cfg, ident, essai=None):
     """Processus détaché : la conversion survit à la fermeture du relais."""
     journal_conv = open(commun.dossier(cfg, ident, "conversion.log"), "ab")
-    args = [sys.executable, os.path.join(ICI, "convertir.py"), ident]
+    args = [sys.executable, os.path.join(ICI, "convertir.py"), ident] + ([essai] if essai else [])
     base = 0
     if os.name == "nt":
         base = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW
-    for flags in ((base | 0x01000000), base):     # 0x01000000 = CREATE_BREAKAWAY_FROM_JOB
-        try:
-            subprocess.Popen(args, cwd=ICI, stdin=subprocess.DEVNULL, stdout=journal_conv, stderr=journal_conv,
-                             creationflags=flags, close_fds=True)
-            return
-        except OSError:
-            continue
+    try:
+        for flags in ((base | 0x01000000), base):     # 0x01000000 = CREATE_BREAKAWAY_FROM_JOB
+            try:
+                subprocess.Popen(args, cwd=ICI, stdin=subprocess.DEVNULL, stdout=journal_conv, stderr=journal_conv,
+                                 creationflags=flags, close_fds=True)
+                return
+            except OSError:
+                continue
+    finally:
+        journal_conv.close()
     raise RuntimeError("impossible de lancer la conversion")
 
 
@@ -140,6 +214,7 @@ def action_envoyer(cfg, msg):
     pages, scan = decrire_pdf(os.path.join(src, nom)) if typ == "pdf" else (None, None)
     fiche = {"id": ident, "etat": "recu", "type": typ, "titre": msg.get("titre"), "url": msg.get("url"),
              "nom_fichier": nom, "indices": indices, "recu_le": commun.maintenant(), "pages": pages, "scan": scan,
+             "essai": secrets.token_hex(8),
              "cours_propose": commun.proposer_cours(cfg, {**indices, "titre": msg.get("titre"), "url": msg.get("url"),
                                                           "fichier": nom})}
     if typ == "pdf":                       # squelette « titres seulement » : prêt en quelques secondes
@@ -164,7 +239,7 @@ def action_envoyer(cfg, msg):
             fiche["moodle"] = {"cmid": cmid, "cours": None, "cours_id": cours_id}
     commun.ecrire_fiche(cfg, fiche)
     commun.journal(cfg, "envois", f"{ident}\t{typ}\t{msg.get('url') or nom}")
-    lancer_conversion(cfg, ident)
+    lancer_conversion(cfg, ident, fiche["essai"])
     return {"ok": True, "id": ident}
 
 
@@ -257,6 +332,7 @@ def action_ouvrir(cfg, msg):
 
 
 ACTIONS = {"etat": action_etat, "envoyer": action_envoyer, "placer": action_placer, "ecarter": action_ecarter,
+           "relancer": action_relancer,
            "placer_squelette": action_placer_squelette,
            "signaler": action_signaler, "ouvrir": action_ouvrir,
            "cartographier": plan_relais.cartographier, "plan_etat": plan_relais.plan_etat,

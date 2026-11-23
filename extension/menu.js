@@ -286,8 +286,10 @@ function afficherActives() {
       if (saisies[f.id]) { $(".nom", c).value = saisies[f.id].nom; $(".cours", c).value = saisies[f.id].cours; $(".nom", c).oninput(); }
       zone.appendChild(c);
     }
-    else if (f.etat === "erreur")
-      zone.appendChild(carteSimple(f, "Erreur", "err", f.erreur || "", [
+    else if (f.etat === "erreur" || f.etat === "interrompue")
+      zone.appendChild(carteSimple(f, f.etat === "interrompue" ? "Interrompue" : "Erreur", "err",
+        f.etat === "interrompue" ? (f.erreur || "").replace(/^Conversion interrompue\s*:\s*/, "") : f.erreur || "", [
+        ["Relancer", (ev) => relancer(f, ev.currentTarget)],
         ["Dossier", () => relais({ action: "ouvrir", id: f.id, quoi: "dossier" })],
         ["Écarter", async () => { await relais({ action: "ecarter", id: f.id }); charger(); }, "discret"],
       ]));
@@ -298,6 +300,18 @@ function afficherActives() {
       zone.appendChild(c);
     }
   }
+}
+
+async function relancer(f, bouton) {
+  if (!confirm("Relancer la conversion de ce document ? Elle sera refaite depuis le début (et facturée à nouveau). L'essai précédent reste dans le dossier du document.")) return;
+  if (bouton) bouton.disabled = true;           // pas de deuxième relance (deuxième facturation) pendant l'appel
+  try {
+    const rep = await relais({ action: "relancer", id: f.id });
+    if (!rep.ok) alert(rep.refus || rep.erreur || "Relance impossible");
+  } finally {
+    if (bouton) bouton.disabled = false;
+  }
+  charger();
 }
 
 // ── Archive et signalements ──────────────────────────────────────
@@ -507,4 +521,4 @@ $("#recherche").oninput = afficherArchive;
 initPage().then(() => { afficherDernierEnvoi(); afficherDernierPlan(); });
 charger();
 chargerPlan();
-setInterval(() => { if (etat.actives.some((f) => f.etat !== "prete" && f.etat !== "erreur")) charger(); }, 5000);
+setInterval(() => { if (etat.actives.some((f) => f.etat === "recu" || f.etat === "en_conversion")) charger(); }, 5000);
