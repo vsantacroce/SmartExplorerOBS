@@ -36,7 +36,9 @@ Si Claude Code n'a jamais été utilisé sur cet ordinateur, connectez-le une fo
 1. Ouvrez un PDF ou une page dans Brave, cliquez l'icône (ou Alt+Maj+O), puis **Convertir cette page**.
 2. La conversion tourne en arrière-plan (quelques minutes à plus d'une demi-heure selon le document). Le badge de l'icône indique le nombre de notes prêtes.
 3. Rouvrez le menu : corrigez le **nom**, choisissez le **cours**, cliquez **Envoyer**. La note et son dossier `Attachments - <nom>` sont copiés dans `SmartExplorer`, puis la note s'ouvre dans Obsidian.
-4. Onglet **Historique** (le dernier du menu) : tous les documents placés ; **Signaler un défaut** à tout moment.
+4. **Parties du bas** : à la fin de chaque leçon convertie, un second programme (`resumer.py`) ajoute trois parties : **Formules** (toutes les formules de la leçon, avec un lien « → dans la leçon »), **Notions** (les notions définies, avec le même lien) et **Résumé** (question, idée centrale, points clés et exemples, chacun avec sa source `diapo N` ou `section « titre »` vérifiée par script ; un élément dont la citation est introuvable est rejeté). Le texte de la leçon n'est jamais modifié, sauf une ligne d'ancre `^formule-N` / `^notion-N` sous chaque encadré.
+5. **Attendre le résumé** : le résumé arrive quelques minutes après la note. Tant qu'il tourne, la carte affiche « Résumé en cours… », **Envoyer** est grisé et **Envoyer sans résumé** est proposé : la note est alors placée avec Formules et Notions, et la partie Résumé porte « Résumé non attendu ». Quand il est prêt, la carte montre sa question et son idée centrale, avec des champs modifiables : **Nature**, **Séance**, **Date de la séance** (JJ.MM.AAAA) et **Sujets**. À l'envoi, Placer écrit la ligne « Repères » et les propriétés `nature`, `seance`, `date_seance` et `sujets` (le menu l'emporte sur le résumé). Si le résumé échoue, la carte affiche « Résumé indisponible : <raison> » ; la note reste envoyable, avec Formules et Notions.
+6. Onglet **Historique** (le dernier du menu) : tous les documents placés, avec le coût du résumé (« Résumé : X USD ») ; **Signaler un défaut** à tout moment.
 
 ### Planifier un cours Moodle
 
@@ -54,9 +56,10 @@ L'extension demande la permission `webNavigation` (version 0.2.0).
 | Conversion (Claude Code) | `Documents\Obsidian-Arrivée\<id>\` seulement ; elle ne connaît pas le chemin du vault |
 | Placer (sans IA, sur votre clic) | `<vault>\SmartExplorer\` seulement ; ajoute, ne remplace jamais |
 | Placer (Mettre à jour) | `<vault>\SmartExplorer\Plan\` seulement ; remplace uniquement les notes générées, reconnues à la propriété `type: carte-moodle` (ou `type: plan-cours`, réservée au plan du cours à venir) de leur en-tête |
+| Résumé (`resumer.py`, après chaque conversion) | `Documents\Obsidian-Arrivée\<id>\livraison\` seulement (parties du bas de la note) ; n'écrit jamais dans le vault |
 | Relais (Planifier) | `Documents\Obsidian-Arrivée\cours\<cours>\` (`carte.json`, `historique\`, `journal.log`) et `cours\_attente\` (page Moodle en attente du choix du cours) ; lit le vault sans l'écrire |
 
-Chaque document garde son dossier `Documents\Obsidian-Arrivée\<id>\` : source, travail, livraison, `fiche.json` (état, durée, coût, défauts signalés). `suivi.csv` liste durée et coût de chaque conversion ; `journal\` garde envois, conversions, placements et signalements.
+Chaque document garde son dossier `Documents\Obsidian-Arrivée\<id>\` : source, travail, livraison, `fiche.json` (état, durée, coût, défauts signalés). `suivi.csv` liste durée et coût de chaque conversion ; `suivi_resumes.csv` (id ; date ; etat ; duree_s ; cout_usd ; tokens_entree ; tokens_sortie ; appels) fait de même pour chaque résumé ; `journal\` garde envois, conversions, placements et signalements.
 
 ## Limites connues du MVP
 
@@ -64,6 +67,8 @@ Chaque document garde son dossier `Documents\Obsidian-Arrivée\<id>\` : source, 
 - Carte Moodle : les dates des ressources sont lues dans les titres de section ; les fichiers d'un dossier Moodle ne sont connus qu'à sa première ouverture dans Brave.
 - Le coût affiché est l'équivalent au tarif de l'API indiqué par Claude Code.
 - La conversion tourne avec le modèle par défaut de Claude Code ; `modele` dans `config.json` permet d'en imposer un.
+- Résumé : un résumé qui arrive après l'envoi de la note n'est pas ajouté à la note du vault (le vault reste en ajout seulement) ; l'historique indique « résumé arrivé après l'envoi ». Un résumé interrompu (programme arrêté) est marqué en erreur.
+- Le résumé utilise le modèle `modele_resume` de `config.json` (`"sonnet"` par défaut ; `"haiku"` si le coût par leçon dépasse 0.15 USD). L'installateur l'ajoute s'il manque et ne remplace jamais une valeur existante.
 - Tests de fiabilité F1 à F15 : voir `docs\Feuille_de_route.md` (prévus après le MVP).
 
 ## Désinstaller
