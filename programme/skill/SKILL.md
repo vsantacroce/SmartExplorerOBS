@@ -14,7 +14,7 @@ Les règles vivent dans `charte.yaml` (source unique). Les scripts positionnent 
 - **Mode** : `document` par défaut (note nommée d'après le titre du document). Mode `cours` **seulement** si Vincent donne un nom de cours (et un numéro de séance) : note `[Cours] - Cours S[NN].md`.
 - Ne pose aucune question si le message ne donne pas de cours : lance en mode document.
 - **Support de cours en diapositives** (PPTX, ou PDF de slides d'un cours — pas un paper, une recherche, un cas ni un scan) : conversion **diapositive par diapositive** (étape 2 bis). Tout le reste suit le flux normal, inchangé.
-- Crée une liste de tâches (TaskCreate) avec les étapes 1 à 8 ci-dessous (dont 5 bis et 7 bis ; 7 ter seulement si une alerte se déclenche), et coche-les au fur et à mesure : c'est le suivi visible de la conversion.
+- Crée une liste de tâches (TaskCreate) avec les étapes 1 à 8 ci-dessous (dont 5 bis — mode document seulement — et 7 bis ; 7 ter seulement si une alerte se déclenche), et coche-les au fur et à mesure : c'est le suivi visible de la conversion.
 
 ## 1. Installer le skill dans l'espace de travail
 
@@ -74,14 +74,14 @@ Mode diapositive (règles dans `charte.yaml` › `diaporama`) — chaque diaposi
 1. Inventaire (étape 2), préparation des lots (étape 3), **contrôle amont (étape 3 bis)**.
 2. `python3 $SKILL/scripts/assemble_slides.py --lots $W` : ne garde que les lots utiles (images ; texte et manuscrit seulement si des slides sont scannées).
 3. Lance ces lots (étape 4), puis `valide_json.py` (étape 5).
-4. **Agent Diapo** — `python3 $SKILL/scripts/assemble_slides.py --lots-diapo $W "$F"` : crée un lot par groupe de 6 diapositives, pour toutes les diapositives natives d'au moins 2 blocs (ordre de lecture, regroupements, et rôles `formule` et `concept` avec leur `nom`). S'il répond `{"lots_diapo": 0}`, rien à faire ; sinon lance ces lots (étape 4) puis `valide_json.py`. **Étape obligatoire** : sans elle, une diapositive à deux encadrés côte à côte est lue de haut en bas et les phrases des deux encadrés se mélangent (défaut D26), et aucune formule ni notion n'est repérée (défaut D39). Relancer cette étape retire aussi les lots `agent_formules` précédents : refais alors l'étape suivante.
+4. **Agent Diapo** — `python3 $SKILL/scripts/assemble_slides.py --lots-diapo $W "$F"` : crée un lot par groupe de 6 diapositives, pour toutes les diapositives natives d'au moins 2 blocs (masquées : seulement à mise en page non linéaire) : ordre de lecture, regroupements, rôles `formule` et `concept`. Le `nom` d'un concept est donné par l'Agent Diapo, celui d'une formule par l'Agent Formules (étape suivante). Coût : environ 2 à 3 fois plus de lots Agent Diapo qu'avant le chantier 2A. S'il répond `{"lots_diapo": 0}`, rien à faire ; sinon lance ces lots (étape 4) puis `valide_json.py`. **Étape obligatoire** : sans elle, une diapositive à deux encadrés côte à côte est lue de haut en bas et les phrases des deux encadrés se mélangent (défaut D26), et aucune formule ni notion n'est repérée (défaut D39). Relancer cette étape retire aussi les lots `agent_formules` précédents : refais alors l'étape suivante.
 5. **Agent Formules** — `python3 $SKILL/scripts/assemble_slides.py --lots-formules $W "$F"` : imprime les formules repérées par l'Agent Diapo sur les diapositives dont la structure est acceptée (`{"formules": [...], "lots_formules": N}`) et crée les lots `agent_formules_NN`. S'il répond `"lots_formules": 0`, rien à faire ; sinon lance ces lots (étape 4, même prompt) puis `valide_json.py`. À l'assemblage, une formule n'est mise en encadré `> [!success]` (LaTeX seul) qu'après la vérification de fidélité par script ; une formule refusée garde son texte mot pour mot, sans encadré, et est signalée dans `rapport_slides.json` › `formules` (`a_verifier`). Les notions vont en encadré `> [!info]` autour du texte d'origine (`rapport_slides.json` › `concepts`).
 6. Assemble :
    ```bash
    python3 $SKILL/scripts/assemble_slides.py $W "$F" [--titre "…"] [--cours "Nom du cours" --seance N --sigle XX --deck YY] [--date AAAA-MM-JJ]
    ```
    Produit `$W/livraison/<dossier>.zip` et `rapport_slides.json`.
-7. Étapes 6, 7, 7 bis et 7 ter **sautées** (texte natif recopié tel quel par le script). Passe à l'étape 8 : nombre de diapositives, plans trouvés (diapo et parties absentes du support), graphiques/tableaux décrits, formules en encadré et formules à vérifier (`rapport_slides.json` › `formules`).
+7. Étapes 5 bis, 6, 7, 7 bis et 7 ter **sautées** (texte natif recopié tel quel par le script ; `preparer_agents.py --formules` effacerait les lots `agent_formules` des diapositives). Passe à l'étape 8 : nombre de diapositives, plans trouvés (diapo et parties absentes du support), graphiques/tableaux décrits, formules en encadré et formules à vérifier (`rapport_slides.json` › `formules`).
 
 ## 3. Préparer les lots d'agents
 
@@ -121,9 +121,9 @@ python3 $SKILL/scripts/valide_json.py $W $SKILL/charte.yaml
 
 Code 1 = lots à relancer (listés avec leurs erreurs). Relance uniquement ces lots, en ajoutant au prompt les erreurs à corriger. **2 relances maximum** par lot ; au-delà, continue : l'assemblage signale les zones sans sortie dans le rapport.
 
-## 5 bis. Formules (Agent Formules)
+## 5 bis. Formules (Agent Formules) — mode document seulement
 
-Une fois les lots de l'Agent Texte valides :
+Sautée en mode diapositive (les formules y passent par `assemble_slides.py --lots-formules`). Une fois les lots de l'Agent Texte valides :
 
 ```bash
 python3 $SKILL/scripts/preparer_agents.py --formules $W $SKILL/charte.yaml
@@ -200,7 +200,7 @@ Le registre est dans `charte.yaml` › `defauts_connus` : pour chaque défaut, s
    - plan : repris du document ou généré ;
    - manuscrit : notes en callout, surlignages placés, photos (si scan annoté) ;
    - contrôle : « texte natif identique » si aucun écart ; sinon les zones en écart ;
-   - à vérifier : valeurs ⚠ (`chiffres_a_verifier` après l'Agent Vérification ; dire combien ont été confirmées : `chiffres_confirmes_par_agent`), `doutes_lecture`, `divergences_scan`, `marques_non_recalees`, `zones_sans_sortie` ;
+   - à vérifier : valeurs ⚠ (`chiffres_a_verifier` après l'Agent Vérification ; dire combien ont été confirmées : `chiffres_confirmes_par_agent`), `doutes_lecture`, `divergences_scan`, `marques_non_recalees`, `zones_sans_sortie`, `sorties_illisibles`, et les formules refusées ou en capture (`rapport.json` › `formules`, `accepte: false`, avec leur raison) ;
    - incohérences de la source (`incoherences_source`) : total imprimé ≠ somme recalculée, gardé tel quel.
 3. Ne renvoie jamais le texte complet de la note dans la conversation.
 
