@@ -42,7 +42,7 @@ Si Claude Code n'a jamais été utilisé sur cet ordinateur, connectez-le une fo
 
 1. Sur une page de cours Moodle, ouvrez le menu et cliquez **Planifier ce cours**. La première fois, confirmez à quel cours du vault cette page Moodle correspond.
 2. Le relais lit la page sans IA et garde une carte du cours (`Documents\Obsidian-Arrivée\cours\<cours>\carte.json`, avec l'historique daté). Pour chaque ressource, il détermine si SmartExplorerOBS l'a reçue, si elle est placée dans le vault, ou si elle est déjà copiée dans votre partie du vault (propriété `source:` ou `moodle:` de la note).
-3. Onglet **Plan** : pour chaque cours, les changements depuis la dernière note, les ressources **à envoyer** (bouton **Ouvrir**, puis **Convertir** comme d'habitude : l'extension retient de quelle ressource Moodle vient le PDF) et les ressemblances à rattacher à la main.
+3. Onglet **Plan** : pour chaque cours, les changements depuis la dernière note, les ressources **à envoyer** (bouton **Ouvrir**, puis **Convertir** comme d'habitude : l'extension retient de quelle ressource Moodle vient le PDF, et Placer pose la propriété `moodle: <numéro de la ressource>` sur la note placée) et les ressemblances à rattacher à la main.
 4. **Mettre à jour** écrit la note `<vault>\SmartExplorer\Plan\Moodle — <cours>.md`.
 
 L'extension demande la permission `webNavigation` (version 0.2.0).
@@ -53,8 +53,8 @@ L'extension demande la permission `webNavigation` (version 0.2.0).
 |---|---|
 | Conversion (Claude Code) | `Documents\Obsidian-Arrivée\<id>\` seulement ; elle ne connaît pas le chemin du vault |
 | Placer (sans IA, sur votre clic) | `<vault>\SmartExplorer\` seulement ; ajoute, ne remplace jamais |
-| Placer (Mettre à jour) | `<vault>\SmartExplorer\Plan\` seulement ; remplace uniquement les notes générées (propriété `type: carte-moodle`) |
-| Relais (Planifier) | `Documents\Obsidian-Arrivée\cours\<cours>\carte.json` ; lit le vault sans l'écrire |
+| Placer (Mettre à jour) | `<vault>\SmartExplorer\Plan\` seulement ; remplace uniquement les notes générées, reconnues à la propriété `type: carte-moodle` (ou `type: plan-cours`, réservée au plan du cours à venir) de leur en-tête |
+| Relais (Planifier) | `Documents\Obsidian-Arrivée\cours\<cours>\` (`carte.json`, `historique\`, `journal.log`) et `cours\_attente\` (page Moodle en attente du choix du cours) ; lit le vault sans l'écrire |
 
 Chaque document garde son dossier `Documents\Obsidian-Arrivée\<id>\` : source, travail, livraison, `fiche.json` (état, durée, coût, défauts signalés). `suivi.csv` liste durée et coût de chaque conversion ; `journal\` garde envois, conversions, placements et signalements.
 

@@ -122,7 +122,7 @@ Pour chaque note : nom (modifiable), cours (liste), séance (affichée), destina
 
 ### Étape 6 — Placer (sur clic « Envoyer »)
 
-**A. Retouches dans Arrivée (hors vault)** : propriétés `cours:` et `conversion: <id>` ajoutées ; si le nom a changé, note, dossier `Attachments - <nom>` et propriété `titre` renommés. Les liens `![[image.png]]` ne changent pas.
+**A. Retouches dans Arrivée (hors vault)** : propriétés `cours:` et `conversion: <id>` ajoutées, plus `moodle: <cmid>` si le document vient d'une ressource Moodle connue ; si le nom a changé, note, dossier `Attachments - <nom>` et propriété `titre` renommés. Les liens `![[image.png]]` ne changent pas.
 
 **B. Vérifications** (une seule échoue → rien n'est copié) : cours présent dans la liste ; destination dans `SmartExplorer` ; aucun doublon de note ou de dossier d'images ; aucun nom d'image déjà présent dans le vault (sinon renommage proposé dans Arrivée, liens mis à jour) ; chaque `![[…]]` pointe vers une image présente.
 
@@ -130,7 +130,7 @@ Pour chaque note : nom (modifiable), cours (liste), séance (affichée), destina
 
 ## 6 bis. Planifier un cours Moodle
 
-Depuis une page de cours Moodle, **Planifier ce cours** envoie la page au relais, qui l'analyse sans IA (`moodle.py`) et tient une carte par cours (`carte.py`) dans `Documents\Obsidian-Arrivée\cours\<cours>\carte.json`, avec un historique daté. La première fois, Vincent confirme le cours du vault. Pour chaque ressource, le relais calcule un état : reçue par SmartExplorerOBS, placée dans le vault, ou déjà copiée dans la partie personnelle du vault (propriété `source:` ou `moodle:`). L'onglet **Plan** du menu liste les changements, les ressources à envoyer, les ressemblances à rattacher à la main. **Mettre à jour** écrit `SmartExplorer\Plan\Moodle — <cours>.md` : seules ces notes, reconnues à `type: carte-moodle`, peuvent être remplacées par Placer.
+Depuis une page de cours Moodle, **Planifier ce cours** envoie la page au relais, qui l'analyse sans IA (`moodle.py`) et tient une carte par cours (`carte.py`) dans `Documents\Obsidian-Arrivée\cours\<cours>\` : `carte.json`, `historique\` (copies datées), `journal.log` ; la page d'un cours pas encore relié attend dans `cours\_attente\`. Un `carte.json` illisible est mis de côté (`carte.json.illisible-<date>`) et noté au journal. La première fois, Vincent confirme le cours du vault. Pour chaque ressource, le relais calcule un état : reçue par SmartExplorerOBS, placée dans le vault, ou déjà copiée dans la partie personnelle du vault (propriété `source:` ou `moodle:`). L'onglet **Plan** du menu liste les changements, les ressources à envoyer, les ressemblances à rattacher à la main. **Mettre à jour** écrit `SmartExplorer\Plan\Moodle — <cours>.md` : seules ces notes, reconnues à la propriété `type: carte-moodle` de leur en-tête (et `Plan — <cours>.md` à `type: plan-cours`, réservé au plan du cours à venir), peuvent être remplacées par Placer.
 
 ```
 Page Moodle ──« Planifier ce cours »──▶ relais (moodle.py, sans IA)
