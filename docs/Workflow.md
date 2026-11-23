@@ -140,7 +140,7 @@ Page Moodle ──« Planifier ce cours »──▶ relais (moodle.py, sans IA)
                                            │
                     état par ressource : reçue · placée · déjà dans le vault
                                            │
-                       onglet « Plan » : changements · à envoyer · ressemblances
+                       onglet « Plan de cours » : changements · à envoyer · ressemblances
                           │                                    │
               « Ouvrir » ▶ « Convertir » (flux § 5)     « Mettre à jour »
               (la ressource Moodle est mémorisée)                ▼
