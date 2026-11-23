@@ -179,7 +179,8 @@ function blocResume(d, f) {
   const seance = document.createElement("input"); seance.type = "text"; seance.inputMode = "numeric"; seance.maxLength = 4; seance.placeholder = "ex. 10";
   const date = document.createElement("input"); date.type = "text"; date.placeholder = "JJ.MM.AAAA";
   const sujets = document.createElement("input"); sujets.type = "text";
-  sujets.value = (c.sujets || []).map((s) => s.titre).filter(Boolean).join(", ");
+  sujets.value = (Array.isArray(c.sujets) ? c.sujets : [])
+    .map((s) => (s && typeof s.titre === "string" ? s.titre.trim() : "")).filter(Boolean).join(", ");
   champs.append(champResume("Nature", nat, "res-nature"), champResume("Séance", seance, "res-seance"),
     champResume("Date de la séance", date, "res-date"), champResume("Sujets (séparés par des virgules)", sujets, "res-sujets", true));
   zone.appendChild(champs);

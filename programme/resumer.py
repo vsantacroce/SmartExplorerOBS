@@ -515,6 +515,9 @@ def valider(reponse_texte, md):
         c[cle] = v if isinstance(v, list) else []
     c["deroule"] = [_texte(x) for x in c["deroule"] if _texte(x)]
     c["liens"] = [_texte(x) for x in c["liens"] if _texte(x)]
+    sujets = (_une_ligne(s.get("titre")) if isinstance(s, dict) and isinstance(s.get("titre"), str)
+              else _une_ligne(s) if isinstance(s, str) else "" for s in c["sujets"])
+    c["sujets"] = [{"titre": t, "connu": False} for t in sujets if t]
 
     points = []
     for p in c["points_cles"]:

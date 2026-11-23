@@ -1209,6 +1209,10 @@ verif("M1 : citations des notions ajoutées et liens « → dans la leçon » in
       "> [[#^formule-1|→ dans la leçon]]" in resumer.partie_formules(e2)
       and resumer.partie_notions([], [{"nom": "N", "definition": "texte [[cité]] tel quel", "source": "diapo 4"}])
       .endswith("> texte [[cité]] tel quel"))
+cm2, _ = resumer.valider(json.dumps({"sujets": [None, "Brut", {"titre": "  Plan\nfinancier ", "connu": True},
+                                                {"titre": ""}, {"titre": 3}, {"connu": False}, ["x"]]}), DIAPOS)
+verif("M2 : sujets normalisés en [{titre non vide, connu: false}]",
+      cm2["sujets"] == [{"titre": "Brut", "connu": False}, {"titre": "Plan financier", "connu": False}], cm2["sujets"])
 verif("I2 : une ligne vide avant la marque Formules", haut_i2.replace(b"\r\n", b"\n").endswith(b"\n\n")
       and not haut_i2.replace(b"\r\n", b"\n").endswith(b"\n\n\n"), haut_i2[-80:])
 
