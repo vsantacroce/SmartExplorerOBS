@@ -103,6 +103,27 @@ verif("N5 WACC", F([r"WACC = \frac{E}{V} \times r_{E} + \frac{D}{V} \times r_{D}
                    "WACC = E/V × rE + D/V × rD × (1 − t)")[0] is True)
 verif("N6 indice à plusieurs chiffres", F([r"rate = r_{10}"], "rate = r₁₀")[0] is True and F([r"rate = r_{1} 0"], "rate = r₁₀")[0] is False)
 
+# ───────── Tâche 1, correctifs tour 3 : relations comptées, tirets ASCII ─────────
+verif("E WACC avec tiret demi-cadratin", F([r"WACC = \frac{E}{V} \times r_{E} + \frac{D}{V} \times r_{D} \times (1 - t)"],
+                                            "WACC = E/V × rE + D/V × rD × (1 – t)")[0] is True)
+verif("E CAPM", F([r"E(R_{i}) = R_{f} + \beta_{i} (E(R_{m}) - R_{f})"], "E(Ri) = Rf + βi (E(Rm) − Rf)")[0] is True)
+verif("E écart", F([r"\text{Écart} = (\text{Prix réel} - \text{Prix budgété}) \times \text{Quantité réelle}"],
+                   "Écart = (Prix réel − Prix budgété) × Quantité réelle")[0] is True)
+verif("E marge", F([r"\text{Marge} = 22{,}5\ \%"], "Marge = 22,5 %")[0] is True)
+verif("A moins collé refusé", F(["rate = x-y"], "rate = x y")[0] is False)
+verif("A -- refusé", F(["rate = a -- b"], "rate = a b")[0] is False and "ASCII" in F(["rate = a -- b"], "rate = a b")[1])
+verif("A <= dans le LaTeX refusé", F(["rate a <= b"], "rate a b")[0] is False and F(["rate a <= b"], "rate a <= b")[0] is False)
+verif("A -> et => et != dans le LaTeX refusés", all(F([f"rate a {x} b"], f"rate a {x} b")[0] is False for x in ("->", "=>", "!=", "<>", ">=", "+-", "+/-")))
+verif("C \\leq deux fois contre ≤ et ≥", F([r"rate a \leq b, c \leq d"], "rate a ≤ b, c ≥ d")[0] is False
+      and "relation ≤ : LaTeX 2, document 1" in F([r"rate a \leq b, c \leq d"], "rate a ≤ b, c ≥ d")[1])
+verif("C \\leq contre <=", F([r"rate a \leq b"], "rate a <= b")[0] is True)
+verif("C relation en trop dans l'original", F(["rate a b"], "rate a ≤ b")[0] is False)
+verif("C ≤ tapé dans le LaTeX compté", F(["rate a ≤ b"], "rate a <= b")[0] is True and F(["rate a ≤ b"], "rate a b")[0] is False)
+verif("C flèche ASCII -> comptée", F([r"rate a \to b"], "rate a --> b")[0] is True and F([r"rate a \to b"], "rate a <- b")[0] is False)
+verif("B puce de l'original ignorée", F([r"ROE = \frac{a}{b}"], "- ROE = a / b")[0] is True)
+verif("B moins du LaTeX toujours compté", F([r"ROE = \text{Log-normal}"], "ROE = Log-normal")[0] is False)
+verif("D % précédé de deux antislash", F([r"rate = 5 \\% tax"], "rate = 5 % tax")[0] is False and F([r"rate = 5 \\\% tax"], "rate = 5 % tax")[0] is True)
+
 ok = sum(1 for _, c in res if c)
 print(f"\nOK {ok}/{len(res)}")
 sys.exit(0 if ok == len(res) else 1)

@@ -234,16 +234,17 @@ _CHIFFRES_EXPOSANTS = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹₀₁₂₃₄�
 _CMD = re.compile(r"\\([A-Za-z]+|.)", re.S)
 _ESPACES_FINES = re.compile(r"(?<=\d)\\[,;! ](?=\d)")
 _VIRGULE_TEX = re.compile(r"(?<=\d)\{,\}(?=\d)")
-_DIGRAPHES = re.compile(r"<=|>=|<>|!=|\+/-|\+-|-+>|<-+|=>")   # écritures ASCII de ≤ ≥ ≠ ± → ⇒ (retirées avant de compter les signes)
+_ASCII_LATEX = re.compile(r"<=|>=|!=|<>|=>|->|\+-|\+/-|[-−–]{2}")     # interdit dans le LaTeX (hors noms de commandes)
+_REL_ORIGINE = re.compile(r"<-+>|<=|>=|<>|!=|\+/-|\+-|=>|-+>|<-+|[≤≥≠≈≃~±∓÷→⇒←↔]")
+_REL_GENRE = {"<=": "≤", ">=": "≥", "<>": "≠", "!=": "≠", "≃": "≈", "~": "≈", "+/-": "±", "+-": "±", "=>": "⇒"}
+_REL_CMD = {"leq": "≤", "le": "≤", "geq": "≥", "ge": "≥", "neq": "≠", "approx": "≈", "pm": "±", "mp": "∓", "div": "÷",
+            "to": "→", "rightarrow": "→", "Rightarrow": "⇒"}
 _SURS = set("frac dfrac tfrac text textbf textit mathrm mathbf mathit operatorname times cdot left right big Big "
             "quad qquad ldots cdots dots".split())
 _SURS_SIGNES = set(" ,;:!%$\\")                     # \<espace> \, \; \: \! \% \$ et \\
 _CMD_MOTS = {"log": "log", "ln": "ln", "exp": "exp", "max": "max", "min": "min", "lim": "lim", "det": "det", "sin": "sin",
              "cos": "cos", "tan": "tan", "arg": "arg", "sup": "sup", "inf": "inf", "gcd": "gcd", "mod": "mod", "bmod": "mod"}
-_CMD_SYMBOLES = {"sum": ("Σ", "∑"), "prod": ("Π", "∏"), "int": ("∫",), "sqrt": ("√",), "infty": ("∞",), "partial": ("∂",),
-                 "leq": ("≤", "<="), "le": ("≤", "<="), "geq": ("≥", ">="), "ge": ("≥", ">="), "neq": ("≠", "!=", "<>"),
-                 "approx": ("≈", "~", "≃"), "pm": ("±", "+/-", "+-"), "mp": ("∓",), "div": ("÷",),
-                 "to": ("→", "->"), "rightarrow": ("→", "->"), "Rightarrow": ("⇒", "=>")}
+_CMD_SYMBOLES = {"sum": ("Σ", "∑"), "prod": ("Π", "∏"), "int": ("∫",), "sqrt": ("√",), "infty": ("∞",), "partial": ("∂",)}
 _GREC_MIN = dict(zip("alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi pi rho sigma tau upsilon phi chi psi omega".split(),
                      "αβγδεζηθικλμνξπρστυφχψω"))
 _GREC_MAJ = {"Delta": "Δ", "Sigma": "Σ∑", "Omega": "Ω", "Gamma": "Γ", "Lambda": "Λ", "Phi": "Φ", "Pi": "Π∏", "Theta": "Θ"}
@@ -269,20 +270,41 @@ def _jetons(texte, est_latex):
     return mots, nombres
 
 
-def _signes(texte):
-    """((nb de +, nb de =), nb de signes moins, (nb de <, nb de >)) ; lignes de traits, flèches ASCII et traits ignorés."""
+def _relations(texte, est_latex):
+    """Compte des relations par genre (≤ ≥ ≠ ≈ ± ∓ ÷ → ⇒ …) et texte débarrassé des écritures ASCII (original seulement)."""
+    c = Counter()
+    if est_latex:
+        for nom in _CMD.findall(texte):
+            if nom in _REL_CMD:
+                c[_REL_CMD[nom]] += 1
+        for g in re.findall("[≤≥≠≈≃±∓÷→⇒]", texte):
+            c[_REL_GENRE.get(g, g)] += 1
+        return c, texte
+
+    def genre(m):
+        r = m.group()
+        c["←" if r.startswith("<-") and not r.endswith(">") else "↔" if r.startswith("<-") else
+          "→" if r.endswith(">") and "-" in r else _REL_GENRE.get(r, r)] += 1
+        return " "
+    return c, _REL_ORIGINE.sub(genre, texte)
+
+
+def _signes(texte, est_latex):
+    """((nb de +, nb de =), nb de signes moins, (nb de <, nb de >)). Original : lignes de traits, traits accolés,
+    traits d'union entre deux lettres et puces ignorés ; LaTeX : chaque trait compte."""
     t = "\n".join(l for l in texte.split("\n") if not re.fullmatch(r"[\s\-=_*—–]{3,}", l))
-    t = _DIGRAPHES.sub(" ", t)
-    tirets = "-−–—"
     moins = 0
-    for i, c in enumerate(t):
-        if c not in "-−–":
-            continue
-        av = t[i - 1] if i else " "
-        ap = t[i + 1] if i + 1 < len(t) else " "
-        if av in tirets or ap in tirets or (av.isalpha() and ap.isalpha()):
-            continue
-        moins += 1
+    for ligne in t.split("\n"):
+        debut = len(ligne) - len(ligne.lstrip())
+        for i, c in enumerate(ligne):
+            if c not in "-−–":
+                continue
+            if not est_latex:
+                av = ligne[i - 1] if i else " "
+                ap = ligne[i + 1] if i + 1 < len(ligne) else " "
+                if av in "-−–—" or ap in "-−–—" or (av.isalpha() and ap.isalpha()) or (i == debut and ap == " "):
+                    continue
+            moins += 1
     return (t.count("+"), t.count("=")), moins, (t.count("<"), t.count(">"))
 
 
@@ -292,7 +314,7 @@ def _commandes_ok(latex, texte, connus, bruts):
         if len(nom) == 1 and not nom.isalpha():
             if nom in _SURS_SIGNES:
                 continue
-        elif nom in _SURS:
+        elif nom in _SURS or nom in _REL_CMD:                     # relations : comptées par genre à part
             continue
         elif nom in _CMD_MOTS:
             if _CMD_MOTS[nom] not in connus:
@@ -316,16 +338,18 @@ def _commandes_ok(latex, texte, connus, bruts):
 
 def latex_fidele(lignes, texte_origine):
     """Fidélité du LaTeX au texte d'origine : commandes vérifiables, mots (≥ 2 lettres) du LaTeX présents dans l'origine,
-    nombres en multi-ensemble dans les deux sens (milliers ignorés), nombre de %, de +, de =, de − et de < >.
-    Retourne (True, "") ou (False, raison courte)."""
+    nombres en multi-ensemble dans les deux sens (milliers ignorés), relations par genre, nombre de %, de +, de =,
+    de − et de < >. Retourne (True, "") ou (False, raison courte)."""
     latex = "\n".join(lignes)
     texte = texte_origine or ""
     mots_l, nb_l = _jetons(latex, True)
     mots_o, nb_o = _jetons(texte, False)
     if not mots_o and not nb_o:
         return False, "texte d'origine vide ou sans mot ni nombre"
-    if re.search(r"(?<!\\)%", latex):
+    if re.search(r"(?<!\\)(?:\\\\)*%", latex):                    # % précédé d'un nombre pair de antislash : commentaire TeX
         return False, "% non échappé dans le LaTeX"
+    if _ASCII_LATEX.search(_CMD.sub(" ", latex)):
+        return False, "relation ou tiret ASCII non vérifiable dans le LaTeX"
     connus = {m.lower().replace("’", "'") for m in mots_o}
     raison = _commandes_ok(latex, texte, connus, set(mots_o))
     if raison:
@@ -348,9 +372,14 @@ def latex_fidele(lignes, texte_origine):
         if cl[k] != co[k]:
             v = k[1] if k[0] == "n" else k[2][:-3] + k[1] + k[2][-3:]
             return False, f"nombre en trop/en moins : {v} (LaTeX {tot_l[k]}, document {tot_o[k]})"
+    rl, _ = _relations(latex, True)
+    ro, texte_sans = _relations(texte, False)
+    for g in dict.fromkeys(list(rl) + list(ro)):
+        if rl[g] != ro[g]:
+            return False, f"relation {g} : LaTeX {rl[g]}, document {ro[g]}"
     if latex.count("%") != texte.count("%"):
         return False, "signes % différents"
-    sl, so = _signes(latex), _signes(texte)
+    sl, so = _signes(latex, True), _signes(texte_sans, False)
     if sl[0] != so[0]:
         return False, "signes + ou = différents"
     if sl[1] != so[1]:
