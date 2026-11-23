@@ -4,7 +4,7 @@
 
 **Goal:** Le convertisseur écrit, dans le corps de chaque leçon, un encadré `[!success]` avec la formule en LaTeX pour chaque formule et un encadré `[!info]` pour chaque notion définie, en mode diapositive comme en mode document, sans jamais retirer ni modifier le texte d'origine.
 
-**Architecture:** En mode diapositive, l'Agent Diapo (qui ne fait que désigner des blocs) reçoit deux rôles, `formule` et `concept` ; une nouvelle passe recadre chaque formule sur l'image de la diapositive et l'envoie à l'Agent Formules, qui n'avait encore jamais tourné. En mode document, une passe semblable part des zones que l'Agent Texte a marquées `formule`. Une seule fonction de rendu, partagée par les deux assembleurs, écrit l'encadré : LaTeX en tête, texte d'origine intact en dessous.
+**Architecture:** En mode diapositive, l'Agent Diapo (qui ne fait que désigner des blocs) reçoit deux rôles, `formule` et `concept` ; une nouvelle passe recadre chaque formule sur l'image de la diapositive et l'envoie à l'Agent Formules, qui n'avait encore jamais tourné. En mode document, une passe semblable part des zones que l'Agent Texte a marquées `formule`. Une seule fonction de rendu, partagée par les deux assembleurs, écrit l'encadré : le LaTeX seul, après vérification par script de sa fidélité au texte d'origine.
 
 **Tech Stack:** Python 3 (PyMuPDF, Pillow, PyYAML, jsonschema : déjà utilisés par le skill), sous-agents Claude Code décrits dans `programme/skill/SKILL.md`.
 
@@ -20,18 +20,21 @@
 
 ## Global Constraints
 
-- **Texte intact** (spec 7.7 point 3) : le texte d'origine des blocs ou de la zone reste dans la note, mot pour mot, à l'intérieur de l'encadré. Le LaTeX s'ajoute au-dessus ; il ne remplace rien.
-- **Forme d'un encadré de formule**, identique dans les deux modes :
+- **Forme d'un encadré de formule** (décision de Vincent du 23.11.2026, spec 7.7 point 3), identique dans les deux modes : **le LaTeX seul**, une ligne `$$…$$` par ligne de la formule ; le texte d'origine de la formule n'est plus dans la note.
   ```
   > [!success] <nom ou « Formule »>
-  > $$<latex>$$
-  >
-  > <texte d'origine, ligne par ligne>
+  > $$<ligne 1>$$
+  > $$<ligne 2>$$
   ```
-  `affichage: ligne` → `$<latex>$` ; formule non lisible (`lisible: false` ou `latex` vide) → la ligne LaTeX est remplacée par la capture `![[<fichier>]]` (règle `doute: capture` de la charte).
+  `affichage: ligne` → `$…$`.
+- **Une formule = un encadré** : toutes les lignes d'une même formule sur une diapositive (formule, exemple chiffré, lecture en mots) forment un seul élément `formule` et un seul encadré.
+- **Fidélité vérifiée par script** : le LaTeX n'est accepté que si chaque nombre et chaque mot d'au moins 2 lettres du LaTeX (hors commandes comme `\frac`, `\text`, `\times`) figurent dans le texte d'origine, et si chaque nombre du texte d'origine figure dans le LaTeX. Nombres comparés sans séparateur de milliers (`10'120` = `10120` = `10{,}120`).
+- **Formule refusée** (non lisible, LaTeX vide ou infidèle) : en mode diapositive, les blocs gardent leur rendu actuel mot pour mot, sans encadré, et le rapport la signale `a_verifier` ; en mode document, l'encadré contient la capture `![[<fichier>]]` de la zone (règle `doute: capture`).
+- **Texte d'origine conservé hors de la note** : `rapport_slides.json › formules[*].texte_origine` (diapositives), `rapport.json › formules[*].texte_origine` (documents).
+- **Le reste du texte reste intact** : tout bloc ou toute zone qui n'est pas une formule acceptée est recopié mot pour mot, comme aujourd'hui. Un encadré de notion entoure le texte d'origine sans le modifier.
 - **Nom** : jamais inventé. Le nom proposé par un agent n'est gardé que s'il figure mot pour mot (casse et espaces normalisés) dans le texte de la diapositive ou de la zone ; sinon « Formule » ou « Concept ».
 - **Encadré de notion** : `> [!info] <nom ou « Concept »>` autour du texte d'origine, mot pour mot.
-- Les délimiteurs `$` éventuels dans la réponse de l'agent sont retirés ; un LaTeX contenant un retour à la ligne est aplati sur une ligne.
+- Les délimiteurs `$` éventuels dans la réponse de l'agent sont retirés ; un LaTeX sur plusieurs lignes (retours à la ligne, ou double antislash) donne une ligne `$$…$$` par ligne non vide.
 - Une diapositive dont la structure est rejetée par le garde-fou retombe sur le rendu linéaire actuel : aucune perte de texte, aucun encadré.
 - Fichiers du skill modifiés seulement dans `programme/skill/`. La copie de référence (artifact « Convertisseur Obsidian fichiers ») n'est publiée qu'à la tâche 8, avec l'accord de Vincent, selon la section « Maintenance du programme » de `SKILL.md`.
 - Les PDF réels (`tests/pdf_reels/`) restent hors dépôt ; les tests committés fonctionnent sans eux et font les vérifications supplémentaires s'ils sont présents.
@@ -41,8 +44,8 @@
 ## Review Focus
 
 1. Formule dessinée en image, sans aucun bloc de texte (supports d'AFI) : l'Agent Diapo ne peut pas la désigner. Rien ne doit casser ; la diapositive garde son rendu actuel. Limite connue, notée dans la charte (tâche 7). Test en tâche 3 (diapositive sans élément `formule`).
-2. L'Agent Diapo marque `formule` un bloc qui contient aussi des phrases ordinaires : tout le texte du bloc reste mot pour mot dans l'encadré. Test en tâche 5.
-3. L'Agent Formules renvoie `"$$ROE = …$$"`, ou un LaTeX sur deux lignes : délimiteurs retirés, une seule ligne. Test en tâche 4.
+2. L'Agent Diapo ou l'Agent Texte marque `formule` un bloc qui contient aussi une phrase ordinaire : la vérification de fidélité échoue (nombres ou mots manquants), le texte reste mot pour mot ou la capture le montre. Test en tâches 4 et 5.
+3. L'Agent Formules renvoie `"$$ROE = …$$"`, ou un LaTeX sur trois lignes : délimiteurs retirés, trois lignes `$$…$$` dans un seul encadré. Test en tâches 1 et 4.
 4. Nom proposé absent de la diapositive (« Formule de DuPont » alors que la diapositive écrit « Return on Equity (ROE) ») : titre « Formule ». Test en tâche 4.
 5. Structure rejetée par le garde-fou des mots : la diapositive retombe sur le rendu linéaire, la note contient tous les mots, `structure_diapos.json` le signale. Test en tâche 3.
 
@@ -56,8 +59,9 @@
 
 **Interfaces:**
 - Produces: `assemble.nom_verifie(nom: str | None, texte: str, defaut: str) -> str` : `nom` nettoyé (une ligne, 80 caractères au plus) s'il figure dans `texte` après normalisation (minuscules, espaces multiples réduits, gras `**` retiré) ; sinon `defaut`.
-- Produces: `assemble.latex_propre(latex: str | None) -> str` : retire les délimiteurs `$`/`$$` de début et de fin, aplatit les retours à la ligne en espaces ; `""` si vide.
-- Produces: `assemble.encadre_formule(nom: str, f: dict | None, texte_origine: str, capture: str | None = None) -> str` : l'encadré décrit dans Global Constraints. `f` = sortie de l'Agent Formules pour cette zone (`{"lisible", "latex", "affichage", "nom"}`) ou `None`. Sans `f` : encadré avec le texte d'origine seul. `lisible` et LaTeX non vide : ligne LaTeX (`$$…$$`, ou `$…$` si `affichage == "ligne"`), ligne vide, texte d'origine. Sinon, si `capture` : `![[capture]]`, ligne vide, texte d'origine. Construit avec `callout("success", nom, corps)` existant.
+- Produces: `assemble.latex_lignes(latex: str | None) -> list[str]` : découpe sur les retours à la ligne et sur le double antislash, retire les délimiteurs `$`/`$$` de chaque ligne, retire les lignes vides.
+- Produces: `assemble.latex_fidele(lignes: list[str], texte_origine: str) -> tuple[bool, str]` : la règle « Fidélité vérifiée par script » ; retourne `(True, "")` ou `(False, <raison courte : « mot absent du document : xxx », « nombre absent du LaTeX : 640 »>)`.
+- Produces: `assemble.encadre_formule(nom: str, f: dict | None, texte_origine: str, capture: str | None = None) -> tuple[str | None, str]` : `f` = sortie de l'Agent Formules (`{"lisible", "latex", "affichage", "nom"}`) ou `None`. Retourne `(encadré, "")` si `f` est lisible et fidèle (LaTeX seul, forme des Global Constraints, via `callout("success", nom, corps)` existant) ; sinon `(encadré contenant la seule ligne "![[capture]]", raison)` si `capture` est donné ; sinon `(None, raison)` : l'appelant garde alors son rendu mot pour mot.
 
 - [ ] **Step 1 : écrire les vérifications**
 
@@ -66,20 +70,28 @@ import assemble
 verif("nom présent", assemble.nom_verifie("Return on  Equity (ROE)", "LE PLAN\n**Return on Equity (ROE)**\nROE = …", "Formule") == "Return on Equity (ROE)")
 verif("nom absent → défaut", assemble.nom_verifie("Formule de DuPont", "Return on Equity (ROE)", "Formule") == "Formule")
 verif("nom vide → défaut", assemble.nom_verifie(None, "x", "Concept") == "Concept")
-verif("délimiteurs retirés", assemble.latex_propre("$$ROE = \\frac{a}{b}$$") == "ROE = \\frac{a}{b}")
-verif("LaTeX aplati", assemble.latex_propre("a =\n b") == "a = b")
-f = {"lisible": True, "latex": "$$ROE = \\frac{NI}{S}$$", "affichage": "bloc", "nom": None}
-e = assemble.encadre_formule("Formule", f, "ROE = Net Income\n------\nSales")
-verif("encadré bloc", e == "> [!success] Formule\n> $$ROE = \\frac{NI}{S}$$\n>\n> ROE = Net Income\n> ------\n> Sales")
-verif("encadré en ligne", "> $x$\n" in assemble.encadre_formule("F", {"lisible": True, "latex": "x", "affichage": "ligne"}, "x"))
-verif("non lisible → capture", assemble.encadre_formule("F", {"lisible": False, "latex": None}, "abc", "C_formule_p19_f01.png") == "> [!success] F\n> ![[C_formule_p19_f01.png]]\n>\n> abc")
-verif("sans sortie d'agent", assemble.encadre_formule("Formule", None, "abc") == "> [!success] Formule\n> abc")
+ORIG = "Net Income Sales Assets\nROE = ------- * ------ * ---------\nSales Assets Shareholders' Equity\n640 10'120 3'996\nROE = ---- * ------ * ------ = 22.5%\n10'120 3'996 2'886"
+L1 = "ROE = \\frac{\\text{Net Income}}{\\text{Sales}} \\times \\frac{\\text{Sales}}{\\text{Assets}} \\times \\frac{\\text{Assets}}{\\text{Shareholders' Equity}}"
+L2 = "ROE = \\frac{640}{10'120} \\times \\frac{10'120}{3'996} \\times \\frac{3'996}{2'886} = 22.5\\%"
+verif("lignes et délimiteurs", assemble.latex_lignes("$$" + L1 + "$$\n\n$$" + L2 + "$$") == [L1, L2])
+verif("fidèle", assemble.latex_fidele([L1, L2], ORIG) == (True, ""))
+verif("mot ajouté refusé", assemble.latex_fidele([L1.replace("Net Income", "Net Profit"), L2], ORIG)[0] is False)
+verif("nombre oublié refusé", assemble.latex_fidele([L1], ORIG)[0] is False)        # 640, 22.5… absents du LaTeX
+verif("séparateur de milliers toléré", assemble.latex_fidele([L1, L2.replace("10'120", "10{,}120")], ORIG)[0] is True)
+f = {"lisible": True, "latex": L1 + "\n" + L2, "affichage": "bloc", "nom": None}
+e, raison = assemble.encadre_formule("Return on Equity (ROE)", f, ORIG)
+verif("encadré : LaTeX seul, deux lignes", e == "> [!success] Return on Equity (ROE)\n> $$" + L1 + "$$\n> $$" + L2 + "$$" and raison == "")
+verif("texte d'origine absent de l'encadré", "-------" not in e)
+verif("en ligne", assemble.encadre_formule("F", {"lisible": True, "latex": "x = 2", "affichage": "ligne"}, "x = 2")[0] == "> [!success] F\n> $x = 2$")
+verif("non lisible sans capture", assemble.encadre_formule("F", {"lisible": False, "latex": None}, "abc")[0] is None)
+verif("non lisible avec capture", assemble.encadre_formule("F", {"lisible": False, "latex": None}, "abc", "C_formule_p19_f01.png")[0] == "> [!success] F\n> ![[C_formule_p19_f01.png]]")
+verif("infidèle : raison donnée", "Profit" in assemble.encadre_formule("F", {"lisible": True, "latex": "ROE = \\text{Net Profit}"}, "ROE = Net Income")[1])
 ```
 
-(Ajuster les deux attentes exactes à la forme réelle produite par `callout()` si elle ajoute une ligne vide finale : la lire d'abord, et garder la structure titre / LaTeX / ligne `>` / texte.)
+(Ajuster les attentes exactes à la forme réelle produite par `callout()` si elle ajoute une ligne vide finale : la lire d'abord, et garder la structure titre / lignes LaTeX.)
 
 - [ ] **Step 2 : lancer, vérifier l'échec** — Run: `python tests/essai_convertisseur.py` — Expected: `AttributeError: module 'assemble' has no attribute 'nom_verifie'`.
-- [ ] **Step 3 : implémenter les trois fonctions dans `assemble.py`.**
+- [ ] **Step 3 : implémenter les quatre fonctions dans `assemble.py`.**
 - [ ] **Step 4 : lancer, vérifier la réussite.**
 - [ ] **Step 5 : commit** — « Convertisseur : rendu partagé d'un encadré de formule ».
 
@@ -97,7 +109,7 @@ verif("sans sortie d'agent", assemble.encadre_formule("Formule", None, "abc") ==
 - Produces dans le schéma : `role` ∈ `[titre, sous_titre, paragraphe, liste, grille, retirer, formule, concept]` ; nouveau champ facultatif `nom: {type: [string, "null"], maxLength: 80}` sur un élément.
 - Produces dans `valide_json.valider_lot` : un élément `formule` ou `concept` doit avoir `blocs` non vide ; `nom` n'est permis que sur ces deux rôles ; la règle « chaque bloc exactement une fois » compte leurs `blocs` (déjà le cas, à vérifier par le test).
 - Produces dans `agents/diapo.md`, règle 3, deux rôles de plus et une règle 7 :
-  - `formule` : les blocs qui forment **une** formule ou une égalité de calcul (numérateur, barre de fraction dessinée en tirets, dénominateur, signe `=`, résultat chiffré). Un élément par formule ; un exemple chiffré de la même formule est un autre élément `formule`. Dans le doute entre formule et simple phrase contenant un `=`, choisis `paragraphe`.
+  - `formule` : les blocs qui forment **une** formule ou une égalité de calcul (numérateur, barre de fraction dessinée en tirets, dénominateur, signe `=`, résultat chiffré). **Un seul élément par formule** : la formule, son exemple chiffré et sa lecture en mots, quand ils se suivent sur la diapositive, vont dans le même élément, blocs dans l'ordre de lecture. N'y mets aucun bloc de phrase ordinaire. Dans le doute entre formule et simple phrase contenant un `=`, choisis `paragraphe`.
   - `concept` : les blocs où le document **définit** une notion (« X : … », « X désigne … », « Définition », terme suivi de sa définition). `nom` = le terme défini, **copié tel qu'écrit** dans un des blocs ou dans le titre ; `null` si aucun terme net.
   - Règle 7 : « `nom` est le seul texte que tu écris, et seulement pour `concept` : il doit figurer mot pour mot sur la diapositive. Pour `formule`, laisse `nom` à `null` : il sera lu par un autre agent. »
 
@@ -128,8 +140,8 @@ verif("bloc oublié toujours refusé", erreurs({"zones": [{"zone": "p19", "eleme
 - Produces: `besoin_structure(d)` retient toute diapositive non scannée, non masquée, qui a au moins **2 blocs** (les autres conditions actuelles — blocs côte à côte, bloc court — ne sont plus nécessaires, mais restent suffisantes).
 - Produces: `rendu_structure(elements, blocs, formules=None, titre_diapo="")` (deux paramètres facultatifs ; valeur de retour inchangée `(titre, corps, retires)`) :
   - `concept` : `callout("info", assemble.nom_verifie(e.get("nom"), <texte de tous les blocs de la diapositive + titre>, "Concept"), <texte des blocs de l'élément, dans l'ordre, mot pour mot>)` ;
-  - `formule` : `assemble.encadre_formule(<nom>, <f>, <texte des blocs>, <capture>)` où `f = (formules or {}).get(<id de l'élément>)` ; l'identifiant et la capture sont définis en tâche 4 (dans cette tâche, `formules=None` → encadré avec le texte seul et le titre « Formule »).
-- Produces: le garde-fou de `appliquer_structure` compare les mots des blocs non retirés aux mots du rendu **débarrassé** des lignes de titre d'encadré (`> [!…] …`), des lignes LaTeX (`> $…$`, `> $$…$$`), des lignes de capture (`> ![[…]]`) et du préfixe `>`. Écrire pour cela `mots_du_rendu(corps: list[str]) -> Counter` et l'utiliser à la place du calcul actuel.
+  - `formule` : `encadre, raison = assemble.encadre_formule(<nom>, <f>, <texte des blocs>)` où `f = (formules or {}).get(<id de l'élément>)` (identifiant défini en tâche 4). Si `encadre` est `None` (pas de sortie d'agent, ou formule refusée) : les blocs sont rendus comme des `paragraphe`, mot pour mot, sans encadré ; sinon l'encadré remplace ces blocs. `rendu_structure` retourne un quatrième élément, la liste `[{"id", "blocs", "accepte": bool, "raison", "texte_origine"}]` des formules de la diapositive (adapter les appelants).
+- Produces: le garde-fou de `appliquer_structure` compare les mots des blocs non retirés **et hors formule acceptée** aux mots du rendu **débarrassé** des lignes de titre d'encadré (`> [!…] …`), des lignes LaTeX (`> $…$`, `> $$…$$`), des lignes de capture (`> ![[…]]`) et du préfixe `>`. Écrire pour cela `mots_du_rendu(corps: list[str]) -> Counter` et l'utiliser à la place du calcul actuel.
 
 - [ ] **Step 1 : écrire les vérifications** (blocs faits à la main, format `{"md", "titre", "taille", "bbox"}` ; lire `ids_blocs` et la forme exacte attendue par `rendu_structure` avant d'écrire) :
 
@@ -138,10 +150,10 @@ blocs = {"b01": "LE PLAN (CYCLE) DE RENTABILITE", "b02": "**ROCE** : Bénéfice 
 els = [{"role": "titre", "blocs": ["b01"]}, {"role": "concept", "blocs": ["b02"], "nom": "ROCE"}, {"role": "formule", "blocs": ["b03", "b04", "b05", "b06"]}]
 titre, corps, ret = assemble_slides.rendu_structure(els, blocs)
 verif("notion en encadré bleu, texte intact", corps[0].startswith("> [!info] ROCE\n> **ROCE** : Bénéfice d'exploitation / Capitaux utilisés"))
-verif("formule sans LaTeX : encadré vert, texte intact", corps[1].startswith("> [!success] Formule\n") and all(m in corps[1] for m in ("ROE =", "Net Income", "--------", "Sales")))
+verif("formule sans sortie d'agent : texte mot pour mot, aucun encadré vert", not any("[!success]" in c for c in corps) and all(any(m in c for c in corps) for m in ("ROE =", "Net Income", "--------", "Sales")))
 els[1]["nom"] = "Rentabilité économique"            # absent de la diapositive
 verif("nom inventé → Concept", assemble_slides.rendu_structure(els, blocs)[1][0].startswith("> [!info] Concept\n"))
-verif("mots du rendu sans les lignes ajoutées", assemble_slides.mots_du_rendu(["> [!success] Mon nom\n> $$a = b$$\n>\n> ROE = x"]) == assemble_slides.mots_du_rendu(["ROE = x"]))
+verif("mots du rendu sans les lignes ajoutées", assemble_slides.mots_du_rendu(["> [!success] Mon nom\n> $$a = b$$", "> [!info] N\n> ROE = x"]) == assemble_slides.mots_du_rendu(["ROE = x"]))
 d = {"scannee": False, "blocs": [{"md": "T", "titre": True, "taille": 20, "bbox": [0, 0, 10, 10]}, {"md": "x", "titre": False, "taille": 10, "bbox": [0, 20, 10, 30]}]}
 verif("diapositive linéaire à 2 blocs envoyée à l'agent", assemble_slides.besoin_structure(d))
 ```
@@ -166,26 +178,27 @@ Plus un essai de `appliquer_structure` avec une structure qui oublie un mot (gar
 - Consumes: sorties validées de l'Agent Diapo (`charger()` → `s["agent_diapo"][uid]`), `contenu_diapos()`, `preparer_agents.recadrer(img, bbox, chemin, marge)` et `preparer_agents.consigne(agent, charte, entrees, dossier)` (importés comme `assemble`).
 - Produces: identifiant d'une formule de diapositive : `<uid>-f<NN>` (rang de l'élément `formule` dans la diapositive, à partir de 01), par exemple `p19-f01`.
 - Produces: `lots_formules(travail, source, chemin_charte) -> int` (commande `python assemble_slides.py --lots-formules $W "$F"`) : retire de `lots/index.json` et du disque les anciens lots `agent_formules` ; pour chaque élément `formule` d'une structure **acceptée**, calcule l'union des `bbox` de ses blocs, la convertit en pixels (× `ech` en PDF, telle quelle en PPTX), l'agrandit de 15 % de sa hauteur (16 px au moins) en haut et en bas et de 2 % de la largeur de la diapositive à gauche et à droite, bornée à l'image ; recadre l'image de l'unité vers `lots/agent_formules_NN/img/<id>.png` ; lots de 12 ; entrée `{"zone": id, "image": "img/<id>.png", "texte": <texte des blocs>, "contexte": <titre de la diapositive et sous-titres>}` ; `lot.json = {"agent": "agent_formules", "zones": [ids]}`. Retourne le nombre de formules. Écrit aussi `<travail>/formules_diapos.json` : `{id: {"uid", "blocs": [...], "bbox_px": [...]}}`.
-- Produces dans `main()` : `rendu_structure(..., formules=s["agent_formules"], titre_diapo=…)` ; nom = `assemble.nom_verifie(f.get("nom"), <texte de la diapositive>, "Formule")` ; pour une formule non lisible, la capture est le recadrage copié dans le dossier d'images de la note sous `{prefixe}_formule_{uid}_f{NN}.png` et référencée une seule fois.
-- Produces dans `rapport_slides.json` : `"formules": [{"id", "diapo", "lisible", "nom"}]`, `"concepts": <nombre>`.
-- Produces dans `agents/formules.md` : l'entrée contient maintenant `texte` (texte extrait) et `contexte` (titre de la diapositive ou de la section) ; règle 4 complétée : « `nom` : seulement s'il est écrit dans `texte` ou dans `contexte`, copié tel quel. » ; règle 6 nouvelle : « Une fraction dessinée avec une ligne de tirets est une fraction : écris `\frac{…}{…}`. Les libellés en mots restent des mots : `\text{Net Income}`. Ne calcule rien, ne simplifie rien. »
+- Produces dans `main()` : `rendu_structure(..., formules=s["agent_formules"], titre_diapo=…)` ; nom = `assemble.nom_verifie(f.get("nom"), <texte de la diapositive>, "Formule")`. Aucune capture en mode diapositive : une formule refusée garde ses blocs mot pour mot (l'image de la diapositive est déjà dans la note).
+- Produces dans `rapport_slides.json` : `"formules": [{"id", "diapo", "accepte", "a_verifier": <raison ou "">, "nom", "texte_origine"}]`, `"concepts": <nombre>`.
+- Produces dans `agents/formules.md` : l'entrée contient maintenant `texte` (texte extrait) et `contexte` (titre de la diapositive ou de la section) ; règle 4 complétée : « `nom` : seulement s'il est écrit dans `texte` ou dans `contexte`, copié tel quel. » ; règle 6 nouvelle : « Une fraction dessinée avec une ligne de tirets est une fraction : écris `\frac{…}{…}`. Les libellés en mots restent des mots : `\text{Net Income}`. Ne calcule rien, ne simplifie rien, n'ajoute aucun mot ni aucun nombre. » ; règle 7 nouvelle : « Si l'image contient plusieurs lignes de la même formule (formule, exemple chiffré, lecture en mots), écris une ligne de LaTeX par ligne, séparées par un retour à la ligne, dans l'ordre. »
 
-- [ ] **Step 1 : écrire les vérifications** — essai de bout en bout sans IA sur `tests/pdf_reels/cs_seance10.pdf` (sauté avec un message si le fichier est absent) : lancer les étapes scriptées de `SKILL.md` étape 2 bis dans un dossier de travail temporaire (inventaire, `preparer_agents.py`, `--lots`, `--lots-diapo`), écrire soi-même le `sortie.json` de chaque lot (pour les lots `agent_diapo` : chaque diapositive en `titre` + un `paragraphe` par bloc, sauf la diapositive 19 où les blocs de la première égalité « ROE = Net Income / Sales * … » forment un élément `formule` ; pour tout autre lot de l'index : une sortie minimale valide), puis :
+- [ ] **Step 1 : écrire les vérifications** — essai de bout en bout sans IA sur `tests/pdf_reels/cs_seance10.pdf` (sauté avec un message si le fichier est absent) : lancer les étapes scriptées de `SKILL.md` étape 2 bis dans un dossier de travail temporaire (inventaire, `preparer_agents.py`, `--lots`, `--lots-diapo`), écrire soi-même le `sortie.json` de chaque lot (pour les lots `agent_diapo` : chaque diapositive en `titre` + un `paragraphe` par bloc, sauf la diapositive 19 où tous les blocs des trois égalités « ROE = … » forment un seul élément `formule` ; pour tout autre lot de l'index : une sortie minimale valide), puis :
 
 ```python
 n = assemble_slides.lots_formules(W, PDF, CHARTE)
 verif("une formule trouvée", n == 1 and os.path.isfile(os.path.join(W, "lots", "agent_formules_01", "img", "p19-f01.png")))
 im = Image.open(...); verif("recadrage plus large que haut, dans la diapositive", im.width > im.height and im.width <= 1700)
-ecrire_sortie("agent_formules_01", {"zones": [{"zone": "p19-f01", "lisible": True, "latex": "$$ROE = \\frac{\\text{Net Income}}{\\text{Sales}}$$", "affichage": "bloc", "nom": "Return on Equity (ROE)"}]})
+ecrire_sortie("agent_formules_01", {"zones": [{"zone": "p19-f01", "lisible": True, "latex": L1 + "\n" + L2 + "\n" + L3, "affichage": "bloc", "nom": "Return on Equity (ROE)"}]})   # L1, L2 de la tâche 1 ; L3 = lecture en trois ratios, mots de la diapositive
 # valide_json puis assemblage complet
 note = lire_note_du_zip()
-verif("encadré vert nommé d'après la diapositive", "> [!success] Return on Equity (ROE)\n> $$ROE = \\frac{\\text{Net Income}}{\\text{Sales}}$$" in note)
-verif("texte d'origine intact dans l'encadré", "Net Income" in bloc_de_l_encadre and "Sales" in bloc_de_l_encadre)
-verif("aucun mot perdu sur la diapositive 19", mots_diapo19_avant == mots_diapo19_apres_sans_lignes_ajoutees)
-verif("rapport", rapport["formules"] == [{"id": "p19-f01", "diapo": 19, "lisible": True, "nom": "Return on Equity (ROE)"}])
+verif("un seul encadré vert, nommé d'après la diapositive, trois lignes", note.count("[!success]") == 1 and "> [!success] Return on Equity (ROE)\n> $$" + L1 + "$$\n> $$" + L2 + "$$\n> $$" + L3 + "$$" in note)
+verif("plus de tirets sur la diapositive 19", "------" not in section_diapo_19)
+verif("le reste de la diapositive 19 est intact", "LE PLAN (CYCLE) DE RENTABILITE" in section_diapo_19)
+verif("aucune autre diapositive n'a changé", sections_hors_19_avant == sections_hors_19_apres)
+verif("rapport", rapport["formules"][0]["id"] == "p19-f01" and rapport["formules"][0]["accepte"] is True and "640" in rapport["formules"][0]["texte_origine"])
 ```
 
-Puis deux variantes : `nom: "Formule de DuPont"` → titre « Formule » (Review Focus 4) ; `lisible: false` → `![[…_formule_p19_f01.png]]` présent une fois et fichier dans le ZIP.
+Puis trois variantes : `nom: "Formule de DuPont"` → titre « Formule » (Review Focus 4) ; `lisible: false` → aucun encadré, les blocs de la diapositive 19 mot pour mot comme avant la modification, `rapport["formules"][0]["accepte"] is False` ; LaTeX avec un nombre faux (`641` au lieu de `640`) → même repli, `a_verifier` cite le nombre (Review Focus 2).
 
 - [ ] **Step 2 : lancer, vérifier l'échec** (`lots_formules` inexistant).
 - [ ] **Step 3 : implémenter `lots_formules`, la commande, le rendu dans `main()`, le rapport et la consigne.**
@@ -203,7 +216,9 @@ Puis deux variantes : `nom: "Formule de DuPont"` → titre « Formule » (Review
 
 **Interfaces:**
 - Produces: `python preparer_agents.py --formules $W` : lit les sorties validées de l'Agent Texte ; pour chaque zone dont un bloc porte `callout.type == "formule"`, recadre `z["bbox"]` (marge 8) et crée des lots `agent_formules` (12 par lot, identifiant = identifiant de la zone, entrée `{"zone", "image", "texte": z["texte_natif"] ou texte de l'agent, "contexte": titre de section le plus proche s'il est connu, sinon ""}`) ; retire d'abord les anciens lots `agent_formules` de l'index. Imprime le nombre de formules.
-- Produces dans `assemble.py` l. 503-509 : pour `callout.type == "formule"`, `f = s["agent_formules"].get(zid)` ; nom = `nom_verifie(f["nom"], t, <titre actuel de l'Agent Texte après la règle du titre générique>)` si `f` existe, sinon comportement actuel ; écriture par `encadre_formule(nom, f, t, capture)` ; capture (formule non lisible) = recadrage de la zone enregistré sous `{prefixe}_formule_p{page}_{n}.png` dans le dossier d'images, référencé une fois. Les encadrés `concept` et `point_cle` ne changent pas.
+- Produces dans `assemble.py` l. 503-509 : pour `callout.type == "formule"`, `f = s["agent_formules"].get(zid)` ; nom = `nom_verifie(f["nom"], t, <titre actuel de l'Agent Texte après la règle du titre générique>)` si `f` existe, sinon comportement actuel ; écriture par `encadre_formule(nom, f, t, capture)` avec `capture` = recadrage de la zone enregistré sous `{prefixe}_formule_p{page}_{n}.png` dans le dossier d'images (fichier créé et référencé seulement si la formule est refusée). Sans sortie d'Agent Formules pour la zone : comportement actuel inchangé (encadré avec le texte brut). Les encadrés `concept` et `point_cle` ne changent pas.
+- Produces: `rapport.json › formules: [{"zone", "page", "accepte", "a_verifier", "nom", "texte_origine"}]`. `controle.py` (boucle du texte mot à mot, l. 513-552) saute les zones listées dans `rapport["formules"]` qui ont un encadré LaTeX ou une capture, et vérifie à la place que la capture éventuelle existe et est référencée une fois.
+- Modify aussi : `programme/skill/scripts/controle.py`.
 
 - [ ] **Step 1 : écrire les vérifications** — essai sur un dossier de travail fabriqué : un `inventaire.json` minimal d'une unité avec deux zones texte (une phrase, puis « WACC = E/V × rE + D/V × rD × (1 − t) »), une image d'unité blanche, des sorties `agent_texte` marquant la seconde zone `callout: {type: "formule", titre: "WACC"}` (lire le schéma `agent_texte` de la charte pour la forme exacte), puis :
 
@@ -211,11 +226,12 @@ Puis deux variantes : `nom: "Formule de DuPont"` → titre « Formule » (Review
 verif("lot de formule créé", lots_formules_document(W) == 1 and os.path.isfile(<crop>))
 ecrire_sortie(..., {"zones": [{"zone": zid, "lisible": True, "latex": "WACC = \\frac{E}{V} r_E + \\frac{D}{V} r_D (1-t)", "affichage": "bloc", "nom": "WACC"}]})
 note = assembler(W)
-verif("LaTeX au-dessus du texte intact", "> [!success] WACC\n> $$WACC = \\frac{E}{V} r_E + \\frac{D}{V} r_D (1-t)$$\n>\n> WACC = E/V × rE + D/V × rD × (1 − t)" in note)
-verif("contrôle : aucun texte manquant", "texte_manquant" not in json.dumps(controle(W)))
+verif("LaTeX seul dans l'encadré", "> [!success] WACC\n> $$WACC = \\frac{E}{V} r_E + \\frac{D}{V} r_D (1-t)$$" in note and "E/V × rE" not in note)
+verif("contrôle : aucun texte manquant pour la zone de formule", "texte_manquant" not in json.dumps(controle(W)))
+verif("texte d'origine dans le rapport", "E/V" in rapport["formules"][0]["texte_origine"])
 ```
 
-et sans sortie d'Agent Formules : la note est identique à celle d'avant la modification (non-régression). Review Focus 2 : la zone marquée `formule` contient aussi une phrase → la phrase est dans l'encadré, mot pour mot.
+et sans sortie d'Agent Formules : la note est identique à celle d'avant la modification (non-régression). Formule refusée (LaTeX infidèle) : l'encadré contient `![[…_formule_p1_1.png]]`, le fichier existe, il est référencé une fois. Review Focus 2 : la zone marquée `formule` contient aussi une phrase avec un nombre que le LaTeX ne reprend pas → refus, capture, et `a_verifier` dans le rapport.
 
 - [ ] **Step 2 : lancer, vérifier l'échec.**
 - [ ] **Step 3 : implémenter.**
@@ -233,7 +249,7 @@ et sans sortie d'Agent Formules : la note est identique à celle d'avant la modi
 - [ ] **Step 1 : `SKILL.md`, mode diapositive** — entre l'étape Agent Diapo (l. 77) et l'assemblage (l. 78) : `python assemble_slides.py --lots-formules $W "$F"` ; s'il imprime un nombre > 0, lancer les sous-agents sur les lots `agent_formules` (même phrase de lancement que les autres lots), puis `valide_json.py`.
 - [ ] **Step 2 : `SKILL.md`, mode document** — après la validation de l'Agent Texte (étape 5) : `python preparer_agents.py --formules $W`, sous-agents, `valide_json.py`, avant l'étape 6.
 - [ ] **Step 3 : `SKILL.md`, listes de fichiers** — ajouter `agents/diapo.md` aux fichiers lus à l'étape 1 (source A et source B) et corriger les comptes (« 8 consignes », « 19 fichiers »).
-- [ ] **Step 4 : charte** — `formules:` : ajouter `forme_encadre: "LaTeX en tête, ligne vide, texte d'origine mot pour mot"`, `nom: "seulement s'il figure sur la diapositive ou dans la zone, vérifié par script ; sinon « Formule »"`, `limite_connue: "formule dessinée en image sans bloc de texte : non détectée en mode diapositive"` ; `diaporama.regles` : une ligne sur les rôles `formule` et `concept` et sur l'envoi de toutes les diapositives natives d'au moins 2 blocs à l'Agent Diapo.
+- [ ] **Step 4 : charte** — `formules:` : ajouter `forme_encadre: "LaTeX seul, une ligne par ligne de la formule ; texte d'origine conservé dans le rapport ; fidélité vérifiée par script (mots et nombres)"`, `nom: "seulement s'il figure sur la diapositive ou dans la zone, vérifié par script ; sinon « Formule »"`, `limite_connue: "formule dessinée en image sans bloc de texte : non détectée en mode diapositive"` ; `diaporama.regles` : une ligne sur les rôles `formule` et `concept` et sur l'envoi de toutes les diapositives natives d'au moins 2 blocs à l'Agent Diapo.
 - [ ] **Step 5 : défaut D39** — entrée `D39_formules_et_notions_absentes_des_diapositives` au format des entrées D37/D38 (`constate` : « 2026-11-23 — CS_2026 Séance 10, diapositive 19 : la décomposition du ROE sort en lignes de tirets, aucun encadré ; l'Agent Formules n'a jamais été lancé dans aucun mode », `statut: "corrige"`, `corrige_le`, `signature: "sans détecteur (controle.py ne tourne pas en mode diapositive) ; rapport_slides.json › formules et concepts"`, `correctif_document`, `correctif_programme` listant les fonctions touchées). Vérifier d'abord dans la référence publiée que D39 est libre (tâche 8).
 - [ ] **Step 6 : vérifier** — la charte se charge ; `python tests/essai_convertisseur.py` passe ; commit « Convertisseur : étapes formules dans SKILL.md, charte et défaut D39 ».
 
@@ -253,7 +269,7 @@ et sans sortie d'Agent Formules : la note est identique à celle d'avant la modi
 ### Task 8: Essai réel, puis publication de la référence (contrôleur, avec Vincent)
 
 - [ ] **Step 1 : conversion réelle de `CS_2026 Séance 10 Planification financière.pdf`** par le vrai convertisseur (depuis Brave ou en lançant `convertir.py` sur une fiche) ; relever durée et coût, à comparer aux conversions précédentes de ce type.
-- [ ] **Step 2 : vérifier dans la note** : diapositives 17, 18 et 19 (encadrés verts, LaTeX lisible dans Obsidian, texte d'origine en dessous, noms corrects) ; diapositive 9 (encadré bleu de la définition) ; aucune diapositive n'a perdu de texte (`structure_diapos.json` : nombre de structures rejetées) ; `rapport_slides.json › formules`.
+- [ ] **Step 2 : vérifier dans la note** : diapositives 17, 18 et 19 (un encadré vert par formule, LaTeX lisible dans Obsidian, plus de lignes de tirets, noms corrects ; formules refusées listées dans `rapport_slides.json › formules` avec leur raison) ; diapositive 9 (encadré bleu de la définition) ; aucune diapositive n'a perdu de texte (`structure_diapos.json` : nombre de structures rejetées) ; `rapport_slides.json › formules`.
 - [ ] **Step 3 : montrer le résultat à Vincent** et corriger la consigne de l'Agent Diapo ou de l'Agent Formules si des formules sont manquées ou sur-détectées.
 - [ ] **Step 4 : publication** — avec l'accord explicite de Vincent : suivre « Maintenance du programme » de `SKILL.md` (relire la référence, comparer, rebaser si elle a bougé, vérifier le numéro D39, publier l'artifact). Les documents du projet claude.ai (`claude/skill/`, `claude/Pipeline_conversion_Obsidian.md`) ne sont pas accessibles depuis cette session : donner à Vincent la liste exacte des fichiers à y reporter.
 - [ ] **Step 5 : second essai sur un support d'AFI** fourni par Vincent, pour mesurer la limite connue (formules en image) et décider de la suite.
