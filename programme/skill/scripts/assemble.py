@@ -205,6 +205,86 @@ def callout(type_, titre, corps):
     return "\n".join(lignes)
 
 
+# ───────────── encadré de formule (partagé par les assemblages diapositives et documents) ─────────────
+def nom_verifie(nom, texte, defaut):
+    """Nom proposé par un agent : gardé (nettoyé) seulement s'il figure dans `texte` (casse, espaces et gras ignorés)."""
+    propre = " ".join((nom or "").replace("**", "").split())[:80].strip()
+    if not propre:
+        return defaut
+    norm = " ".join((texte or "").replace("**", "").lower().split())
+    return propre if propre.lower() in norm else defaut
+
+
+def latex_lignes(latex):
+    """LaTeX de l'agent → lignes sans délimiteurs `$`, découpé sur les retours à la ligne et le double antislash."""
+    lignes = []
+    for l in re.split(r"\\\\|\r?\n", latex or ""):
+        l = re.sub(r"(?<!\\)\$+", "", l).strip()
+        if l:
+            lignes.append(l)
+    return lignes
+
+
+_MOT = re.compile(r"[^\W\d_]+(?:['’][^\W\d_]+)*")
+_NOMBRE = re.compile(r"\d+(?:[.,]\d+)?")
+_AMBIGU = re.compile(r"^\d{1,3}[.,]\d{3}$")
+
+
+def _jetons(texte, est_latex):
+    """(mots d'au moins 2 lettres, casse d'origine ; nombres, chacun en liste de lectures possibles)."""
+    t = texte
+    if est_latex:
+        t = re.sub(r"(?<=\d)(?:\{,\}|\\[,;! ])(?=\d)", "", t)   # {,} et espaces fines dans les nombres
+        t = re.sub(r"\\[A-Za-z]+|\\.", " ", t)                   # commandes (dont \% et \,)
+        t = t.replace("{", " ").replace("}", " ")
+    t = re.sub(r"(?<=\d)['’   ](?=\d)", "", t)   # séparateurs de milliers
+    t = re.sub(r"-{2,}", " ", t)                                  # traits de fraction du texte d'origine
+    mots = [m for m in _MOT.findall(t) if len(m) >= 2]
+    nombres = []
+    for n in _NOMBRE.findall(t):
+        if _AMBIGU.match(n):                                      # 10,120 : décimal ou milliers
+            nombres.append([n.replace(",", "."), re.sub(r"[.,]", "", n)])
+        else:
+            nombres.append([n.replace(",", ".")])
+    return mots, nombres
+
+
+def latex_fidele(lignes, texte_origine):
+    """Fidélité du LaTeX au texte d'origine : mots (≥ 2 lettres) du LaTeX présents dans l'origine,
+    nombres dans les deux sens (milliers ignorés). Retourne (True, "") ou (False, raison courte)."""
+    mots_l, nb_l = _jetons("\n".join(lignes), True)
+    mots_o, nb_o = _jetons(texte_origine or "", False)
+    connus = {m.lower().replace("’", "'") for m in mots_o}
+    for m in mots_l:
+        if m.lower().replace("’", "'") not in connus:
+            return False, f"mot absent du document : {m}"
+    vu_o = {a for alts in nb_o for a in alts}
+    vu_l = {a for alts in nb_l for a in alts}
+    for alts in nb_l:
+        if not any(a in vu_o for a in alts):
+            return False, f"nombre absent du document : {alts[-1]}"
+    for alts in nb_o:
+        if not any(a in vu_l for a in alts):
+            return False, f"nombre absent du LaTeX : {alts[-1]}"
+    return True, ""
+
+
+def encadre_formule(nom, f, texte_origine, capture=None):
+    """Encadré `[!success]` d'une formule : LaTeX seul si lisible et fidèle ; sinon la capture (si donnée), sinon None.
+    Retourne (encadré ou None, raison du refus ou "")."""
+    if not f or not f.get("lisible"):
+        raison = "formule non lisible"
+    else:
+        lignes = latex_lignes(f.get("latex"))
+        ok, raison = latex_fidele(lignes, texte_origine) if lignes else (False, "LaTeX vide")
+        if ok:
+            d = "$" if f.get("affichage") == "ligne" else "$$"
+            return callout("success", nom, "\n".join(d + l + d for l in lignes)), ""
+    if capture:
+        return callout("success", nom, f"![[{capture}]]"), raison
+    return None, raison
+
+
 # ───────────────────────── assemblage ─────────────────────────
 def main():
     ap = argparse.ArgumentParser()
