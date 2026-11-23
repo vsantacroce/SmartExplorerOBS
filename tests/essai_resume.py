@@ -882,5 +882,156 @@ verif("I1 : pid vivant → inchangé", commun.lire_fiche(CFG_R, "20261123-140000
 verif("I1 : sans pid → inchangé", commun.lire_fiche(CFG_R, "20261123-140000-0003")["contenu_etat"] == "en_cours"
       and "contenu_erreur" not in commun.lire_fiche(CFG_R, "20261123-140000-0003"))
 
+# ═════════════ Tâche 4 : Placer — Repères, propriétés du résumé, envoi sans résumé ═════════════
+import yaml  # noqa: E402
+import placer as placer_mod  # noqa: E402
+
+DEPOT_R = os.path.join(VAULT_R, "SmartExplorer")
+
+
+def placee(nom):
+    with open(os.path.join(DEPOT_R, nom + ".md"), "rb") as fh:
+        return fh.read()
+
+
+def entete_yaml(octets):
+    t = octets.decode("utf-8").replace("\r\n", "\n")
+    fin = t.index("\n---", 3)
+    return yaml.safe_load(t[4:fin]), t[fin + 4:]
+
+
+def partie_resume_de(texte):
+    return texte[texte.index(resumer.MARQUE_RESUME):] if resumer.MARQUE_RESUME in texte else ""
+
+
+def instantane(*racines):
+    """Tous les fichiers (chemin → octets) sous les racines données."""
+    vu = {}
+    for rac in racines:
+        for base, _, fichiers in os.walk(rac):
+            for x in fichiers:
+                with open(os.path.join(base, x), "rb") as fh:
+                    vu[os.path.join(base, x)] = fh.read()
+    return vu
+
+
+# 1. résumé prêt + étiquettes du menu
+r = appel({"action": "placer", "id": fr["id"], "nom": "Cours cas", "cours": "MAS1_IA", "ouvrir": False,
+           "etiquettes": {"nature": "cas", "seance": "4", "sujets": ['A "x"', "B: y", " ", "C"]}})
+verif("Placer : résumé prêt + étiquettes → placée", r.get("ok"), r)
+p1 = placee("Cours cas") if r.get("ok") else b"---\n---\n"
+try:
+    y1, corps1 = entete_yaml(p1)
+except Exception as e:  # noqa: BLE001
+    y1, corps1 = {"erreur": str(e)}, ""
+y1 = y1 if isinstance(y1, dict) else {}
+verif("Placer : en-tête YAML valide, nature et séance", y1.get("nature") == "cas"
+      and y1.get("seance") == "4" and y1.get("cours") == "MAS1_IA" and "date_seance" not in y1, y1)
+verif("Placer : sujets en liste de 3 (guillemets et deux-points sûrs)", y1.get("sujets") == ["A 'x'", "B: y", "C"], y1)
+t1 = p1.decode("utf-8")
+verif("Placer : nature et séance écrites entre guillemets", '\nnature: "cas"' in t1.replace("\r", "")
+      and '\nseance: "4"' in t1.replace("\r", ""), t1[:400])
+verif("Placer : ligne Repères complète, dans la partie Résumé seulement",
+      corps1.count("> **Repères :**") == 1
+      and "> **Repères :** MAS1_IA · séance 4 · cas\n" in partie_resume_de(corps1)
+      and "> **Question traitée :** Question de test ?" in partie_resume_de(corps1), corps1[-700:])
+verif("Placer : fins de ligne non mélangées", t1.count("\r\n") in (0, t1.count("\n")), (t1.count("\r\n"), t1.count("\n")))
+
+# 2. résumé prêt, étiquettes invalides : valeurs du résumé
+fr2, _ = envoyer_pdf()
+r = appel({"action": "placer", "id": fr2["id"], "nom": "Cours deux", "cours": "MAS1_IA", "ouvrir": False,
+           "etiquettes": {"nature": "roman", "seance": "4b"}})
+y2, corps2 = entete_yaml(placee("Cours deux")) if r.get("ok") else ({}, "")
+verif("Placer : valeurs du résumé (nature, sujets), étiquettes invalides ignorées", r.get("ok") and y2.get("nature") == "cours"
+      and y2.get("sujets") == ["Test"] and "seance" not in y2
+      and "> **Repères :** MAS1_IA · cours\n" in corps2, (r, y2, corps2[-500:]))
+
+# 3. résumé en erreur, Envoyer normal : Repères complétée, « Résumé indisponible » gardé
+r = appel({"action": "placer", "id": fe["id"], "nom": "Cours erreur", "cours": "MAS1_IA", "ouvrir": False})
+y3, corps3 = entete_yaml(placee("Cours erreur")) if r.get("ok") else ({}, "")
+verif("Placer : résumé en erreur → placé, Repères = cours, aucune propriété du résumé", r.get("ok")
+      and "> **Repères :** MAS1_IA\n" in corps3 and "> Résumé indisponible : Claude Code a échoué (code 1)" in corps3
+      and not {"nature", "seance", "sujets", "date_seance"} & set(y3), (r, y3, corps3[-400:]))
+
+# 4. résumé en cours : refus sans « sans_resume », rien d'écrit ; puis Envoyer sans résumé
+SIMPLE = re.sub(r"^!\[\[.*\]\]\n\n", "", DIAPOS, flags=re.M)
+
+
+def fiche_prete(ident, md, **champs):
+    os.makedirs(os.path.join(ARRIVEE_R, ident, "livraison"))
+    with open(os.path.join(ARRIVEE_R, ident, "livraison", "Leçon.md"), "w", encoding="utf-8", newline="") as fh:
+        fh.write(md)
+    commun.ecrire_fiche(CFG_R, dict({"id": ident, "etat": "prete", "type": "pdf", "nom_fichier": "x.pdf",
+                                     "essai": "e"}, **champs))
+
+
+ic = "20261123-150000-0001"
+fiche_prete(ic, SIMPLE, contenu_etat="en_cours")
+avant = instantane(VAULT_R, os.path.join(ARRIVEE_R, ic))
+r = appel({"action": "placer", "id": ic, "nom": "Leçon en cours", "cours": "MAS1_IA", "ouvrir": False})
+verif("Placer : résumé en cours → refus", r == {"ok": False,
+      "refus": "Le résumé est en cours : attendez-le ou cliquez Envoyer sans résumé."}, r)
+verif("Placer : refus → vault et dossier du document inchangés", instantane(VAULT_R, os.path.join(ARRIVEE_R, ic)) == avant)
+r = appel({"action": "placer", "id": ic, "nom": "Leçon en cours", "cours": "MAS1_IA", "ouvrir": False,
+           "sans_resume": True})
+verif("Placer : Envoyer sans résumé → placée", r.get("ok"), r)
+p4 = placee("Leçon en cours") if r.get("ok") else b"---\n---\n"
+y4, corps4 = entete_yaml(p4)
+verif("Placer sans résumé : Formules, Notions puis « Résumé non attendu », Repères complétée",
+      [corps4.count(m) for m in (resumer.MARQUE_FORMULES, resumer.MARQUE_NOTIONS, resumer.MARQUE_RESUME)] == [1, 1, 1]
+      and "> [!success] Return on Equity (ROE) — diapo 19" in corps4 and "> [!info] ROE — diapo 17" in corps4
+      and partie_resume_de(corps4) == "\n".join([resumer.MARQUE_RESUME, "## Résumé", "> [!abstract] Résumé de la leçon",
+                                                 "> **Repères :** MAS1_IA", "> Résumé non attendu", ""])
+      and not {"nature", "seance", "sujets", "date_seance"} & set(y4 or {}), corps4[-900:])
+os.environ["FAUX_RESUME"] = ""
+try:
+    r4 = resumer.resumer({"arrivee": ARRIVEE_R, "claude": CMD}, ic)
+finally:
+    os.environ.pop("FAUX_RESUME", None)
+f4 = commun.lire_fiche(CFG_R, ic)
+verif("Placer sans résumé, puis le résumé arrive : vault identique octet pour octet",
+      placee("Leçon en cours") == p4 and r4.get("contenu_etat") == "pret", r4)
+verif("Placer sans résumé, puis le résumé arrive : contenu_apres_placement, fiche toujours placée",
+      f4.get("contenu_apres_placement") is True and f4["etat"] == "placee" and f4.get("contenu_etat") == "pret", f4)
+
+# 5. sans résumé alors que les parties existent déjà (résumé en erreur) : seule la partie Résumé est remplacée
+ie = "20261123-150000-0002"
+md_a = resumer.poser_ancres(SIMPLE, resumer.encadres(SIMPLE))
+enc_e = resumer.encadres(md_a)
+md_e = resumer.ecrire_parties(md_a, resumer.partie_formules(enc_e), resumer.partie_notions(enc_e),
+                              resumer.partie_resume(None, "erreur", "panne"))
+fiche_prete(ie, md_e, contenu_etat="erreur", contenu_erreur="panne")
+r = appel({"action": "placer", "id": ie, "nom": "Leçon erreur", "cours": "MAS1_IA", "ouvrir": False, "sans_resume": True})
+_, corps5 = entete_yaml(placee("Leçon erreur")) if r.get("ok") else ({}, "")
+_, attendu5 = entete_yaml(md_e.encode())
+verif("Placer sans résumé, parties existantes : corps identique hormis la partie Résumé", r.get("ok")
+      and resumer.MARQUE_RESUME in corps5
+      and corps5[:corps5.find(resumer.MARQUE_RESUME)] == attendu5[:attendu5.index(resumer.MARQUE_RESUME)]
+      and partie_resume_de(corps5).endswith("> **Repères :** MAS1_IA\n> Résumé non attendu\n")
+      and "Résumé indisponible" not in corps5, corps5[-500:])
+
+# 6. note d'avant 2B (sans parties du bas, sans contenu_etat) : placée comme avant, même avec sans_resume
+io = "20261123-150000-0003"
+fiche_prete(io, SIMPLE.replace('titre: "Séance 10"\n', 'titre: "Séance 10"\nsujets:\n  - "Ancien"\n'))
+r = appel({"action": "placer", "id": io, "nom": "Leçon ancienne", "cours": "MAS1_IA", "ouvrir": False, "sans_resume": True})
+y6, corps6 = entete_yaml(placee("Leçon ancienne")) if r.get("ok") else ({}, "")
+_, attendu6 = entete_yaml(SIMPLE.encode())
+verif("Placer : note d'avant 2B → corps inchangé, ni Repères ni partie ajoutée", r.get("ok") and corps6 == attendu6
+      and "Repères" not in corps6, corps6[-300:])
+verif("Placer : note d'avant 2B → propriétés d'avant seulement (sujets existants gardés)",
+      y6 == {"type": "document", "titre": "Leçon ancienne", "cours": "MAS1_IA", "conversion": io, "sujets": ["Ancien"]}, y6)
+
+# poser_liste
+if hasattr(placer_mod, "poser_liste"):
+    e = ["a: 1", "sujets:", '  - "x"', "- y", "b: 2"]
+    placer_mod.poser_liste(e, "sujets", ["n1", "multi\nligne", "c\\d", ""])
+    verif("poser_liste : remplace la liste en place, aplatit, échappe", e == ["a: 1", "sujets:", '  - "n1"',
+          '  - "multi ligne"', '  - "c\\\\d"', "b: 2"]
+          and yaml.safe_load("\n".join(e))["sujets"] == ["n1", "multi ligne", "c\\d"], e)
+    placer_mod.poser_liste(e, "sujets", [" "])
+    verif("poser_liste : liste vide → propriété retirée", e == ["a: 1", "b: 2"], e)
+else:
+    verif("poser_liste : existe", False)
+
 print(f"\nBilan : OK {sum(res)}/{len(res)}")
 sys.exit(0 if all(res) else 1)

@@ -81,7 +81,8 @@ def action_etat(cfg, msg):
         raison = commun.conversion_interrompue(cfg, f)
         if raison:                                   # rien ne terminera cette conversion : on le note
             f = marquer_interrompue(cfg, f["id"], raison) or f
-        if f.get("etat") == "prete" and f.get("contenu_etat") == "en_cours" and f.get("pid")                 and not commun.processus_vivant(f["pid"], f.get("pid_cree")):
+        if (f.get("etat") == "prete" and f.get("contenu_etat") == "en_cours" and f.get("pid")
+                and not commun.processus_vivant(f["pid"], f.get("pid_cree"))):
             f = marquer_resume_interrompu(cfg, f["id"]) or f
         r = resume_fiche(f)
         if f.get("etat") in ("recu", "en_conversion"):
@@ -279,8 +280,10 @@ def action_placer_squelette(cfg, msg):
 
 def action_placer(cfg, msg):
     try:
+        etiquettes = msg.get("etiquettes") if isinstance(msg.get("etiquettes"), dict) else None
         fiche = placer.placer(cfg, msg["id"], msg.get("nom", ""), msg.get("cours", ""),
-                              ignorer_squelette=bool(msg.get("ignorer_squelette")))
+                              ignorer_squelette=bool(msg.get("ignorer_squelette")),
+                              etiquettes=etiquettes, sans_resume=bool(msg.get("sans_resume")))
     except placer.Refus as e:
         return {"ok": False, "refus": str(e)}
     lien = placer.lien_obsidian(cfg, fiche)
