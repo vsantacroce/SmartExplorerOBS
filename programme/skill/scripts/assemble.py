@@ -25,26 +25,47 @@ ENUMERATION = re.compile(r"^\s*(\(?\d{1,2}[.)]|\([a-zA-Z]\)|[a-zA-Z][.)]|[A-ZÀ-
 
 
 # ───────────────────────── lecture ─────────────────────────
+def lire_sortie(chemin):
+    """sortie.json d'un lot, avec la même tolérance que valide_json (bloc de code ```json … ``` autour du JSON)."""
+    with open(chemin, encoding="utf-8") as f:
+        brut = f.read().strip()
+    if brut.startswith("```"):
+        brut = brut.split("\n", 1)[1].rsplit("```", 1)[0] if "\n" in brut else ""
+    return json.loads(brut)
+
+
 def charger(travail):
+    """Inventaire, rejets et sorties d'agents. Une sortie illisible (JSON invalide ou forme inattendue) est ignorée
+    et notée dans sorties["illisibles"] (nom du lot et raison), sans plantage."""
     def lire(*chemin):
         with open(os.path.join(*chemin), encoding="utf-8") as f:
             return json.load(f)
     inv = lire(travail, "inventaire.json")
     rejets = lire(travail, "rejets.json")
-    sorties = {"agent_texte": {}, "agent_images": {}, "agent_formules": {}, "agent_manuscrit": [], "agent_plan": []}
+    sorties = {"agent_texte": {}, "agent_images": {}, "agent_formules": {}, "agent_manuscrit": [], "agent_plan": [],
+               "illisibles": []}
     for d in lire(travail, "lots", "index.json"):
         d = os.path.join(travail, "lots", os.path.basename(d))      # dossier de travail déplaçable
         lot = lire(d, "lot.json")
         if not os.path.exists(os.path.join(d, "sortie.json")):
             continue                 # lot sans sortie (ex. plan non retenu) : ignoré, le contrôle le signale
-        s = lire(d, "sortie.json")
+        try:
+            s = lire_sortie(os.path.join(d, "sortie.json"))
+            if lot["agent"] == "agent_manuscrit":
+                marques = list(s["marques"])
+            elif lot["agent"] == "agent_plan":
+                debuts = list(s["debuts"])
+            else:
+                zones = {z["zone"]: z for z in s["zones"]}
+        except (ValueError, KeyError, TypeError) as e:
+            sorties["illisibles"].append({"lot": os.path.basename(d), "raison": f"{type(e).__name__} : {e}"[:200]})
+            continue
         if lot["agent"] == "agent_manuscrit":
-            sorties["agent_manuscrit"] += s["marques"]
+            sorties["agent_manuscrit"] += marques
         elif lot["agent"] == "agent_plan":
-            sorties["agent_plan"] = s["debuts"]
+            sorties["agent_plan"] = debuts
         else:
-            for z in s["zones"]:
-                sorties.setdefault(lot["agent"], {})[z["zone"]] = z
+            sorties.setdefault(lot["agent"], {}).update(zones)
     return inv, rejets, sorties
 
 
@@ -486,7 +507,7 @@ def encadre_formule(nom, f, texte_origine, capture=None):
     Retourne (encadré ou None, raison du refus ou "")."""
     nom = (nom or "").strip() or "Formule"
     if not isinstance(f, dict):
-        raison = "formule non lisible" if f is None else "réponse de l'agent invalide"
+        raison = "pas de sortie de l'Agent Formules" if f is None else "réponse de l'agent invalide"
     elif not f.get("lisible"):
         raison = "formule non lisible"
     elif not isinstance(f.get("latex"), str):
@@ -549,7 +570,7 @@ def main():
             os.remove(os.path.join(racine, dossier_img, ancien))
     rapport = {"surlignages_places": 0, "marques_non_recalees": [], "notes_en_callout": 0, "photos_manuscrit": 0,
                "retraits_agent": [], "doutes_lecture": [], "zones_sans_sortie": [],
-               "grilles_refusees": [], "grilles_vision": []}
+               "grilles_refusees": [], "grilles_vision": [], "sorties_illisibles": s.get("illisibles", [])}
 
     # 1. texte final de chaque zone de texte
     textes, roles = {}, {}

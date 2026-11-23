@@ -296,7 +296,10 @@ def D(n, **u):
 verif("diapositive linéaire à 2 blocs envoyée à l'agent", assemble_slides.besoin_structure(D(2, scannee=False)))
 verif("diapositive à 1 bloc non envoyée", not assemble_slides.besoin_structure(D(1)))
 verif("diapositive scannée non envoyée", not assemble_slides.besoin_structure(D(4, scannee=True)))
-verif("diapositive masquée non envoyée", not assemble_slides.besoin_structure(D(4, masquee=True)))
+DML = D(4, masquee=True)
+for b in DML["blocs"][1:]:
+    b["md"] = "ligne de texte"            # masquée linéaire (sans bloc court) : non envoyée (F6, vague finale B)
+verif("diapositive masquée non envoyée", not assemble_slides.besoin_structure(DML))
 
 # appliquer_structure : lot écrit à la main
 def diapo(uid, textes):
@@ -798,6 +801,59 @@ finally:
     shutil.rmtree(W8, ignore_errors=True)
     if W9:
         shutil.rmtree(W9, ignore_errors=True)
+
+# ───────── Vague finale B : raison sans sortie (F5), masquées (F6), charger (F7), blocs absents (F8) ─────────
+import json, os, shutil, tempfile
+import assemble, assemble_slides
+verif("VB F5 sans sortie d'agent : raison dédiée", assemble.encadre_formule("F", None, "x = 2") == (None, "pas de sortie de l'Agent Formules"))
+verif("VB F5 non lisible : raison inchangée", assemble.encadre_formule("F", {"lisible": False}, "x = 2")[1] == "formule non lisible")
+def BB(md, x0=0, y=0, titre=False):
+    return {"md": md, "titre": titre, "taille": 10, "bbox": [x0, y, x0 + 30, y + 10]}
+def DM(blocs, **u):
+    return {"u": dict({"id": "p1"}, **u), "blocs": blocs, "dims": (100, 100)}
+lin = [BB("Titre", titre=True), BB("ligne un", y=20), BB("ligne deux", y=40)]
+cote = [BB("Titre", titre=True), BB("gauche", 0, 40), BB("droite", 50, 40)]
+etape = [BB("Titre", titre=True), BB("1", y=20), BB("texte étape", y=40)]
+verif("VB F6 masquée linéaire non envoyée", not assemble_slides.besoin_structure(DM(lin, masquee=True)))
+verif("VB F6 masquée côte à côte envoyée", assemble_slides.besoin_structure(DM(cote, masquee=True)))
+verif("VB F6 masquée à bloc court envoyée", assemble_slides.besoin_structure(DM(etape, masquee=True)))
+verif("VB F6 masquée à 2 blocs non envoyée", not assemble_slides.besoin_structure(DM(cote[:2], masquee=True)))
+verif("VB F6 non masquée linéaire : règle de la tâche 3", assemble_slides.besoin_structure(DM(lin[:2])))
+verif("VB F6 scannée côte à côte non envoyée", not assemble_slides.besoin_structure(DM(cote, scannee=True, masquee=True)))
+WB = tempfile.mkdtemp()
+try:
+    for n, v in (("inventaire.json", {"unites": []}), ("rejets.json", [])):
+        with open(os.path.join(WB, n), "w", encoding="utf-8") as f:
+            json.dump(v, f)
+    os.makedirs(os.path.join(WB, "lots"))
+    lots_b = {"agent_formules_01": ("```json\n" + json.dumps({"zones": [{"zone": "p01-z02", "lisible": True, "latex": "x = 2"}]}) + "\n```", "agent_formules"),
+              "agent_texte_01": ("{pas du json", "agent_texte"),
+              "agent_texte_02": (json.dumps({"autre": []}), "agent_texte"),
+              "agent_plan_01": (json.dumps({"debuts": [{"item": "A"}]}), "agent_plan")}
+    for nom, (brut, agent) in lots_b.items():
+        os.makedirs(os.path.join(WB, "lots", nom))
+        with open(os.path.join(WB, "lots", nom, "lot.json"), "w", encoding="utf-8") as f:
+            json.dump({"agent": agent}, f)
+        with open(os.path.join(WB, "lots", nom, "sortie.json"), "w", encoding="utf-8") as f:
+            f.write(brut)
+    with open(os.path.join(WB, "lots", "index.json"), "w", encoding="utf-8") as f:
+        json.dump([os.path.join("lots", n) for n in lots_b], f)
+    try:
+        _, _, sb = assemble.charger(WB)
+        verif("VB F7 clôture ```json retirée", sb["agent_formules"].get("p01-z02", {}).get("latex") == "x = 2", sb)
+        verif("VB F7 sorties illisibles ignorées et notées", sorted(x["lot"] for x in sb["illisibles"]) == ["agent_texte_01", "agent_texte_02"]
+              and sb["agent_texte"] == {} and sb["agent_plan"] == [{"item": "A"}], sb)
+    except Exception as e:
+        verif("VB F7 charger sans plantage", False, repr(e))
+finally:
+    shutil.rmtree(WB, ignore_errors=True)
+blocs_b = {"b01": BB("Titre", titre=True), "b02": BB("Coût moyen", y=20)}
+try:
+    rb = assemble_slides.rendu_structure([{"role": "titre", "blocs": ["b01"]}, {"role": "concept", "nom": "Coût"},
+                                          {"role": "formule"}, {"role": "formule", "blocs": None}], blocs_b, uid="p2")
+    verif("VB F8 formule et concept sans blocs : pas d'erreur", [x["id"] for x in rb[3]] == ["p2-f01", "p2-f02"] and all(x["blocs"] == [] for x in rb[3]), rb)
+except Exception as e:
+    verif("VB F8 formule et concept sans blocs : pas d'erreur", False, repr(e))
 
 ok = sum(1 for _, c in res if c)
 print(f"\nOK {ok}/{len(res)}")

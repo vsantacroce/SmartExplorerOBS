@@ -512,11 +512,33 @@ def ids_blocs(d):
     return {f"b{i + 1:02d}": b for i, b in enumerate(d["blocs"])}
 
 
+def non_lineaire(d):
+    """Mise en page non linéaire : au moins deux blocs côte à côte (même hauteur, à 3 % près, sans recouvrement
+    horizontal), ou un bloc de 3 caractères au plus (numéro d'étape, de cercle). Diapositive de 3 blocs au moins."""
+    if len(d["blocs"]) < 3:
+        return False
+    w, h = d["dims"]
+    blocs = [b for b in d["blocs"] if b["md"].strip()]
+    if any(len(re.sub(r"[\s*]", "", b["md"])) <= 3 and not b["titre"] for b in blocs):
+        return True
+    for a in blocs:
+        for b in blocs:
+            if a is b or a["titre"] or b["titre"]:
+                continue
+            if abs(a["bbox"][1] - b["bbox"][1]) <= 0.03 * h and (a["bbox"][2] <= b["bbox"][0] or b["bbox"][2] <= a["bbox"][0]):
+                return True
+    return False
+
+
 def besoin_structure(d):
-    """Diapositive envoyée à l'Agent Diapo : toute diapositive native (ni scannée, ni masquée) d'au moins deux blocs.
-    Au-delà des mises en page non linéaires (blocs côte à côte, numéros d'étape), l'agent y repère aussi les
-    formules et les notions définies (chantier 2A)."""
-    return not d["u"].get("scannee") and not d["u"].get("masquee") and len(d["blocs"]) >= 2
+    """Diapositive envoyée à l'Agent Diapo : toute diapositive native non masquée d'au moins deux blocs ; l'agent
+    y repère aussi les formules et les notions définies (chantier 2A). Une diapositive masquée n'y va que si sa
+    mise en page est non linéaire (ancien déclencheur, pour ne pas faire revenir D26). Jamais une scannée."""
+    if d["u"].get("scannee"):
+        return False
+    if d["u"].get("masquee"):
+        return non_lineaire(d)
+    return len(d["blocs"]) >= 2
 
 
 def lots_diapo(travail, source, chemin_charte):
@@ -689,19 +711,20 @@ def rendu_structure(elements, blocs, formules=None, titre_diapo="", uid=""):
             sortie.append(paragraphe(e["blocs"], blocs))
         elif r == "concept":
             nom = assemble.nom_verifie(e.get("nom"), texte_diapo, "Concept")
-            sortie.append(callout("info", nom, paragraphe(e["blocs"], blocs)))
+            sortie.append(callout("info", nom, paragraphe(e.get("blocs") or [], blocs)))
         elif r == "formule":
             fid = f"{uid}-f{len(infos) + 1:02d}"
             f = (formules or {}).get(fid)
-            origine = "\n".join(blocs[i]["md"] for i in e["blocs"])
+            fb = e.get("blocs") or []
+            origine = "\n".join(blocs[i]["md"] for i in fb)
             nom = assemble.nom_verifie(f.get("nom") if isinstance(f, dict) else None, texte_diapo, "Formule")
             encadre, raison = assemble.encadre_formule(nom, f, origine)
-            infos.append({"id": fid, "blocs": list(e["blocs"]), "accepte": encadre is not None, "raison": raison,
+            infos.append({"id": fid, "blocs": list(fb), "accepte": encadre is not None, "raison": raison,
                           "nom": nom, "texte_origine": origine})
             if encadre is not None:
                 sortie.append(encadre)
-            elif e["blocs"]:
-                sortie.append(paragraphe(e["blocs"], blocs))
+            elif fb:
+                sortie.append(paragraphe(fb, blocs))
         elif r == "liste":
             # un item = tête (blocs d'une ligne) + sous-points (puces des blocs à plusieurs lignes), mots inchangés
             lignes = []
@@ -874,6 +897,7 @@ def main():
     rapport = {"diapositives": len(diapos), "plans": [{"diapo": diapos[p["diapo"]]["u"]["page"], "items": p["items"],
                "debuts": [diapos[j]["u"]["page"] if j is not None else None for j in p["debuts"]]} for p in les_plans],
                "figures_decrites": 0, "notes_orateur": 0, "masquees": 0, "bandeau_repete": sorted(bandeau), "controle_structure": [],
+               "sorties_illisibles": s.get("illisibles", []),
                "formules": [{"id": f["id"], "diapo": d["u"]["page"], "accepte": f["accepte"], "a_verifier": f["raison"] or "",
                              "nom": f["nom"], "texte_origine": f["texte_origine"]} for d in diapos for f in d.get("formules", [])],
                "concepts": sum(c.startswith("> [!info] ") for d in diapos for c in d["corps"])}
