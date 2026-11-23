@@ -54,7 +54,8 @@ def resume_fiche(f):
     cles = ("id", "etat", "type", "titre", "url", "nom_fichier", "nom_propose", "cours_propose", "nom", "cours",
             "recu_le", "termine_le", "place_le", "erreur", "interrompue_le", "relances", "alertes", "a_verifier", "resume", "mesures",
             "chemin_vault", "remarques_placement", "signalements", "etape", "pages", "scan", "debut_conversion",
-            "squelette", "moodle")
+            "squelette", "moodle", "contenu", "contenu_etat", "contenu_erreur", "mesures_resume",
+            "contenu_apres_placement")
     return {k: f.get(k) for k in cles if f.get(k) is not None}
 
 

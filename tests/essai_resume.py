@@ -698,5 +698,145 @@ verif("M10 : synthèse en panne → erreur, rejets des morceaux au journal", f12
       and f12["mesures_resume"]["appels"] == 4 and j12.count(f"rejet\t{i12}\tpoint clé : source inconnue (diapo 99)") == 1
       and f"rejet\t{i12}\tnotion « Notion inventée »" in j12, f12.get("mesures_resume"))
 
+# ───────────── tâche 3 : enchaînement après la conversion, suivi des coûts ─────────────
+import base64, struct, subprocess, time  # noqa: E402,E401
+import commun  # noqa: E402
+import convertir  # noqa: E402
+
+# suivi_resumes.csv : en-tête et BOM à la création, une ligne par résumé
+CFG_SUIVI = {"arrivee": os.path.join(BAC, "suivi")}
+os.makedirs(CFG_SUIVI["arrivee"])
+commun.ajouter_suivi_resume(CFG_SUIVI, {"id": "20261123-120000-aaaa", "contenu_etat": "pret",
+                                        "mesures_resume": {"duree_s": 12, "cout_usd": 0.0123, "tokens_entree": 1000,
+                                                           "tokens_sortie": 200, "appels": 1, "tokens_cache": 5}})
+commun.ajouter_suivi_resume(CFG_SUIVI, {"id": "20261123-120000-bbbb", "contenu_etat": "erreur"})
+with open(os.path.join(CFG_SUIVI["arrivee"], "suivi_resumes.csv"), "rb") as f:
+    brut = f.read()
+lignes_s = brut.decode("utf-8-sig").splitlines()
+verif("suivi_resumes.csv : BOM, en-tête, une ligne par résumé", brut.startswith(b"\xef\xbb\xbf") and brut.count(b"\xef\xbb\xbf") == 1
+      and lignes_s[0] == "id;date;etat;duree_s;cout_usd;tokens_entree;tokens_sortie;appels"
+      and lignes_s[1].startswith("20261123-120000-aaaa;") and lignes_s[1].endswith(";pret;12;0.0123;1000;200;1")
+      and lignes_s[2].startswith("20261123-120000-bbbb;") and lignes_s[2].endswith(";erreur;;;;;") and len(lignes_s) == 3,
+      lignes_s)
+
+# resumer appelé avec l'essai du processus de conversion : rien si la fiche appartient à un autre essai
+i13 = preparer(DIAPOS)
+r13 = resumer.resumer(CFG, i13, essai="ancien")
+verif("resumer(essai=…) : essai différent → rien écrit, pas d'appel", r13.get("ecrit") is False
+      and lire(i13, "livraison", NOM + ".md") == DIAPOS and "contenu_etat" not in fiche_de(i13)
+      and not os.path.exists(os.path.join(ARRIVEE, i13, "travail", "faux_resume_args.txt")), r13)
+
+# convertir.main : conversion relancée pendant qu'elle tournait → aucun résumé par l'ancien processus
+CFG_CONV = dict(CFG, vault=os.path.join(BAC, "Vault"), skill=os.path.join(BAC, "skill"))
+i14 = f"20261123-130000-{_n[0]:04x}"
+os.makedirs(os.path.join(ARRIVEE, i14, "source"))
+with open(os.path.join(ARRIVEE, i14, "fiche.json"), "w", encoding="utf-8") as f:
+    json.dump({"id": i14, "etat": "recu", "essai": "premier", "type": "pdf", "nom_fichier": "x.pdf"}, f)
+appels_resume = []
+
+
+def faux_appel_puis_relance(cfg, consigne, travail, dossiers, modele=None, outils=True):
+    if not outils:
+        appels_resume.append(consigne)
+        return 1, {}, "ne doit pas être appelé"
+    with open(os.path.join(ARRIVEE, i14, "fiche.json"), encoding="utf-8") as fh:
+        d = json.load(fh)
+    d.update(etat="recu", essai="relance")
+    with open(os.path.join(ARRIVEE, i14, "fiche.json"), "w", encoding="utf-8") as fh:
+        json.dump(d, fh)
+    os.makedirs(os.path.join(travail, "livraison"), exist_ok=True)
+    with open(os.path.join(travail, "livraison", "Note.md"), "w", encoding="utf-8") as fh:
+        fh.write("# Note\n\nTexte de la note relancée.\n")
+    with zipfile.ZipFile(os.path.join(travail, "livraison", "Note.zip"), "w") as z:
+        z.writestr("Note.md", "# Note\n\nTexte de la note relancée.\n")
+    return 0, {}, ""
+
+
+vrai_charger, vrai_appel = commun.charger_config, convertir.appeler_claude
+commun.charger_config, convertir.appeler_claude = (lambda: CFG_CONV), faux_appel_puis_relance
+try:
+    convertir.main(i14, "premier")
+finally:
+    commun.charger_config, convertir.appeler_claude = vrai_charger, vrai_appel
+f14 = fiche_de(i14)
+verif("conversion relancée entre-temps : pas de résumé par l'ancien processus", not appels_resume
+      and "contenu_etat" not in f14 and f14["essai"] == "relance" and f14["etat"] == "recu"
+      and not os.path.exists(os.path.join(ARRIVEE, "suivi_resumes.csv")), (appels_resume, f14))
+
+# relais réel + faux Claude : envoi d'un PDF, conversion, puis résumé enchaîné
+INSTALL = os.path.join(BAC, "install")
+shutil.copytree(os.path.join(SRC, "programme"), os.path.join(INSTALL, "programme"))
+VAULT_R = os.path.join(BAC, "Vault Test")
+os.makedirs(os.path.join(VAULT_R, "MAS1_IA"))
+ARRIVEE_R = os.path.join(BAC, "Arrivée relais")
+with open(os.path.join(INSTALL, "config.json"), "w", encoding="utf-8-sig") as f:
+    json.dump({"vault": VAULT_R, "arrivee": ARRIVEE_R, "claude": CMD,
+               "skill": os.path.join(INSTALL, "programme", "skill")}, f, ensure_ascii=False)
+RELAIS = os.path.join(INSTALL, "programme", "relais.py")
+
+
+def appel(msg):
+    data = json.dumps(msg).encode()
+    p = subprocess.run([sys.executable, "-u", RELAIS, "chrome-extension://test/"],
+                       input=struct.pack("<I", len(data)) + data, capture_output=True, timeout=60)
+    n = struct.unpack("<I", p.stdout[:4])[0]
+    return json.loads(p.stdout[4:4 + n].decode())
+
+
+def envoyer_pdf(mode=""):
+    os.environ["FAUX_RESUME"] = mode            # hérité par le relais, puis par convertir.py et le faux Claude
+    try:
+        r = appel({"action": "envoyer", "type": "pdf", "nom_fichier": "Cours.pdf",
+                   "donnees": base64.b64encode(b"%PDF-1.4\n" + b"0" * 500).decode(), "titre": "Cours"})
+    finally:
+        os.environ.pop("FAUX_RESUME", None)
+    vus = []
+    for _ in range(90):
+        f = next((x for x in appel({"action": "etat"})["actives"] if x["id"] == r.get("id")), {})
+        vus.append((f.get("etat"), f.get("contenu_etat")))
+        if f.get("etat") == "erreur" or (f.get("etat") == "prete" and f.get("contenu_etat") in ("pret", "erreur")):
+            return f, vus
+        time.sleep(1)
+    raise SystemExit(f"conversion ou résumé trop long : {r} {vus[-3:]}")
+
+
+def note_livree(ident):
+    liv = os.path.join(ARRIVEE_R, ident, "livraison")
+    with open(os.path.join(liv, next(x for x in os.listdir(liv) if x.endswith(".md"))), encoding="utf-8") as fh:
+        return fh.read()
+
+
+fr, vus = envoyer_pdf()
+nr = note_livree(fr["id"])
+verif("enchaînement : prête puis résumé prêt", fr["etat"] == "prete" and fr["contenu_etat"] == "pret", (fr, vus))
+verif("enchaînement : contenu_etat « en_cours » vu seulement avec l'état prête",
+      all(e == "prete" for e, c in vus if c == "en_cours") and all(c is None for e, c in vus if e != "prete"), vus)
+verif("enchaînement : note livrée avec les trois parties, dans l'ordre",
+      [nr.count(m) for m in (resumer.MARQUE_FORMULES, resumer.MARQUE_NOTIONS, resumer.MARQUE_RESUME)] == [1, 1, 1]
+      and nr.index(resumer.MARQUE_FORMULES) < nr.index(resumer.MARQUE_NOTIONS) < nr.index(resumer.MARQUE_RESUME)
+      and "Aucune formule dans cette leçon." in nr and "> [!info] Notion de test" in nr
+      and "> **Question traitée :** Question de test ?" in nr, nr[-800:])
+verif("enchaînement : etat expose contenu, contenu_etat, mesures_resume, contenu_apres_placement",
+      fr.get("contenu", {}).get("question") == "Question de test ?" and fr["mesures_resume"]["cout_usd"] == 0.0123
+      and fr.get("contenu_apres_placement") is False and "contenu_erreur" not in fr, fr)
+verif("enchaînement : coût de la conversion inchangé", fr["mesures"]["cout_usd"] == 0.4321, fr.get("mesures"))
+with open(os.path.join(ARRIVEE_R, "suivi_resumes.csv"), encoding="utf-8-sig") as f:
+    sr = f.read().splitlines()
+verif("enchaînement : suivi_resumes.csv, une ligne de 8 colonnes", len(sr) == 2 and len(sr[1].split(";")) == 8
+      and sr[1].startswith(fr["id"] + ";") and sr[1].split(";")[2:5] == ["pret", sr[1].split(";")[3], "0.0123"]
+      and sr[1].split(";")[5:] == ["1000", "200", "1"], sr)
+
+fe, vus_e = envoyer_pdf("erreur")
+ne = note_livree(fe["id"])
+verif("enchaînement, IA en panne : état prête, contenu_etat erreur", fe["etat"] == "prete" and fe["contenu_etat"] == "erreur"
+      and "code 1" in (fe.get("contenu_erreur") or ""), fe)
+verif("enchaînement, IA en panne : Formules et Notions présentes, Résumé indisponible",
+      "Aucune formule dans cette leçon." in ne and "Aucune notion définie dans cette leçon." in ne
+      and "> Résumé indisponible : Claude Code a échoué (code 1)" in ne, ne[-600:])
+with open(os.path.join(ARRIVEE_R, "suivi_resumes.csv"), encoding="utf-8-sig") as f:
+    sr = f.read().splitlines()
+verif("enchaînement, IA en panne : ligne « erreur » au suivi", len(sr) == 3 and sr[2].startswith(fe["id"] + ";")
+      and sr[2].split(";")[2] == "erreur" and sr[2].split(";")[7] == "1", sr)
+
 print(f"\nBilan : OK {sum(res)}/{len(res)}")
 sys.exit(0 if all(res) else 1)

@@ -658,13 +658,15 @@ def _ecrire_note(chemin, texte):
             pass
 
 
-def resumer(cfg, ident):
+def resumer(cfg, ident, essai=_INCONNU):
     """Parties du bas de la note de `livraison\\` : Formules et Notions (encadrés, puis notions vérifiées de l'IA)
     et Résumé (IA, vérifié). Écrit la note (et le ZIP de livraison s'il existe), `travail\\resume_contenu.json`,
     puis les champs de la fiche : contenu, contenu_etat, contenu_erreur, mesures_resume, contenu_apres_placement.
     N'écrit rien si la fiche a changé d'essai ; ne touche pas la note si elle a été placée entre-temps.
-    Ne lève jamais d'exception : en cas de problème, contenu_etat = "erreur" (au mieux) et contenu_erreur."""
-    debut, mesures, ctx = time.time(), [], {"essai": _INCONNU}
+    Ne lève jamais d'exception : en cas de problème, contenu_etat = "erreur" (au mieux) et contenu_erreur.
+    essai : jeton du processus appelant (convertir.py) ; si la fiche porte déjà un autre jeton, rien n'est fait.
+    Sans lui, le jeton est celui de la fiche au départ."""
+    debut, mesures, ctx = time.time(), [], {"essai": essai}
     try:
         return _resumer(cfg, ident, ctx, mesures, debut)
     except Exception as e:  # noqa: BLE001 — jamais de « en_cours » sans fin
@@ -683,6 +685,9 @@ def resumer(cfg, ident):
 def _resumer(cfg, ident, ctx, mesures, debut):
     import commun
     fiche = commun.lire_fiche(cfg, ident)
+    if ctx["essai"] is not _INCONNU and fiche.get("essai") != ctx["essai"]:
+        _journal(cfg, f"{ident}	essai périmé	{ctx['essai']} (fiche : {fiche.get('essai')}), résumé non lancé")
+        return {"contenu_etat": None, "ecrit": False}
     ctx["essai"] = essai = fiche.get("essai")
     base = commun.dossier(cfg, ident)
     livraison, travail = os.path.join(base, "livraison"), os.path.join(base, "travail")

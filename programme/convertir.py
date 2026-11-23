@@ -13,6 +13,7 @@ import time
 import zipfile
 
 import commun
+import resumer
 
 DUREE_MAX = 3 * 3600
 DUREE_MAX_RESUME = 30 * 60
@@ -215,7 +216,8 @@ def main(ident, essai=None):
             livrer_document(travail, livraison, resume)
         note = next(f for f in os.listdir(livraison) if f.endswith(".md"))
         fiche.update(etat="prete", termine_le=commun.maintenant(), resume=resume, nom_propose=note[:-3],
-                     alertes=resume.get("alertes") or [], a_verifier=resume.get("a_verifier"))
+                     alertes=resume.get("alertes") or [], a_verifier=resume.get("a_verifier"),
+                     contenu_etat="en_cours")    # le résumé (parties du bas) suit, dans ce même processus
         commun.journal(cfg, "conversions", f"{ident}\tprête\t{note}\t{fiche['mesures'].get('duree_s')} s\t"
                                            f"{fiche['mesures'].get('cout_usd')} USD")
     except Exception as e:
@@ -229,14 +231,33 @@ def main(ident, essai=None):
         commun.journal(cfg, "conversions", f"{ident}\tessai périmé\t{essai} (fiche : {actuelle.get('essai')}), "
                                            f"résultat {fiche['etat']} non enregistré")
         return
-    for cle in ("etat", "termine_le", "resume", "nom_propose", "alertes", "a_verifier", "mesures", "erreur", "debut_conversion"):
+    for cle in ("etat", "termine_le", "resume", "nom_propose", "alertes", "a_verifier", "mesures", "erreur", "debut_conversion",
+                "contenu_etat"):
         if cle in fiche:
             actuelle[cle] = fiche[cle]
-    if fiche["etat"] == "prete":                # réussite : plus d'erreur ni d'interruption d'un essai précédent
-        actuelle.pop("erreur", None)
-        actuelle.pop("interrompue_le", None)
+    if fiche["etat"] == "prete":                # réussite : plus d'erreur ni d'interruption ni de résumé d'un essai précédent
+        for cle in ("erreur", "interrompue_le", "contenu", "contenu_erreur", "mesures_resume", "contenu_apres_placement"):
+            actuelle.pop(cle, None)
     commun.ecrire_fiche(cfg, actuelle)
     commun.ajouter_suivi(cfg, actuelle)
+    if fiche["etat"] == "prete":
+        enchainer_resume(cfg, ident, essai)
+
+
+def enchainer_resume(cfg, ident, essai):
+    """Parties du bas (Formules, Notions, Résumé) après une conversion réussie, avec le jeton d'essai de ce
+    processus. Une panne ici ne change jamais l'état « prête » : elle est journalisée."""
+    try:
+        r = resumer.resumer(cfg, ident, essai=essai)
+    except Exception as e:  # noqa: BLE001 — resumer ne lève pas, par précaution
+        commun.journal(cfg, "resumes", f"{ident}	erreur inattendue	{e}")
+        return
+    if not r.get("ecrit"):                      # essai périmé : la fiche appartient à une autre conversion
+        return
+    try:
+        commun.ajouter_suivi_resume(cfg, commun.lire_fiche(cfg, ident))
+    except Exception as e:  # noqa: BLE001
+        commun.journal(cfg, "resumes", f"{ident}	suivi_resumes.csv non mis à jour	{e}")
 
 
 if __name__ == "__main__":
