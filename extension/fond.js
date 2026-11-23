@@ -170,11 +170,146 @@ async function convertir(tab) {
     msg = { action: "envoyer", type: "web", html: cap.html, images: cap.images, titre: infos.titre, url, indices: infos.indices };
   }
 
+  const suivi = (await lireSuivi())[tab.id];
+  if (suivi && (suivi.cmid || suivi.cours_id)) {
+    msg.moodle = {};
+    if (suivi.cmid) msg.moodle.cmid = String(suivi.cmid);
+    if (suivi.cours_id) msg.moodle.cours_id = String(suivi.cours_id);
+  }
+
   await statut("envoi", "Envoi au relais…");
   const rep = await relais(msg);
   if (rep.ok) await statut("ok", "Envoyé. Conversion en cours (plusieurs minutes).");
   else await statut("erreur", rep.erreur || rep.refus || "échec de l'envoi");
   majBadge();
+}
+
+// ── Suivi des identifiants Moodle par onglet ─────────────────────
+// Table { [tabId]: { cmid, type, cours_id, hote, le } } dans chrome.storage.session, clé « moodle ».
+// onBeforeNavigate (et non onCommitted) : Moodle répond à mod/resource/view.php?id=X par une
+// redirection vers pluginfile.php ; seul onBeforeNavigate voit l'adresse view.php.
+
+async function lireSuivi() {
+  try {
+    const r = await chrome.storage.session.get("moodle");
+    return r.moodle || {};
+  } catch (e) { return {}; }
+}
+
+let chaineSuivi = Promise.resolve();
+
+// Lecture-modification-écriture sérialisée ; modif(ancienne) retourne la nouvelle entrée ou null.
+function majSuivi(tabId, modif) {
+  chaineSuivi = chaineSuivi.then(async () => {
+    try {
+      const table = await lireSuivi();
+      const nouvelle = modif(table[tabId]);
+      if (nouvelle) table[tabId] = nouvelle; else delete table[tabId];
+      await chrome.storage.session.set({ moodle: table });
+    } catch (e) { console.warn("suivi Moodle :", e); }
+  });
+  return chaineSuivi;
+}
+
+function ecrireSuivi(tabId, entree) {
+  return majSuivi(tabId, () => entree);
+}
+
+function suiviNavigation(tabId, url) {
+  let u;
+  try { u = new URL(url); } catch (e) { return majSuivi(tabId, () => null); }
+  const chemin = u.pathname, requete = u.search;
+  const mod = /\/mod\/(\w+)\/view\.php$/.exec(chemin) && /^\?(?:.*&)?id=(\d+)/.exec(requete);
+  const cours = /\/course\/view\.php$/.test(chemin) && /^\?(?:.*&)?id=(\d+)/.exec(requete);
+  return majSuivi(tabId, (e) => {
+    const le = Date.now();
+    if (mod) {
+      const type = /\/mod\/(\w+)\//.exec(chemin)[1];
+      return { cmid: mod[1], type, cours_id: e && e.hote === u.host ? e.cours_id : undefined, hote: u.host, le };
+    }
+    if (cours) return { cours_id: cours[1], hote: u.host, le };
+    if (/\/pluginfile\.php/.test(chemin) && e && e.hote === u.host) return e;
+    if (e && e.cours_id && e.hote === u.host) return { cours_id: e.cours_id, hote: e.hote, le };
+    return null;
+  });
+}
+
+chrome.webNavigation.onBeforeNavigate.addListener((d) => {
+  if (d.frameId === 0) suiviNavigation(d.tabId, d.url);
+});
+
+chrome.tabs.onCreated.addListener((tab) => {
+  if (tab.openerTabId == null) return;
+  chaineSuivi = chaineSuivi.then(async () => {
+    try {
+      const table = await lireSuivi();
+      if (table[tab.id] || !table[tab.openerTabId]) return;   // onBeforeNavigate a pu passer avant
+      table[tab.id] = { ...table[tab.openerTabId], le: Date.now() };
+      await chrome.storage.session.set({ moodle: table });
+    } catch (e) { console.warn("suivi Moodle :", e); }
+  });
+});
+
+chrome.tabs.onRemoved.addListener((tabId) => { ecrireSuivi(tabId, null); });
+
+// Fonction injectée : fichiers d'une page « dossier » Moodle.
+function pageListerDossier() {
+  const vus = new Set(), res = [];
+  for (const a of document.querySelectorAll('a[href*="pluginfile.php"]')) {
+    let url;
+    try { url = new URL(a.getAttribute("href"), location.href).href; } catch (e) { continue; }
+    if (vus.has(url)) continue;
+    vus.add(url);
+    let nom = (a.textContent || "").trim();
+    if (!nom) {
+      try { nom = decodeURIComponent(new URL(url).pathname.split("/").filter(Boolean).pop() || ""); } catch (e) { nom = ""; }
+    }
+    res.push({ nom: nom || "fichier", url });
+  }
+  return res;
+}
+
+chrome.webNavigation.onCompleted.addListener(async (d) => {
+  if (d.frameId !== 0 || !/\/mod\/folder\/view\.php/.test(d.url)) return;
+  try {
+    const e = (await lireSuivi())[d.tabId];
+    if (!e || e.type !== "folder" || !e.cours_id) return;
+    const fichiers = await executer(d.tabId, pageListerDossier);
+    if (!fichiers || !fichiers.length) return;
+    await relais({ action: "dossier_fichiers", moodle_id: String(e.cours_id), cmid: String(e.cmid), fichiers });
+  } catch (err) { console.warn("dossier Moodle :", err); }
+});
+
+// ── Planifier : carte du cours Moodle ────────────────────────────
+
+async function etatPlan(etat, message, reponse) {
+  await chrome.storage.local.set({ dernierPlan: { etat, message, reponse: reponse || null, le: Date.now() } });
+}
+
+async function finPlan(rep) {
+  if (rep.ok && rep.besoin_cours) {
+    await etatPlan("besoin_cours", "Choisissez le cours du vault pour " + (rep.cours_moodle || "ce cours Moodle") + ".", rep);
+  } else if (rep.ok) {
+    const n = Array.isArray(rep.bilan) ? rep.bilan.length : (rep.bilan && typeof rep.bilan === "object" ? (rep.bilan.ressources ?? rep.bilan.nombre ?? Object.keys(rep.bilan).length) : (rep.bilan ?? 0));
+    const m = Array.isArray(rep.differences_nouvelles) ? rep.differences_nouvelles.length : (rep.differences_nouvelles ?? 0);
+    await etatPlan("ok", "Carte mise à jour : " + n + " ressources, " + m + " changements.", rep);
+  } else {
+    await etatPlan("erreur", rep.erreur || rep.refus || "échec de la planification", rep);
+  }
+}
+
+async function planifier(tab) {
+  await etatPlan("envoi", "Lecture de la page Moodle…");
+  let html;
+  try { html = await executer(tab.id, () => "<!doctype html>\n" + document.documentElement.outerHTML); }
+  catch (e) { await etatPlan("erreur", "Cette page ne peut pas être lue (" + e.message + ")."); return; }
+  await etatPlan("envoi", "Envoi au relais…");
+  await finPlan(await relais({ action: "cartographier", html, url: tab.url, titre: tab.title }));
+}
+
+async function planifierConfirmer(moodleId, coursVault) {
+  await etatPlan("envoi", "Envoi au relais…");
+  await finPlan(await relais({ action: "cartographier", moodle_id: moodleId, cours_vault: coursVault }));
 }
 
 // ── Badge : nombre de notes prêtes ───────────────────────────────
@@ -195,6 +330,12 @@ chrome.alarms.onAlarm.addListener((a) => { if (a.name === "badge") majBadge(); }
 chrome.runtime.onMessage.addListener((m, _exp, repondre) => {
   if (m.cmd === "convertir") {
     chrome.tabs.get(m.tabId).then((tab) => convertir(tab)).catch((e) => statut("erreur", String(e)));
+    repondre({ ok: true });
+  } else if (m.cmd === "planifier") {
+    chrome.tabs.get(m.tabId).then((tab) => planifier(tab)).catch((e) => etatPlan("erreur", String(e)));
+    repondre({ ok: true });
+  } else if (m.cmd === "planifier_confirmer") {
+    planifierConfirmer(m.moodle_id, m.cours_vault).catch((e) => etatPlan("erreur", String(e)));
     repondre({ ok: true });
   } else if (m.cmd === "badge") {
     majBadge();
