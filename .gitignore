@@ -11,3 +11,4 @@ tessdata/
 # Bacs à sable des tests
 tests/bac*/
 tests/*.cmd
+tests/moodle/

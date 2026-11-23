@@ -87,7 +87,14 @@ Lien entre un cours Moodle et un cours du vault : à la première cartographie, 
   - section : `li.section` (ou `li[data-for="section"]`), identifiant `data-id` ou `id="section-N"`, titre dans `.sectionname` ou `h3`, résumé dans `.summarytext` ;
   - activité : `li.activity` avec `data-id` (course module id, **cmid**, stable), type dans la classe `modtype_<type>` (`resource`, `url`, `folder`, `page`, `assign`, `quiz`, `forum`, `label`, `book`, `lesson`, `hvp`, autres), nom dans `.activityname a` ou `.instancename`, adresse dans le lien `mod/<type>/view.php?id=<cmid>`, dates dans `.activity-dates` (texte brut, par exemple « À rendre : lundi 1 décembre 2025, 23:59 »), description dans `.activity-altcontent` ou `.contentafterlink` ;
   - liens dans les résumés de section et dans les descriptions (adresses `href`), fichiers directs (`pluginfile.php`).
-- Le constructeur enregistre une page réelle en HTML (fournie par Vincent : Ctrl+S, « Page web complète », déposée dans `tests\moodle\`) et vérifie ces sélecteurs avant d'écrire le parseur. Le fichier de test est anonymisé de tout nom de personne avant d'être committé, ou exclu du dépôt.
+- **Vérifié le 23.11.2026 sur trois pages réelles** fournies par Vincent (`tests\moodle\afi.html`, `controle.html`, `ia.html`, exclues du dépôt par `.gitignore` car l'en-tête contient son profil) :
+  - section : `<li id="section-N" class="section course-section …" data-for="section" data-id="…" data-number="N" data-sectionname="…">`, titre aussi dans `<h3 class="sectionname">`. L'attribut `data-sectionname` suffit. La section 0 s'appelle « Généralités » ou est sans titre.
+  - activité : `<li class="activity <type> modtype_<type> …" id="module-<cmid>" data-for="cmitem" data-id="<cmid>">` ; lien `<a href="https://moodle.unil.ch/mod/<type>/view.php?id=<cmid>">` avec le nom dans `<span class="instancename">` (suivi d'un `accesshide` « Fichier », « URL », « Dossier » à retirer) ; description dans `.activity-altcontent` / `.activity-description` ; `.resourcelinkdetails` ne donne que la taille (« 5.9 Mo »), pas le type de fichier.
+  - types rencontrés : `resource`, `url`, `folder`, `label`, `forum`, `quiz`, `choicegroup`. Un `label` est du texte de section (liens inclus), pas une ressource à envoyer.
+  - **aucune `.activity-dates`** sur ces pages : les dates sont dans les **noms de section** (« Mardi 15 septembre 2026 : Introduction », « Session 1 28.09.2026 : Introduction to AI », « Exercise Session - November 9 »). Le parseur extrait une `date_section` par motifs français et anglais (jour mois année, JJ.MM.AAAA, mois jour), sinon `null`.
+  - les **dossiers ne sont pas affichés en ligne** (aucun `pluginfile.php` dans la section) : leurs fichiers ne sont connus qu'à l'ouverture de `mod/folder/view.php` par Vincent.
+  - l'index latéral `.courseindex-item` répète chaque activité avec son `data-id` : à ignorer, le parseur ne lit que `li[data-for="cmitem"]` à l'intérieur de `li[data-for="section"]`.
+  - **toutes les pages ne sont pas organisées par semaine** : « Accounting for Financial Instruments » range par nature (IFRS Texts, Slides, Exercises, Papers/Articles), « Contrôle Stratégique » par séance datée, « IA en CCF » par session numérotée et datée. La carte Moodle reproduit donc les sections telles quelles, sans supposer une semaine ; c'est le plan (chantier 3) qui porte la notion de séance.
 - Si la page ne contient aucune section ou aucune activité, le relais répond une erreur lisible : « Cette page ne ressemble pas à une page de cours Moodle. »
 
 ### 6.2 `carte.json`
@@ -97,7 +104,7 @@ Lien entre un cours Moodle et un cours du vault : à la première cartographie, 
   "cours_moodle": {"id": 12345, "nom": "Fiscalité des entreprises", "url": "https://moodle.unil.ch/course/view.php?id=12345"},
   "cours_vault": "MAS1_Séminaire de restructuration",
   "derniere_carte": "2026-11-22T10:15:00",
-  "sections": [{"id": "s-1", "ordre": 1, "titre": "Semaine 1 — Introduction", "resume": "...", "liens": ["https://..."]}],
+  "sections": [{"id": "503888", "ordre": 1, "titre": "Session 1 28.09.2026 : Introduction to AI", "date_section": "28.09.2026", "resume": "...", "liens": ["https://..."]}],
   "ressources": {
     "98765": {
       "cmid": 98765, "type": "resource", "nom": "Slides séance 1", "url": "https://moodle.unil.ch/mod/resource/view.php?id=98765",
