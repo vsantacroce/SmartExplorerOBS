@@ -92,8 +92,9 @@ def env_conversion(cfg):
 
 def appeler_claude(cfg, consigne, travail, dossiers_lecture, modele=None, outils=True):
     """outils=False (résumé) : aucun outil (`--tools ""`), aucun serveur MCP (`--strict-mcp-config` sans
-    `--mcp-config`), réglages du projet seulement (`--setting-sources project` : ni hooks ni plugins des réglages
-    utilisateur), ni skills ni commandes, session non enregistrée, un seul tour ; trace claude_sortie_resume.txt.
+    `--mcp-config`), aucun fichier de réglages (`--setting-sources ""` : ni réglages utilisateur, ni projet, ni
+    locaux, donc ni hooks ni plugins), ni skills ni commandes, session non enregistrée, un seul tour ;
+    trace claude_sortie_resume.txt.
     modele : remplace config.modele pour cet appel."""
     cmd = [cfg["claude"], "-p", "--output-format", "json"]
     if outils:
@@ -102,7 +103,7 @@ def appeler_claude(cfg, consigne, travail, dossiers_lecture, modele=None, outils
         for d in dossiers_lecture:
             cmd += ["--add-dir", d]
     else:
-        cmd += ["--tools", "", "--strict-mcp-config", "--setting-sources", "project", "--disable-slash-commands",
+        cmd += ["--tools", "", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands",
                 "--no-session-persistence", "--max-turns", "1"]
     modele = modele or cfg.get("modele")
     if modele:

@@ -409,20 +409,37 @@ def _normaliser(texte):
     return _carte(texte)[0]
 
 
+_LEGENDE_CONVERTISSEUR = re.compile(r"^\s*\*Figure \d+ — .*\*\s*$")      # charte.yaml : "*Figure {n} — {legende}*"
+
+
 def _texte_citable(lignes, s):
-    """Texte d'une section où une citation peut être prise : sans la ligne de titre ni les encadrés
-    `[!abstract]` (descriptions, structures et transcriptions écrites à la conversion)."""
-    debut = s["debut"] + 1 if _TITRE.match(lignes[s["debut"]].rstrip("\r")) else s["debut"]
-    garde, dans = [], False
-    for l in lignes[debut:s["fin"]]:
-        if _ABSTRACT.match(l):
+    """Segments d'une section où une citation peut être prise : le texte de la section sans les lignes de titre,
+    les encadrés `[!abstract]` (descriptions, structures et transcriptions écrites à la conversion), les lignes
+    d'images seules ni les légendes de figure écrites par le convertisseur (`*Figure N — …*`). Chaque ligne retirée
+    coupe le texte : une citation doit se trouver dans UN segment, elle ne franchit jamais un bloc retiré."""
+    segments, courant, dans = [], [], False
+
+    def couper():
+        if any(x.strip() for x in courant):
+            segments.append("\n".join(courant))
+        courant.clear()
+
+    for l in lignes[s["debut"]:s["fin"]]:
+        nu = l.rstrip("\r")
+        if _ABSTRACT.match(nu):
             dans = True
+            couper()
             continue
-        if dans and l.startswith(">"):
+        if dans and nu.startswith(">"):
             continue
         dans = False
-        garde.append(l)
-    return "\n".join(garde)
+        sans_image = _IMAGE.sub("", nu)
+        if _TITRE.match(nu) or _LEGENDE_CONVERTISSEUR.match(nu) or (sans_image != nu and not sans_image.strip(" \t>")):
+            couper()
+            continue
+        courant.append(l)
+    couper()
+    return segments
 
 
 def _trouver(citation, corpus):
@@ -467,14 +484,13 @@ def _texte(v):
 def valider(reponse_texte, md):
     """Extrait et vérifie le JSON de l'IA. Retourne (contenu_valide, rejets) ; rejets : « raison\\télément abrégé ».
     Point clé : source existante (sept au plus). Notion et exemple : citation d'au moins trois mots présente,
-    mots entiers (normalisée), dans le texte citable de SA source ; le passage d'origine remplace la chaîne de l'IA ;
+    mots entiers (normalisée), dans UN segment du texte citable de SA source ; le passage d'origine remplace la chaîne de l'IA ;
     nom de notion différent des encadrés. Lève ValueError si la réponse ne contient aucun JSON."""
     brut = _extraire_json(reponse_texte)
     lignes = md.replace("\r\n", "\n").split("\n")
     corpus = {}
     for s in sections(md):
-        t = _texte_citable(lignes, s)
-        corpus[s["source"]] = _carte(t) + (t,)
+        corpus[s["source"]] = [_carte(t) + (t,) for t in _texte_citable(lignes, s)]
     deja = {_une_ligne(e["nom"]).casefold() for e in encadres(md) if e["type"] == "notion"}
     rejets = []
 
@@ -486,7 +502,7 @@ def valider(reponse_texte, md):
         if len(_normaliser(cit).split()) < MOTS_MIN:
             rejets.append(f"{quoi} : citation trop courte\t{_abrege(cit)}")
             return None
-        trouve = _trouver(cit, corpus[source])
+        trouve = next((t for t in (_trouver(cit, seg) for seg in corpus[source]) if t is not None), None)
         if trouve is None:
             rejets.append(f"{quoi} : citation absente de {source}\t{_abrege(cit)}")
         return trouve

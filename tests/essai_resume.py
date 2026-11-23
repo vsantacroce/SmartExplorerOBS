@@ -424,6 +424,32 @@ verif("I2 : section « début du document » : première ligne citable",
       notions_de({"notions": [{"nom": "D", "definition": "Avant-propos du document.",
                                "source": "section « début du document »"}]}, DOCUMENT)[0] == [("D", "Avant-propos du document.")])
 
+# H2 : une citation ne franchit pas un bloc retiré (encadré [!abstract], titre, image, légende du convertisseur)
+TROU = ("### Diapo 8 — Figures\n\nVoici la liste ici\n\n![[fig8.png]]\n*Figure 3 — Courbe des ventes*\n\n"
+        "> [!abstract]- Texte de la figure\n> Courbe\n\nAprès la figure vient la suite du cours.\n")
+nv, rv = notions_de({"notions": [
+    {"nom": "Pont", "definition": "liste ici Après la figure vient", "source": "diapo 8"},
+    {"nom": "Pont image", "definition": "la liste ici Courbe des ventes", "source": "diapo 8"},
+    {"nom": "Avant", "definition": "Voici la liste ici", "source": "diapo 8"},
+    {"nom": "Après", "definition": "Après la figure vient la suite", "source": "diapo 8"}]}, TROU)
+verif("H2 : citation à cheval sur une image, une légende ou un encadré retirés rejetée, segments gardés",
+      [x[0] for x in nv] == ["Avant", "Après"] and len(rv) == 2
+      and all("citation absente de diapo 8" in r for r in rv), (nv, rv))
+PONT = ("### Diapo 10 — Liste\n\nVoici la liste ici\n\n> [!abstract]- Description de la figure\n> Courbe\n\n"
+        "Après la figure vient la suite.\n")
+nv, rv = notions_de({"notions": [{"nom": "Pont", "definition": "liste ici Après la figure vient",
+                                  "source": "diapo 10"}]}, PONT)
+verif("H2 : « liste ici Après la figure vient » à cheval sur un encadré retiré rejetée", nv == [] and len(rv) == 1, (nv, rv))
+
+# H3 : légende de figure écrite par le convertisseur (*Figure N — …*) non citable
+nv, rv = notions_de({"notions": [
+    {"nom": "Légende", "definition": "Figure 3 — Courbe des ventes", "source": "diapo 8"},
+    {"nom": "Légende2", "definition": "Courbe des ventes", "source": "diapo 8"}]}, TROU)
+verif("H3 : légende *Figure N — …* du convertisseur non citable", nv == [] and len(rv) == 2, (nv, rv))
+LEG = "### Diapo 9 — Texte\n\nLe texte dit *Figure 2 — Courbe des ventes* en italique dans la phrase.\n"
+nv, _ = notions_de({"notions": [{"nom": "Phrase", "definition": "Courbe des ventes en italique", "source": "diapo 9"}]}, LEG)
+verif("H3 : la même forme au milieu d'une phrase reste citable", [x[0] for x in nv] == ["Phrase"], nv)
+
 # M7 : passage d'origine (espaces, retour à la ligne)
 nv, _ = notions_de({"notions": [{"nom": "E", "definition": "Texte   après la formule.", "source": "diapo 19"}]}, DIAPOS)
 verif("M7 : citation aux espaces différents → texte de la leçon", nv == [("E", "Texte après la formule.")], nv)
@@ -551,7 +577,7 @@ with zipfile.ZipFile(os.path.join(ARRIVEE, i1, NOM + ".zip")) as z:
           and z.read(f"Attachments - {NOM}/img.png") == b"png" and len(z.namelist()) == 2, z.namelist())
 args = lire(i1, "travail", "faux_resume_args.txt")
 verif("resumer : appel sans outils, un tour, modèle sonnet",
-      "-p --output-format json --tools '' --strict-mcp-config --setting-sources project --disable-slash-commands "
+      "-p --output-format json --tools '' --strict-mcp-config --setting-sources '' --disable-slash-commands "
       "--no-session-persistence --max-turns 1 --model sonnet" in args
       and "--allowedTools" not in args and "--add-dir" not in args and "--permission-mode" not in args, args)
 verif("resumer : trace claude_sortie_resume.txt", os.path.isfile(os.path.join(ARRIVEE, i1, "travail", "claude_sortie_resume.txt"))
