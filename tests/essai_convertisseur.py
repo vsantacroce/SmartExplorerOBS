@@ -32,7 +32,7 @@ verif("virgule ambiguë = milliers si la forme simple existe", assemble.latex_fi
 verif("point ambigu = milliers si la forme simple existe", assemble.latex_fidele(["x = 10.120"], "x = 10120")[0] is True)
 verif("point ambigu = décimal sinon", assemble.latex_fidele(["x = 10.120"], "x = 10.120")[0] is True)
 verif("décimal différent refusé", assemble.latex_fidele(["x = 10.120"], "x = 10.121")[0] is False)
-verif("virgule décimale", assemble.latex_fidele(["x = 22,5"], "x = 22.5")[0] is True)
+verif("virgule décimale", assemble.latex_fidele(["x = 22,5"], "x = 22,5")[0] is True)
 verif("lettres seules non vérifiées", assemble.latex_fidele(["E_{t} = V r"], "ROE =")[0] is True)
 verif("commandes ignorées", assemble.latex_fidele([r"\left( \cdot \right) \%"], "rien %")[0] is True)
 verif("casse ignorée pour les mots", assemble.latex_fidele([r"\text{NET income}"], "net Income")[0] is True)
@@ -59,7 +59,7 @@ verif("I2 \\sum refusé puis accepté", F([r"total = \sum x"], "total = x")[0] i
 verif("I2 \\max refusé", F([r"y = \max x"], "y = x")[0] is False)
 verif("I2 commande inconnue", "non vérifiable" in F([r"y = \foo x"], "y = foo x")[1], F([r"y = \foo x"], "y = foo x"))
 verif("I2 \\{ refusé", F([r"y = \{x"], "y = x")[0] is False)
-verif("I2 grec : lettre ou nom", F([r"\beta = 2"], "β = 2")[0] is True and F([r"\beta = 2"], "Beta = 2")[0] is True and F([r"\beta = 2"], "x = 2")[0] is False)
+verif("I2 grec : lettre ou nom", F([r"\beta = 2"], "β = 2")[0] is True and F([r"\beta = 2"], "beta = 2")[0] is True and F([r"\beta = 2"], "x = 2")[0] is False)
 verif("I2 \\Delta", F([r"\Delta x = 2"], "Δ x = 2")[0] is True and F([r"\Delta x = 2"], "x = 2")[0] is False)
 verif("I3 exposants", F(["x^{2} = 4"], "x² = 4")[0] is True and F(["x = 4"], "x² = 4")[0] is False and F(["x_{1} = 4"], "x₁ = 4")[0] is True)
 verif("I4 % oublié", F(["x = 22.5"], "x = 22.5%")[0] is False)
@@ -76,6 +76,32 @@ verif("M1 f invalide", assemble.encadre_formule("F", "abc", "abc")[0] is None an
       and assemble.encadre_formule("F", {"lisible": True, "latex": ["a"]}, "abc")[1] != "")
 verif("M2 nom vide", assemble.encadre_formule(None, {"lisible": True, "latex": "x = 2"}, "x = 2")[0] == "> [!success] Formule\n> $$x = 2$$"
       and assemble.encadre_formule("  ", {"lisible": True, "latex": "x = 2"}, "x = 2")[0].startswith("> [!success] Formule\n"))
+
+# ───────── Tâche 1, correctifs tour 2 : relations, %, virgule décimale, grec, moins ─────────
+verif("N1 \\leq contre ≥ refusé", F([r"rate = a \leq b"], "rate = a ≥ b")[0] is False)
+verif("N1 \\leq avec ≤ ou <= accepté", F([r"rate = a \leq b"], "rate = a ≤ b")[0] is True and F([r"rate \leq b"], "rate <= b")[0] is True)
+verif("N1 \\geq / \\neq / \\approx", F([r"rate \geq b"], "rate >= b")[0] is True and F([r"rate \neq b"], "rate = b")[0] is False
+      and F([r"rate \neq b"], "rate ≠ b")[0] is True and F([r"rate \approx b"], "rate = b")[0] is False and F([r"rate \approx b"], "rate ≈ b")[0] is True)
+verif("N1 \\pm \\div \\to \\Rightarrow", F([r"rate \pm b"], "rate ± b")[0] is True and F([r"rate \pm b"], "rate b")[0] is False
+      and F([r"rate \div b"], "rate b")[0] is False and F([r"rate \to b"], "rate -> b")[0] is True and F([r"rate \to b"], "rate b")[0] is False
+      and F([r"rate \Rightarrow b"], "rate => b")[0] is True and F([r"rate \Rightarrow b"], "rate b")[0] is False)
+verif("N1 < et > nus", F(["rate < tax"], "rate < tax")[0] is True and F(["rate < tax"], "rate > tax")[0] is False and F(["rate < tax"], "rate tax")[0] is False)
+verif("N2 % non échappé", F([r"rate = 5 % tax"], "rate = 5 % tax")[0] is False and "non échappé" in F([r"x = 5 % tax"], "x = 5 % tax")[1]
+      and F([r"rate = 5\% tax"], "rate = 5 % tax")[0] is True)
+verif("N3 virgule décimale française", F([r"rate = 22{,}5\%"], "rate = 22,5 %")[0] is True and F(["rate = 22,5"], "rate = 22,5")[0] is True)
+verif("N3 virgule ≠ point", F(["rate = 22,5"], "rate = 22.5")[0] is False and F(["rate = 22.5"], "rate = 22,5")[0] is False and F([r"rate = 22{,}5"], "rate = 22.5")[0] is False)
+verif("N4 \\pi / \\Pi", F([r"rate = \pi"], "rate = π")[0] is True and F([r"rate = \pi"], "rate = pi")[0] is True and F([r"rate = \pi"], "rate = Pi")[0] is False
+      and F([r"rate = \Pi"], "rate = Π")[0] is True and F([r"rate = \Pi"], "rate = Pi")[0] is True and F([r"rate = \Pi"], "rate = pi")[0] is False
+      and F([r"rate = \Pi"], "rate = π")[0] is False)
+verif("N4 \\delta / \\Delta", F([r"rate = \delta"], "rate = Delta")[0] is False and F([r"rate = \Delta"], "rate = delta")[0] is False
+      and F([r"rate = \Delta"], "rate = Delta")[0] is True and F([r"rate = \delta"], "rate = δ")[0] is True)
+verif("N5 moins", F(["rate = a - b"], "rate = a b")[0] is False and "signes −" in F(["rate = a - b"], "rate = a b")[1]
+      and F(["rate = a - b"], "rate = a − b")[0] is True and F(["rate = a - b"], "rate = a – b")[0] is True and F(["rate = a b"], "rate = a - b")[0] is False)
+verif("N5 trait de fraction et mot composé ignorés", F(["rate = tax"], "rate = tax\n-----\nLog-normal")[0] is True
+      and F(["rate = tax"], "rate = ------ tax")[0] is True)
+verif("N5 WACC", F([r"WACC = \frac{E}{V} \times r_{E} + \frac{D}{V} \times r_{D} \times (1 - t)"],
+                   "WACC = E/V × rE + D/V × rD × (1 − t)")[0] is True)
+verif("N6 indice à plusieurs chiffres", F([r"rate = r_{10}"], "rate = r₁₀")[0] is True and F([r"rate = r_{1} 0"], "rate = r₁₀")[0] is False)
 
 ok = sum(1 for _, c in res if c)
 print(f"\nOK {ok}/{len(res)}")

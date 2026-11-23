@@ -229,24 +229,32 @@ def latex_lignes(latex):
 _MOT = re.compile(r"[^\W\d_]+(?:['’][^\W\d_]+)*")
 _NOMBRE = re.compile(r"\d+(?:[.,]\d+)?")
 _AMBIGU = re.compile(r"^\d{1,3}[.,]\d{3}$")
-_EXPOSANTS = str.maketrans({c: " " + str(i) for i, c in enumerate("⁰¹²³⁴⁵⁶⁷⁸⁹")} | {c: " " + str(i) for i, c in enumerate("₀₁₂₃₄₅₆₇₈₉")})
+_EXPOSANTS = re.compile("[⁰¹²³⁴⁵⁶⁷⁸⁹]+|[₀₁₂₃₄₅₆₇₈₉]+")
+_CHIFFRES_EXPOSANTS = str.maketrans("⁰¹²³⁴⁵⁶⁷⁸⁹₀₁₂₃₄₅₆₇₈₉", "01234567890123456789")
 _CMD = re.compile(r"\\([A-Za-z]+|.)", re.S)
-_SURS = set("frac dfrac tfrac text textbf textit mathrm mathbf mathit operatorname times cdot div pm mp left right big Big "
-            "quad qquad approx neq leq geq le ge to rightarrow Rightarrow ldots cdots dots".split())
+_ESPACES_FINES = re.compile(r"(?<=\d)\\[,;! ](?=\d)")
+_VIRGULE_TEX = re.compile(r"(?<=\d)\{,\}(?=\d)")
+_DIGRAPHES = re.compile(r"<=|>=|<>|!=|\+/-|\+-|-+>|<-+|=>")   # écritures ASCII de ≤ ≥ ≠ ± → ⇒ (retirées avant de compter les signes)
+_SURS = set("frac dfrac tfrac text textbf textit mathrm mathbf mathit operatorname times cdot left right big Big "
+            "quad qquad ldots cdots dots".split())
 _SURS_SIGNES = set(" ,;:!%$\\")                     # \<espace> \, \; \: \! \% \$ et \\
 _CMD_MOTS = {"log": "log", "ln": "ln", "exp": "exp", "max": "max", "min": "min", "lim": "lim", "det": "det", "sin": "sin",
              "cos": "cos", "tan": "tan", "arg": "arg", "sup": "sup", "inf": "inf", "gcd": "gcd", "mod": "mod", "bmod": "mod"}
-_CMD_SYMBOLES = {"sum": "Σ∑", "prod": "Π∏", "int": "∫", "sqrt": "√", "infty": "∞", "partial": "∂"}
-_GREC = dict(zip("alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi pi rho sigma tau upsilon phi chi psi omega".split(),
-                 "αβγδεζηθικλμνξπρστυφχψω")) | {"Delta": "Δ", "Sigma": "Σ", "Omega": "Ω", "Gamma": "Γ", "Lambda": "Λ", "Phi": "Φ",
-                                                "Pi": "Π", "Theta": "Θ"}
+_CMD_SYMBOLES = {"sum": ("Σ", "∑"), "prod": ("Π", "∏"), "int": ("∫",), "sqrt": ("√",), "infty": ("∞",), "partial": ("∂",),
+                 "leq": ("≤", "<="), "le": ("≤", "<="), "geq": ("≥", ">="), "ge": ("≥", ">="), "neq": ("≠", "!=", "<>"),
+                 "approx": ("≈", "~", "≃"), "pm": ("±", "+/-", "+-"), "mp": ("∓",), "div": ("÷",),
+                 "to": ("→", "->"), "rightarrow": ("→", "->"), "Rightarrow": ("⇒", "=>")}
+_GREC_MIN = dict(zip("alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi pi rho sigma tau upsilon phi chi psi omega".split(),
+                     "αβγδεζηθικλμνξπρστυφχψω"))
+_GREC_MAJ = {"Delta": "Δ", "Sigma": "Σ∑", "Omega": "Ω", "Gamma": "Γ", "Lambda": "Λ", "Phi": "Φ", "Pi": "Π∏", "Theta": "Θ"}
 
 
 def _jetons(texte, est_latex):
-    """(mots d'au moins 2 lettres, casse d'origine ; nombres : clés ('n', valeur) ou ('a', séparateur, chiffres))."""
-    t = texte.translate(_EXPOSANTS)
+    """(mots d'au moins 2 lettres, casse d'origine ; nombres : clés ('n', écriture) ou ('a', séparateur, chiffres))."""
+    t = _EXPOSANTS.sub(lambda m: " " + m.group().translate(_CHIFFRES_EXPOSANTS), texte)
     if est_latex:
-        t = re.sub(r"(?<=\d)(?:\{,\}|\\[,;! ])(?=\d)", "", t)   # {,} et espaces fines dans les nombres
+        t = _ESPACES_FINES.sub("", t)                            # espaces fines dans les nombres
+        t = _VIRGULE_TEX.sub(",", t)                             # 22{,}5 s'écrit comme 22,5
         t = _CMD.sub(" ", t)                                     # commandes (vérifiées à part)
         t = t.replace("{", " ").replace("}", " ")
     t = re.sub(r"(?<=\d)['’   ](?=\d)", "", t)   # séparateurs de milliers
@@ -256,20 +264,31 @@ def _jetons(texte, est_latex):
     for n in _NOMBRE.findall(t):
         if _AMBIGU.match(n):                                      # 1,500 ou 1.500 : écriture à conserver
             nombres.append(("a", n[-4], n[:-4] + n[-3:]))
-        else:
-            nombres.append(("n", n.replace(",", ".")))
+        else:                                                     # 22,5 et 22.5 restent distincts
+            nombres.append(("n", n))
     return mots, nombres
 
 
 def _signes(texte):
-    """Nombres de « + » et de « = » (lignes de traits ignorées)."""
+    """((nb de +, nb de =), nb de signes moins, (nb de <, nb de >)) ; lignes de traits, flèches ASCII et traits ignorés."""
     t = "\n".join(l for l in texte.split("\n") if not re.fullmatch(r"[\s\-=_*—–]{3,}", l))
-    return t.count("+"), t.count("=")
+    t = _DIGRAPHES.sub(" ", t)
+    tirets = "-−–—"
+    moins = 0
+    for i, c in enumerate(t):
+        if c not in "-−–":
+            continue
+        av = t[i - 1] if i else " "
+        ap = t[i + 1] if i + 1 < len(t) else " "
+        if av in tirets or ap in tirets or (av.isalpha() and ap.isalpha()):
+            continue
+        moins += 1
+    return (t.count("+"), t.count("=")), moins, (t.count("<"), t.count(">"))
 
 
-def _commandes_ok(latex, texte, connus):
+def _commandes_ok(latex, texte, connus, bruts):
     """Chaque commande LaTeX doit être neutre, ou son mot / son symbole doit figurer dans l'original."""
-    for nom in _CMD.findall(re.sub(r"(?<=\d)(?:\{,\}|\\[,;! ])(?=\d)", "", latex)):
+    for nom in _CMD.findall(_ESPACES_FINES.sub("", latex)):
         if len(nom) == 1 and not nom.isalpha():
             if nom in _SURS_SIGNES:
                 continue
@@ -283,8 +302,12 @@ def _commandes_ok(latex, texte, connus):
             if not any(g in texte for g in _CMD_SYMBOLES[nom]):
                 return f"symbole absent du document : \\{nom}"
             continue
-        elif nom in _GREC:
-            if _GREC[nom] not in texte and nom.lower() not in connus:
+        elif nom in _GREC_MIN:                                    # minuscule : glyphe ou nom en minuscules
+            if _GREC_MIN[nom] not in texte and nom not in bruts:
+                return f"lettre grecque absente du document : \\{nom}"
+            continue
+        elif nom in _GREC_MAJ:                                    # majuscule : glyphe ou nom capitalisé
+            if not any(g in texte for g in _GREC_MAJ[nom]) and nom not in bruts and nom.upper() not in bruts:
                 return f"lettre grecque absente du document : \\{nom}"
             continue
         return f"commande LaTeX non vérifiable : \\{nom}"
@@ -293,7 +316,7 @@ def _commandes_ok(latex, texte, connus):
 
 def latex_fidele(lignes, texte_origine):
     """Fidélité du LaTeX au texte d'origine : commandes vérifiables, mots (≥ 2 lettres) du LaTeX présents dans l'origine,
-    nombres en multi-ensemble dans les deux sens (milliers ignorés), nombre de %, de + et de =.
+    nombres en multi-ensemble dans les deux sens (milliers ignorés), nombre de %, de +, de =, de − et de < >.
     Retourne (True, "") ou (False, raison courte)."""
     latex = "\n".join(lignes)
     texte = texte_origine or ""
@@ -301,8 +324,10 @@ def latex_fidele(lignes, texte_origine):
     mots_o, nb_o = _jetons(texte, False)
     if not mots_o and not nb_o:
         return False, "texte d'origine vide ou sans mot ni nombre"
+    if re.search(r"(?<!\\)%", latex):
+        return False, "% non échappé dans le LaTeX"
     connus = {m.lower().replace("’", "'") for m in mots_o}
-    raison = _commandes_ok(latex, texte, connus)
+    raison = _commandes_ok(latex, texte, connus, set(mots_o))
     if raison:
         return False, raison
     for m in mots_l:
@@ -325,8 +350,13 @@ def latex_fidele(lignes, texte_origine):
             return False, f"nombre en trop/en moins : {v} (LaTeX {tot_l[k]}, document {tot_o[k]})"
     if latex.count("%") != texte.count("%"):
         return False, "signes % différents"
-    if _signes(latex) != _signes(texte):
+    sl, so = _signes(latex), _signes(texte)
+    if sl[0] != so[0]:
         return False, "signes + ou = différents"
+    if sl[1] != so[1]:
+        return False, "signes − différents"
+    if sl[2] != so[2]:
+        return False, "signes < ou > différents"
     return True, ""
 
 
