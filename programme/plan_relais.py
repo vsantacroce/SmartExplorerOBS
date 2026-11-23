@@ -65,6 +65,11 @@ def _lier_fiches(cfg, fiches, moodle_id, slug):
                 f["moodle"] = actuelle["moodle"]
 
 
+def _changer_liaison(cfg, cours_vault):
+    return (" Pour changer de liaison, supprimez le dossier " + commun.dossier_cours(cfg, commun.nettoyer_nom(cours_vault))
+            + " puis relancez Planifier.")
+
+
 def cartographier(cfg, msg):
     html = msg.get("html")
     attente = None
@@ -97,7 +102,8 @@ def cartographier(cfg, msg):
         if cours_vault not in commun.liste_cours(cfg):
             return {"ok": False, "refus": "cours inconnu : " + str(cours_vault)}
         if precedente and precedente.get("cours_vault") != cours_vault:
-            return {"ok": False, "refus": "ce cours Moodle est déjà relié à « " + str(precedente.get("cours_vault")) + " »"}
+            return {"ok": False, "refus": "ce cours Moodle est déjà relié à « " + str(precedente.get("cours_vault")) + " »."
+                    + _changer_liaison(cfg, precedente["cours_vault"])}
         try:
             slug = commun.nettoyer_nom(cours_vault)
             autre = carte.lire(cfg, slug)
@@ -105,7 +111,8 @@ def cartographier(cfg, msg):
             return {"ok": False, "refus": "nom de cours invalide : " + str(cours_vault)}
         if not precedente and autre and str(autre.get("cours_moodle", {}).get("id")) != moodle_id:
             return {"ok": False, "refus": "« " + cours_vault + " » est déjà relié à un autre cours Moodle ("
-                                          + str(autre.get("cours_moodle", {}).get("nom")) + ")"}
+                                          + str(autre.get("cours_moodle", {}).get("nom")) + ")."
+                    + _changer_liaison(cfg, slug)}
     elif precedente:
         cours_vault = precedente["cours_vault"]
     else:
@@ -121,6 +128,12 @@ def cartographier(cfg, msg):
     nouvelle = carte.fusionner(precedente, analyse, cours_vault, quand)
     for k, v in (precedente or {}).items():           # derniere_note, empreinte_note… gardés d'une carte à l'autre
         nouvelle.setdefault(k, v)
+    for cmid, r in nouvelle["ressources"].items():   # fichiers de dossier vus à l'ouverture : gardés
+        anciens = ((precedente or {}).get("ressources", {}).get(cmid) or {}).get("fichiers") or []
+        urls = {f.get("url") for f in r.get("fichiers") or [] if isinstance(f, dict)}
+        manquants = [f for f in anciens if isinstance(f, dict) and f.get("url") not in urls]
+        if manquants:
+            r["fichiers"] = list(r.get("fichiers") or []) + manquants
     fiches = commun.toutes_les_fiches(cfg)
     _lier_fiches(cfg, fiches, moodle_id, slug)
     bilan = carte.calculer_etats(cfg, nouvelle, fiches)
@@ -148,12 +161,17 @@ def _resume_cours(cfg, c, fiches):
     ressemblances = [{"cmid": k, "nom": r.get("nom", ""), "candidats": r["etat"]["ressemble"]}
                      for k, r in sorted(ress.items(), key=lambda x: int(x[0]) if x[0].isdigit() else 0)
                      if not r.get("disparue_le") and (r.get("etat") or {}).get("ressemble")]
-    note = c.get("derniere_note")
-    if note:
-        diffs = [d for d in c.get("differences", []) if (d.get("date") or "") > note]
+    note, toutes_diffs = c.get("derniere_note"), c.get("differences", [])
+    vue = c.get("note_vue") or {}          # carte rendue par la dernière note : sûr même dans la même seconde
+    if note and isinstance(vue.get("differences"), int):
+        diffs = toutes_diffs[vue["differences"]:]
+    elif note:
+        diffs = [d for d in toutes_diffs if (d.get("date") or "") > note]
     else:
-        diffs = [d for d in c.get("differences", []) if d.get("date") == c.get("derniere_carte")]
-    a_jour = bool(note) and c.get("empreinte_note") == empreinte(carte.rendre(c, bilan, cfg))
+        diffs = [d for d in toutes_diffs if d.get("date") == c.get("derniere_carte")]
+    a_jour = (bool(note) and note >= (c.get("derniere_carte") or "")
+              and vue.get("cartes") == len(c.get("cartes") or [])
+              and c.get("empreinte_note") == empreinte(carte.rendre(c, bilan, cfg)))
     return {"slug": slug, "cours_vault": c["cours_vault"], "cours_moodle": c.get("cours_moodle"),
             "derniere_carte": c.get("derniere_carte"), "derniere_note": note, "bilan": bilan, "a_envoyer": a_envoyer,
             "differences_nouvelles": diffs, "ressemblances": ressemblances, "a_mettre_a_jour": not a_jour}
@@ -208,6 +226,7 @@ def mettre_a_jour(cfg, msg):
         return {"ok": False, "refus": "nom de cours invalide : " + str(e)}
     c["derniere_note"] = commun.maintenant()
     c["empreinte_note"] = empreinte(md)
+    c["note_vue"] = {"cartes": len(c.get("cartes") or []), "differences": len(c.get("differences", []))}
     carte.ecrire(cfg, c, historique=False)
     journal_cours(cfg, slug, "mise_a_jour\t" + " | ".join(chemins))
     return {"ok": True, "chemins": chemins, "lien": placer.lien_obsidian(cfg, {"chemin_vault": chemins[0]})}

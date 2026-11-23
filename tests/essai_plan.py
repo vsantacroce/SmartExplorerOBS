@@ -261,6 +261,7 @@ verif("relais : carte et journal du cours", os.path.isfile(os.path.join(ARRIVEE2
       and "\tcartographie\t6\t6" in open(os.path.join(ARRIVEE2, "cours", "MAS1_IA", "journal.log"), encoding="utf-8").read())
 r = appel({"action": "cartographier", "html": "<html>Connexion</html>", "url": URL_MINI})
 verif("relais : refus page non Moodle", not r.get("ok") and "page de cours Moodle" in r.get("erreur", "") and attente_vide(), r)
+time.sleep(1)     # cartes à des secondes différentes, comme en vrai (sinon la note liste les 6 « nouvelles » de la 1re)
 r = appel({"action": "cartographier", "html": html, "url": URL_MINI, "titre": "Cours Test"})
 verif("relais : seconde carte directe (cours déjà relié)", r.get("ok") and r.get("slug") == "MAS1_IA" and r.get("differences_nouvelles") == []
       and attente_vide(), r)
@@ -293,6 +294,17 @@ verif("relais : note écrite par Mettre à jour", r.get("ok") and os.path.isfile
 verif("relais : note avec fichier de dossier", "  - [ ] a.pdf" in open(dest2, encoding="utf-8").read() if os.path.isfile(dest2) else False)
 e = appel({"action": "plan_etat"})
 verif("relais : plus rien à mettre à jour", e.get("ok") and not e["cours"][0]["a_mettre_a_jour"] and e["cours"][0]["derniere_note"], e)
+r = appel({"action": "cartographier", "html": html, "url": URL_MINI})
+c = appel({"action": "plan_etat"})["cours"][0]
+verif("relais : nouvelle carte sans changement, Mettre à jour actif", r.get("ok") and c["a_mettre_a_jour"] and c["differences_nouvelles"] == [], c)
+r = appel({"action": "mettre_a_jour", "slug": "MAS1_IA"})
+verif("relais : note après la nouvelle carte, changements « Aucun »", r.get("ok") and
+      open(dest2, encoding="utf-8").read().rstrip().endswith(chr(10) + "Aucun"), open(dest2, encoding="utf-8").read()[-200:])
+verif("relais : fichiers du dossier gardés après la nouvelle carte", "  - [ ] a.pdf" in open(dest2, encoding="utf-8").read())
+verif("relais : de nouveau à jour", not appel({"action": "plan_etat"})["cours"][0]["a_mettre_a_jour"])
+r = appel({"action": "cartographier", "html": html, "url": URL_MINI, "cours_vault": "MAS1_Séminaire de restructuration"})
+verif("relais : refus de liaison avec la marche à suivre", not r.get("ok") and os.path.join(ARRIVEE2, "cours", "MAS1_IA") in r.get("refus", "")
+      and "relancez Planifier" in r.get("refus", ""), r)
 appel({"action": "rattacher", "slug": "MAS1_IA", "cmid": "104", "id": f["id"]})
 verif("relais : à mettre à jour après un rattachement", appel({"action": "plan_etat"})["cours"][0]["a_mettre_a_jour"])
 r = appel({"action": "mettre_a_jour", "slug": "MAS1_Séminaire de restructuration"})
