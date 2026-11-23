@@ -12,10 +12,12 @@ Règles fixes :
      la même propriété `type:` dans son en-tête YAML (carte-moodle ou plan-cours).
   4. Chaque placement est journalisé.
 """
+import datetime
 import os
 import re
 import shutil
 import time
+import unicodedata
 import urllib.parse
 
 import commun
@@ -66,9 +68,10 @@ def poser_propriete(entete, cle, valeur):
 def poser_liste(entete, cle, valeurs):
     """Propriété liste YAML (`cle:` puis `  - "valeur"`), à la place d'une éventuelle propriété existante
     (y compris ses lignes `  - …`). Valeurs aplaties sur une ligne, guillemets doubles remplacés par `'`,
-    barres obliques inverses doublées (chaîne YAML entre guillemets) ; valeurs vides écartées.
-    Liste vide : la propriété est retirée."""
-    propres = [" ".join(str(v or "").split()).replace('"', "'").replace("\\", "\\\\") for v in valeurs]
+    barres obliques inverses doublées (chaîne YAML entre guillemets), caractères de contrôle retirés ;
+    valeurs vides écartées. Liste vide : la propriété est retirée."""
+    propres = ["".join(c for c in " ".join(str(v or "").split()) if unicodedata.category(c) != "Cc")
+               .replace('"', "'").replace("\\", "\\\\").strip() for v in valeurs]
     lignes = [f"{cle}:"] + [f'  - "{v}"' for v in propres if v]
     for i, ligne in enumerate(entete):
         if re.match(rf"{re.escape(cle)}\s*:", ligne):
@@ -111,17 +114,29 @@ def etiquettes_du_resume(contenu, etiquettes):
     etiquettes = etiquettes if isinstance(etiquettes, dict) else {}
     reperes = contenu.get("reperes") if isinstance(contenu.get("reperes"), dict) else {}
 
-    def premier(valides, *valeurs):
+    def premier(forme, *valeurs):
+        """Première valeur valide, mise en forme (forme(v) → valeur ou None)."""
         for v in valeurs:
             v = str(v).strip() if isinstance(v, (str, int)) and not isinstance(v, bool) else ""
-            if v and valides(v):
+            v = forme(v) if v else None
+            if v:
                 return v
         return None
 
-    nature = premier(lambda v: v in resumer.NATURES, etiquettes.get("nature"), contenu.get("nature"))
-    seance = premier(lambda v: re.fullmatch(r"[0-9]{1,4}", v), etiquettes.get("seance"), reperes.get("seance"))
-    date = premier(lambda v: re.fullmatch(r"[0-9]{2}\.[0-9]{2}\.[0-9]{4}", v),
-                   etiquettes.get("date_seance"), reperes.get("date"))
+    def date_reelle(v):
+        try:
+            if re.fullmatch(r"[0-9]{2}\.[0-9]{2}\.[0-9]{4}", v):
+                datetime.datetime.strptime(v, "%d.%m.%Y")
+                return v
+        except ValueError:
+            pass
+        return None
+
+    natures = {n.casefold(): n for n in resumer.NATURES}
+    nature = premier(lambda v: natures.get(v.casefold()), etiquettes.get("nature"), contenu.get("nature"))
+    seance = premier(lambda v: v if re.fullmatch(r"[0-9]{1,4}", v) else None,
+                     etiquettes.get("seance"), reperes.get("seance"))
+    date = premier(date_reelle, etiquettes.get("date_seance"), reperes.get("date"))
     if isinstance(etiquettes.get("sujets"), list):
         sujets = [s for s in etiquettes["sujets"] if isinstance(s, str)]
     elif isinstance(contenu.get("sujets"), list):
@@ -156,8 +171,14 @@ def images_du_vault(vault):
     return noms
 
 
+def en_octets(texte):
+    """Texte en fins de ligne LF → octets UTF-8 en fins de ligne du système (comme une écriture en mode texte)."""
+    return texte.replace("\n", os.linesep).encode("utf-8")
+
+
 def preparer(cfg, fiche, nom, cours, etiquettes=None, sans_resume=False):
-    """Retouches dans le dossier d'arrivée. Retourne (note, dossier_images, remarques).
+    """Retouches dans le dossier d'arrivée. Retourne (note, dossier_images, remarques, octets) : `octets` est
+    la note préparée, telle qu'elle sera copiée dans le vault (jamais relue sur disque : le résumé peut y écrire).
     etiquettes : {"nature", "seance", "sujets": [..]} du menu, prioritaires sur le résumé.
     sans_resume : « Envoyer sans résumé » — si le résumé n'est pas prêt, partie Résumé « Résumé non attendu »."""
     livraison = commun.dossier(cfg, fiche["id"], "livraison")
@@ -217,16 +238,18 @@ def preparer(cfg, fiche, nom, cours, etiquettes=None, sans_resume=False):
     cmid = str(m.get("cmid") or "") if isinstance(m, dict) else ""
     if re.fullmatch(r"[0-9]{1,12}", cmid):                       # ressource Moodle d'origine (spec 6.5)
         poser_propriete(entete, "moodle", cmid)
-    nature, seance, date, sujets = etiquettes_du_resume(fiche.get("contenu") if pret else None, etiquettes)
-    for cle, valeur in (("nature", nature), ("seance", seance), ("date_seance", date)):
-        if valeur:
-            poser_propriete(entete, cle, valeur)
-    if sujets is not None:
-        poser_liste(entete, "sujets", sujets)
-    corps = completer_reperes(corps, cours, nature, seance, date)
+    if fiche.get("contenu_etat"):                                     # note d'avant 2B : placée comme avant
+        nature, seance, date, sujets = etiquettes_du_resume(fiche.get("contenu") if pret else None, etiquettes)
+        for cle, valeur in (("nature", nature), ("seance", seance), ("date_seance", date)):
+            if valeur:
+                poser_propriete(entete, cle, valeur)
+        if sujets is not None:
+            poser_liste(entete, "sujets", sujets)
+        corps = completer_reperes(corps, cours, nature, seance, date)
     texte ="---\n" + "\n".join(entete) + "\n---\n\n" + corps
-    with open(chemin_note, "w", encoding="utf-8") as f:
-        f.write(texte)
+    octets = en_octets(texte)
+    with open(chemin_note, "wb") as f:
+        f.write(octets)
 
     # 4. Liens d'images : chacun doit pointer vers un fichier livré
     livres = set()
@@ -236,7 +259,7 @@ def preparer(cfg, fiche, nom, cours, etiquettes=None, sans_resume=False):
                  if m.group(1).strip().lower().endswith(IMAGES) and m.group(1).strip().casefold() not in livres]
     if manquants:
         raise Refus("liens d'images sans fichier : " + ", ".join(sorted(set(manquants))[:5]))
-    return note, att, remarques
+    return note, att, remarques, octets
 
 
 def _verifier_nom_cours(cfg, nom, cours):
@@ -332,7 +355,32 @@ def placer(cfg, ident, nom, cours, ignorer_squelette=False, etiquettes=None, san
     if fiche.get("contenu_etat") == "en_cours" and not sans_resume:
         raise Refus("Le résumé est en cours : attendez-le ou cliquez Envoyer sans résumé.")
 
-    note, att, remarques = preparer(cfg, fiche, nom, cours, etiquettes=etiquettes, sans_resume=sans_resume)
+    # Placement en cours : le résumé qui arrive maintenant ne touche plus la note (ni livraison, ni ZIP).
+    _marquer_placement(cfg, ident, True)
+    try:
+        return _placer_suite(cfg, ident, fiche, nom, cours, vault, depot, dest_note, dest_att, chemin_sq, sq,
+                             etiquettes, sans_resume)
+    except BaseException:
+        try:
+            _marquer_placement(cfg, ident, False)
+        except Exception:  # noqa: BLE001 — l'erreur d'origine compte davantage
+            pass
+        raise
+
+
+def _marquer_placement(cfg, ident, oui):
+    """Pose ou retire `placement_en_cours` sur la fiche relue (sans écraser les champs écrits entre-temps)."""
+    actuelle = commun.lire_fiche(cfg, ident)
+    if oui:
+        actuelle["placement_en_cours"] = True
+    elif actuelle.pop("placement_en_cours", None) is None:
+        return
+    commun.ecrire_fiche(cfg, actuelle)
+
+
+def _placer_suite(cfg, ident, fiche, nom, cours, vault, depot, dest_note, dest_att, chemin_sq, sq, etiquettes,
+                  sans_resume):
+    note, att, remarques, octets = preparer(cfg, fiche, nom, cours, etiquettes=etiquettes, sans_resume=sans_resume)
     livraison = commun.dossier(cfg, ident, "livraison")
 
     # Fusion des notes (dans le dossier d'arrivée, hors vault), puis vérification ligne à ligne
@@ -342,14 +390,14 @@ def placer(cfg, ident, nom, cours, ignorer_squelette=False, etiquettes=None, san
         shutil.copy2(chemin_sq, commun.dossier(cfg, ident, "squelette_avec_notes.md"))   # copie de sécurité
         notes, generales = squelette.extraire_notes(texte_sq)
         chemin_note = os.path.join(livraison, note)
-        with open(chemin_note, encoding="utf-8") as f:
-            final = f.read()
+        final = octets.decode("utf-8").replace("\r\n", "\n")
         final, annotees, non_rattachees = squelette.fusionner(final, notes, generales)
         manquantes = squelette.verifier(final, notes, generales)
         if manquantes:
             raise Refus("fusion incomplète, rien n'a été placé. Lignes non retrouvées : " + " | ".join(manquantes[:3]))
-        with open(chemin_note, "w", encoding="utf-8") as f:
-            f.write(final)
+        octets = en_octets(final)
+        with open(chemin_note, "wb") as f:
+            f.write(octets)
         remarques.append(f"vos notes reprises : {annotees} diapositive(s)"
                          + (", plus vos notes générales" if generales else "")
                          + (f" ; non rattachées (en fin de note) : {non_rattachees}" if non_rattachees else ""))
@@ -387,8 +435,9 @@ def placer(cfg, ident, nom, cours, ignorer_squelette=False, etiquettes=None, san
             shutil.rmtree(attente, ignore_errors=True)
             copies.append(dest_att)
             time.sleep(1)                                            # laisser Obsidian lire le dossier avant la note
-        with open(os.path.join(livraison, note), "rb") as src, open(dest_note, "xb") as dst:   # « x » : échoue si le fichier existe
-            shutil.copyfileobj(src, dst)
+        # La note préparée (octets en mémoire), jamais relue sur disque. « x » : échoue si le fichier existe.
+        with open(dest_note, "xb") as dst:
+            dst.write(octets)
         copies.append(dest_note)
     except Exception:
         if archive_sq and not os.path.exists(chemin_sq):              # remettre le squelette en place
@@ -396,18 +445,21 @@ def placer(cfg, ident, nom, cours, ignorer_squelette=False, etiquettes=None, san
         raise
 
     # Relecture
-    if os.path.getsize(dest_note) != os.path.getsize(os.path.join(livraison, note)):
+    if os.path.getsize(dest_note) != len(octets):
         raise Refus("la copie de la note est incomplète : vérifiez " + dest_note)
 
+    # Fiche relue juste avant l'écriture : seuls les champs du placement changent (le résumé a pu écrire les siens).
+    actuelle = commun.lire_fiche(cfg, ident)
     if chemin_sq:
         sq.update(etat="archive", archive_vault=os.path.relpath(archive_sq, vault))
-        fiche["squelette"] = sq
-    fiche.update(etat="placee", nom=nom, cours=cours, place_le=commun.maintenant(),
-                 chemin_vault=os.path.relpath(dest_note, vault), remarques_placement=remarques)
-    commun.ecrire_fiche(cfg, fiche)
+        actuelle["squelette"] = sq
+    actuelle.pop("placement_en_cours", None)
+    actuelle.update(etat="placee", nom=nom, cours=cours, place_le=commun.maintenant(),
+                    chemin_vault=os.path.relpath(dest_note, vault), remarques_placement=remarques)
+    commun.ecrire_fiche(cfg, actuelle)
     commun.journal(cfg, "places", f"{ident}\t{nom}\t{cours}\t" + " | ".join(copies)
                    + (f"\tsquelette archivé : {archive_sq}" if archive_sq else ""))
-    return fiche
+    return actuelle
 
 
 TYPES_GENERES = ("carte-moodle", "plan-cours")

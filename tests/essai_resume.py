@@ -1033,5 +1033,110 @@ if hasattr(placer_mod, "poser_liste"):
 else:
     verif("poser_liste : existe", False)
 
+# ───────────── tâche 4, relecture 1 ─────────────
+with open(os.path.join(INSTALL, "config.json"), encoding="utf-8-sig") as fh:
+    CFG_P = json.load(fh)
+CFG_P.setdefault("dossier_depot", "SmartExplorer")
+CFG_P.setdefault("exclusions_cours", [])
+
+# I1 + I2 : le résumé écrit sa note et ses champs pendant le placement (entre preparer et la copie dans le vault)
+fr3, _ = envoyer_pdf()
+fiche3 = commun.lire_fiche(CFG_R, fr3["id"])
+fiche3["contenu_etat"] = "en_cours"
+commun.ecrire_fiche(CFG_R, fiche3)
+origine3 = note_livree(fr3["id"])
+vus3 = {}
+_preparer_orig = placer_mod.preparer
+
+
+def preparer_puis_resume(cfg, fiche, *a, **k):
+    res = _preparer_orig(cfg, fiche, *a, **k)
+    with open(os.path.join(ARRIVEE_R, fiche["id"], "livraison", res[0]), "w", encoding="utf-8", newline="") as fh:
+        fh.write(origine3)                                   # version du résumé, écrite par-dessus
+    f = commun.lire_fiche(CFG_R, fiche["id"])
+    vus3["drapeau"] = f.get("placement_en_cours")
+    f.update(contenu_etat="pret", contenu={"question": "Arrivée tardive"}, mesures_resume={"cout_usd": 9.9},
+             contenu_apres_placement=True)
+    commun.ecrire_fiche(CFG_R, f)
+    return res
+
+
+placer_mod.preparer = preparer_puis_resume
+try:
+    fp3 = placer_mod.placer(CFG_P, fr3["id"], "Cours course", "MAS1_IA", sans_resume=True,
+                            etiquettes={"nature": "CAS", "date_seance": "06.10.2026"})
+    err3 = None
+except Exception as e:  # noqa: BLE001
+    fp3, err3 = {}, e
+finally:
+    placer_mod.preparer = _preparer_orig
+p5 = placee("Cours course") if err3 is None else b"---\n---\n"
+y5, corps5b = entete_yaml(p5)
+verif("I1 : drapeau placement_en_cours posé pendant le placement", vus3.get("drapeau") is True, vus3)
+verif("I1 : le vault reçoit la note de Placer, pas celle écrite entre-temps", err3 is None
+      and y5.get("cours") == "MAS1_IA" and y5.get("conversion") == fr3["id"] and y5.get("titre") == "Cours course"
+      and y5.get("nature") == "cas" and y5.get("date_seance") == "06.10.2026"
+      and "> **Repères :** MAS1_IA · 06.10.2026 · cas\n" in corps5b and "> Résumé non attendu" in corps5b
+      and "à compléter à l'envoi" not in corps5b and "![[doublon.png]]" in origine3
+      and "![[doublon.png]]" not in corps5b and re.search(r"!\[\[doublon-\d+\.png\]\]", corps5b), (err3, y5, corps5b[-500:]))
+f5 = commun.lire_fiche(CFG_R, fr3["id"])
+verif("I2 : champs du résumé écrits pendant le placement gardés, placement enregistré, drapeau retiré",
+      f5.get("etat") == "placee" and f5.get("contenu_etat") == "pret" and f5.get("contenu") == {"question": "Arrivée tardive"}
+      and f5.get("mesures_resume") == {"cout_usd": 9.9} and f5.get("nom") == "Cours course"
+      and "placement_en_cours" not in f5 and fp3.get("contenu_etat") == "pret", f5)
+
+# M5 : refus après la pose du drapeau → drapeau retiré ; le résumé qui arrive ensuite écrit normalement
+im = "20261123-150000-0004"
+fiche_prete(im, DIAPOS, contenu_etat="en_cours")
+try:
+    placer_mod.placer(CFG_P, im, "Leçon refusée", "MAS1_IA", sans_resume=True)
+    refus_m = None
+except placer_mod.Refus as e:
+    refus_m = str(e)
+fm5 = commun.lire_fiche(CFG_R, im)
+verif("M5 : refus pendant la préparation → drapeau retiré, rien dans le vault",
+      (refus_m or "").startswith("liens d'images sans fichier") and "placement_en_cours" not in fm5
+      and fm5["etat"] == "prete" and not os.path.exists(os.path.join(DEPOT_R, "Leçon refusée.md")), (refus_m, fm5))
+os.environ["FAUX_RESUME"] = ""
+try:
+    rm5 = resumer.resumer({"arrivee": ARRIVEE_R, "claude": CMD}, im)
+finally:
+    os.environ.pop("FAUX_RESUME", None)
+liv_m = os.path.join(ARRIVEE_R, im, "livraison")
+with open(os.path.join(liv_m, next(x for x in os.listdir(liv_m) if x.endswith(".md"))), encoding="utf-8") as fh:
+    nm5 = fh.read()
+verif("M5 : puis le résumé arrive → note écrite, contenu_apres_placement faux",
+      rm5.get("contenu_apres_placement") is False and "> **Question traitée :** Question de test ?" in nm5, rm5)
+
+# résumé arrivé pendant un placement (drapeau posé) → note et ZIP non touchés
+ifl = "20261123-150000-0005"
+fiche_prete(ifl, SIMPLE, contenu_etat="en_cours", placement_en_cours=True)
+os.environ["FAUX_RESUME"] = ""
+try:
+    rfl = resumer.resumer({"arrivee": ARRIVEE_R, "claude": CMD}, ifl)
+finally:
+    os.environ.pop("FAUX_RESUME", None)
+with open(os.path.join(ARRIVEE_R, ifl, "livraison", "Leçon.md"), encoding="utf-8", newline="") as fh:
+    verif("I1 : résumé pendant un placement → note non modifiée, contenu_apres_placement",
+          fh.read() == SIMPLE and rfl.get("contenu_apres_placement") is True, rfl)
+
+# M7 : note d'avant 2B → étiquettes ignorées
+io2 = "20261123-150000-0006"
+fiche_prete(io2, SIMPLE)
+r = appel({"action": "placer", "id": io2, "nom": "Leçon ancienne 2", "cours": "MAS1_IA", "ouvrir": False,
+           "etiquettes": {"nature": "cas", "seance": "3", "sujets": ["X"]}})
+y7, corps7 = entete_yaml(placee("Leçon ancienne 2")) if r.get("ok") else ({}, "")
+verif("M7 : note d'avant 2B → étiquettes ignorées", r.get("ok") and y7 == {"type": "document", "titre": "Leçon ancienne 2",
+      "cours": "MAS1_IA", "conversion": io2} and corps7 == entete_yaml(SIMPLE.encode())[1], (r, y7))
+
+# M3, M4 : caractères de contrôle, nature sans casse, date réelle
+e = []
+placer_mod.poser_liste(e, "sujets", ["a\x07b\x00", "\x1b"])
+verif("M3 : caractères de contrôle retirés des sujets", e == ["sujets:", '  - "ab"'] and yaml.safe_load("\n".join(e)), e)
+verif("M4 : nature sans casse, date impossible refusée, date réelle gardée",
+      placer_mod.etiquettes_du_resume({}, {"nature": "Corrige", "date_seance": "31.02.2026"})[:3] == ("corrige", None, None)
+      and placer_mod.etiquettes_du_resume({}, {"date_seance": "29.02.2028"})[2] == "29.02.2028"
+      and placer_mod.etiquettes_du_resume({"nature": "cours"}, {"nature": "Roman"})[0] == "cours")
+
 print(f"\nBilan : OK {sum(res)}/{len(res)}")
 sys.exit(0 if all(res) else 1)

@@ -728,11 +728,12 @@ def _resumer(cfg, ident, ctx, mesures, debut):
                              partie_resume(contenu, etat, raison))
 
     # Juste avant d'écrire : la fiche a pu changer (relance, Placer avec « Envoyer sans résumé »).
+    # Placement en cours (placement_en_cours) : Placer a déjà préparé la note, elle n'est plus touchée.
     actuelle = commun.lire_fiche(cfg, ident)
     if actuelle.get("essai") != essai:
         _journal(cfg, f"{ident}\tessai périmé\t{essai} (fiche : {actuelle.get('essai')}), résumé {etat} non enregistré")
         return {"contenu_etat": etat, "mesures_resume": _somme(mesures, debut), "ecrit": False}
-    abandon = actuelle.get("etat") == "placee" or not os.path.isfile(chemin)
+    abandon = actuelle.get("etat") == "placee" or bool(actuelle.get("placement_en_cours")) or not os.path.isfile(chemin)
     if not abandon:
         _ecrire_note(chemin, nouveau)
         for d in (base, livraison):
