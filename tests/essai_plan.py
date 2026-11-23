@@ -1,5 +1,5 @@
 """Essai du chantier 1 (carte Moodle) : analyse d'une page de cours, sur une page de test sans donnée personnelle."""
-import os, shutil, sys
+import copy, json, os, shutil, sys
 
 ICI = os.path.dirname(os.path.abspath(__file__))
 SRC = sys.argv[1]                                   # dossier SmartExplorerOBS
@@ -9,13 +9,21 @@ if os.path.exists(BASE):
 INSTALL = os.path.join(BASE, "install")
 shutil.copytree(os.path.join(SRC, "programme"), os.path.join(INSTALL, "programme"))
 sys.path.insert(0, os.path.join(INSTALL, "programme"))
+VAULT = os.path.join(BASE, "vault")
+ARRIVEE = os.path.join(BASE, "arrivee")
+for d in ("MAS1_IA", "MAS1_Séminaire de restructuration"):
+    os.makedirs(os.path.join(VAULT, d))
+os.makedirs(ARRIVEE)
+json.dump({"vault": VAULT, "arrivee": ARRIVEE}, open(os.path.join(INSTALL, "config.json"), "w", encoding="utf-8-sig"), ensure_ascii=False)
 
 res = []
 def verif(nom, cond, detail=""):
     res.append((nom, bool(cond)))
     print(("OK  " if cond else "ÉCHEC ") + nom + (f"  [{detail}]" if detail and not cond else ""))
 
-import moodle
+import commun, moodle, carte
+URL_MINI = "https://moodle.test/course/view.php?id=4242"
+CFG = commun.charger_config()
 
 html = open(os.path.join(ICI, "fixtures", "moodle_mini.html"), encoding="utf-8").read()
 a = moodle.analyser(html, "https://moodle.test/course/view.php?id=4242")
@@ -49,6 +57,43 @@ try:
     moodle.analyser(html.replace("course/view.php?id=4242", "x"), ""); verif("refus sans identifiant de cours", False)
 except ValueError as e:
     verif("refus sans identifiant de cours", "page de cours Moodle" in str(e))
+
+# Carte : stockage et différences
+a1 = moodle.analyser(html, URL_MINI)
+c1 = carte.fusionner(None, a1, "MAS1_IA", "2026-11-23T10:00:00")
+verif("première carte : tout nouveau", len(c1["differences"]) == 6 and all(d["type"] == "nouvelle" for d in c1["differences"]))
+verif("première carte : champs", c1["cours_moodle"] == a1["cours"] and c1["derniere_carte"] == "2026-11-23T10:00:00"
+      and c1["ressources"]["102"]["etat"] == {} and c1["ressources"]["102"]["disparue_le"] is None, c1["ressources"]["102"])
+a2 = copy.deepcopy(a1)
+a2["sections"][1]["titre"] = "Mardi 15 septembre 2026 : Introduction (mise à jour)"   # renommée, même data-id
+del a2["ressources"]["107"]                                                              # quiz disparu
+a2["ressources"]["104"]["section"] = "3"                                                 # slides déplacées
+a2["ressources"]["108"] = {**a2["ressources"]["105"], "cmid": "108", "nom": "Corrigé", "url": "https://moodle.test/mod/resource/view.php?id=108", "type": "resource"}
+c1["ressources"]["102"]["etat"] = {"recu": "x"}
+c2 = carte.fusionner(c1, a2, "MAS1_IA", "2026-11-30T10:00:00")
+nouvelles = [d for d in c2["differences"] if d["date"] == "2026-11-30T10:00:00"]
+verif("différences de la 2e carte", sorted((d["type"], d["cmid"]) for d in nouvelles) == [("deplacee", "104"), ("disparue", "107"), ("nouvelle", "108")], nouvelles)
+verif("anciennes différences conservées", len(c2["differences"]) == 9)
+verif("section renommée sans fausse différence", not any(d["cmid"] == "102" for d in nouvelles))
+verif("ressource disparue conservée", c2["ressources"]["107"]["disparue_le"] == "2026-11-30T10:00:00")
+verif("premiere_vue conservée", c2["ressources"]["102"]["premiere_vue"] == "2026-11-23T10:00:00")
+verif("etat repris de la carte précédente", c2["ressources"]["102"]["etat"] == {"recu": "x"})
+c3 = carte.fusionner(c2, a2, "MAS1_IA", "2026-12-07T10:00:00")
+verif("disparue une seule fois", not any(d["date"] == "2026-12-07T10:00:00" for d in c3["differences"]) and c3["ressources"]["107"]["disparue_le"] == "2026-11-30T10:00:00")
+a4 = copy.deepcopy(a2); a4["ressources"]["101"]["nom"] = "Annonces 2"; a4["ressources"]["106"]["dates"] = ["Rendu le 1 décembre"]
+c4 = carte.fusionner(c3, a4, "MAS1_IA", "2026-12-14T10:00:00")
+verif("renommée et date_changee", sorted((d["type"], d["cmid"]) for d in c4["differences"] if d["date"] == "2026-12-14T10:00:00") == [("date_changee", "106"), ("renommee", "101")])
+carte.ecrire(CFG, c2)
+verif("carte relue et historique", carte.lire(CFG, "MAS1_IA")["cours_moodle"]["id"] == "4242" and len(os.listdir(commun.dossier_cours(CFG, "MAS1_IA", "historique"))) == 1)
+carte.ecrire(CFG, c2)
+verif("deux écritures dans la même seconde : rien d'écrasé", len(os.listdir(commun.dossier_cours(CFG, "MAS1_IA", "historique"))) == 2)
+verif("retrouvée par identifiant Moodle", carte.par_moodle(CFG, "4242")["cours_vault"] == "MAS1_IA")
+verif("toutes les cartes, inconnue absente", [c["cours_vault"] for c in carte.toutes(CFG)] == ["MAS1_IA"] and carte.lire(CFG, "MAS1_Séminaire de restructuration") is None and carte.par_moodle(CFG, "9") is None)
+try:
+    commun.dossier_cours(CFG, "../x"); verif("dossier_cours refuse un slug invalide", False)
+except ValueError:
+    verif("dossier_cours refuse un slug invalide", True)
+verif("dossier_cours", commun.dossier_cours(CFG, "MAS1_IA", "historique") == os.path.join(ARRIVEE, "cours", "MAS1_IA", "historique"))
 
 # Pages réelles (hors dépôt) : seulement si présentes
 REEL = os.path.join(ICI, "moodle")
