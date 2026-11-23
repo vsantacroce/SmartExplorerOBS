@@ -278,6 +278,28 @@ SmartExplorer\Conceptual Vault\
 - **Menu** : onglet « Plan de cours », bloc « Notions à réunir » avec les synonymes proposés, boutons Réunir / Garder séparées.
 - **Plus tard (pas dans ce chantier)** : scinder une notion homonyme (« Valeur » en comptabilité et en stratégie) ; lier une formule à ses notions.
 
+### 7.6 Points tranchés après relecture (23.11.2026)
+
+- **Citer la source.** En mode diapositive, chaque élément cite son numéro de diapositive. En mode document (articles, cas, normes) et pour une page web, la note n'a pas de numéro de page : chaque élément cite le titre de section le plus proche au-dessus. Dans tous les cas, le script vérifie la citation mot pour mot dans la note.
+- **Cours et séance.** L'IA rédige le résumé à la conversion, sans cours. La ligne « Repères » (cours, séance, date, nature) est écrite par script au clic Envoyer, avec le cours choisi et les corrections de la carte prête. Le Conceptual Vault est alimenté au clic Envoyer, quand le cours est sûr. Toute conversion reçoit les trois parties, qu'elle soit rattachée à un cours ou non.
+- **Documents longs.** Au-delà de 60'000 caractères (normes IFRS de 88 et 354 pages, par exemple), le résumé se fait par grande section (titres de niveau 1), puis une synthèse produit les six rubriques. Les points clés gardent leur section d'origine.
+- **Nom remplacé par « Formule ».** Quand le convertisseur a titré un encadré « Formule » alors que la première ligne de l'encadré porte un nom, le script reprend ce nom : c'est le nom écrit dans le document.
+- **Deux notions réunies.** L'ancienne note (par exemple `WACC.md`) est réécrite en courte note de renvoi vers la note réunie (`type: notion-smartexplorer`, remplacement autorisé par 7.5). Rien n'est supprimé ; `[[WACC]]` mène toujours au bon endroit.
+- **Portée de la règle « aucune fiche concept » du convertisseur** (briefing du 23.11.2026, section 9). Elle vaut pour le texte de la leçon convertie, qui reste recopié tel quel, sans lien vers des concepts. Le Conceptual Vault est une couche de SmartExplorerOBS ajoutée à la demande de Vincent le 23.11.2026 ; les liens vers les concepts n'apparaissent que dans les trois parties du bas.
+
+### 7.7 Prérequis : correction du convertisseur (accord de Vincent du 23.11.2026)
+
+Constat de la relecture : en mode diapositive (18 supports sur 55 cette année, dont tous les cours d'AFI), le convertisseur ne produit aucun encadré `[!success]` ni `[!info]` ; en mode document, il en produit, mais la sortie LaTeX de l'Agent Formules (`latex`, `nom`) est chargée puis ignorée, et l'encadré contient le texte brut. Sans correction, les parties Formules et Notions seraient presque toujours vides. C'est le point ouvert n° 3 du briefing des conversions, accepté par Vincent.
+
+1. **Mode diapositive** : l'Agent Diapo reçoit deux rôles de plus, `formule` (blocs qui forment une formule) et `concept` (blocs qui définissent une notion : encadré « Définition », « X : … », « X désigne … »). Pour chaque `formule`, la zone est recadrée sur l'image de la diapositive et envoyée à l'Agent Formules. `assemble_slides.py` écrit `> [!success] <nom>` avec le LaTeX en `$$…$$` si `lisible`, sinon la capture (règle `doute: capture`) ; et `> [!info] <nom>` autour du texte d'origine du concept, recopié mot pour mot.
+2. **Mode document** : `assemble.py` utilise enfin la sortie de l'Agent Formules : LaTeX dans l'encadré `[!success]`, nom de l'agent s'il figure dans le document.
+3. **Règle du texte intact** : le texte d'origine reste dans la note ; un encadré entoure, il ne remplace ni ne résume.
+4. **Maintenance du skill** (section « Maintenance du programme » de son SKILL.md) : relire la référence, rebaser, tester sur un vrai support à formules (Vincent fournit un PDF d'AFI), enregistrer un défaut `D39_formules_ignorees_en_mode_diapositive` dans la charte, publier la copie de référence (artifact « Convertisseur Obsidian fichiers ») avec l'accord de Vincent, puis mettre à jour la copie installée avec SmartExplorerOBS.
+
+### 7.8 Point ouvert : copie du convertisseur installée avec SmartExplorerOBS
+
+Le 23.11.2026, la copie installée était en retard sur la référence (version 30) et abîmée : guillemets typographiques et symboles de puces PowerPoint perdus dans cinq fichiers. Elle a été remplacée par la référence. Comme les conversions de SmartExplorerOBS sautent l'étape « relire la référence » (consigne de `convertir.py`), ce retard peut revenir. À décider plus tard : une vérification de version au lancement, ou une mise à jour faite par Claude Code à la demande de Vincent.
+
 ## 8. Chantier 3 — le plan du cours
 
 ### 8.1 `plan.json`
