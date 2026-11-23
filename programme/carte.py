@@ -29,12 +29,16 @@ def _ecrire_json(chemin, carte):
     os.replace(tmp, chemin)
 
 
-def ecrire(cfg, carte):
+def ecrire(cfg, carte, historique=True):
+    """Écrit carte.json ; avec historique=True (cartographie, fichiers de dossier), en garde une copie datée.
+    historique=False sert aux écritures qui ne changent que les états ou la date de la note."""
     slug = _slug(carte["cours_vault"])
     dossier = commun.dossier_cours(cfg, slug)
     hist = os.path.join(dossier, "historique")
     os.makedirs(hist, exist_ok=True)
     _ecrire_json(os.path.join(dossier, "carte.json"), carte)
+    if not historique:
+        return
     base = "carte-" + dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     chemin, n = os.path.join(hist, base + ".json"), 1
     while os.path.exists(chemin):

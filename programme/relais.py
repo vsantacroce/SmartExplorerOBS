@@ -9,7 +9,9 @@ Actions :
   placer     → appelle Placer (seul code qui écrit dans le vault)
   ecarter    → met une note de côté (rien n'est supprimé)
   signaler   → enregistre un défaut constaté sur un document
-  ouvrir     → ouvre la note dans Obsidian, la source ou le dossier du document
+  ouvrir     → ouvre la note dans Obsidian, la source ou le dossier du document, ou la note « Moodle — » d'un cours
+  cartographier, plan_etat, rattacher, mettre_a_jour, dossier_fichiers
+             → onglet Plan (carte Moodle d'un cours), voir plan_relais.py
 """
 import base64
 import json
@@ -19,8 +21,10 @@ import subprocess
 import sys
 import traceback
 
+import carte
 import commun
 import placer
+import plan_relais
 import squelette
 
 ICI = os.path.dirname(os.path.abspath(__file__))
@@ -47,7 +51,7 @@ def resume_fiche(f):
     cles = ("id", "etat", "type", "titre", "url", "nom_fichier", "nom_propose", "cours_propose", "nom", "cours",
             "recu_le", "termine_le", "place_le", "erreur", "alertes", "a_verifier", "resume", "mesures",
             "chemin_vault", "remarques_placement", "signalements", "etape", "pages", "scan", "debut_conversion",
-            "squelette")
+            "squelette", "moodle")
     return {k: f.get(k) for k in cles if f.get(k) is not None}
 
 
@@ -147,6 +151,15 @@ def action_envoyer(cfg, msg):
             fiche["squelette"] = {"etat": "pret", "nom_propose": nom_sq, "libelle": libelle}
         except Exception as e:
             fiche["squelette"] = {"etat": "impossible", "erreur": str(e)[:200]}
+    m = msg.get("moodle") if isinstance(msg.get("moodle"), dict) else {}
+    cmid, cours_id = plan_relais.chiffres(m.get("cmid")), plan_relais.chiffres(m.get("cours_id"))
+    if cmid:                               # ressource Moodle connue de l'extension (spec 6.5)
+        c = carte.par_moodle(cfg, cours_id) if cours_id else None
+        if c:
+            fiche["moodle"] = {"cmid": cmid, "cours": commun.nettoyer_nom(c["cours_vault"])}
+            fiche["cours_propose"] = fiche["cours_propose"] or c["cours_vault"]
+        else:                              # cours pas encore cartographié : rapproché à la cartographie
+            fiche["moodle"] = {"cmid": cmid, "cours": None, "cours_id": cours_id}
     commun.ecrire_fiche(cfg, fiche)
     commun.journal(cfg, "envois", f"{ident}\t{typ}\t{msg.get('url') or nom}")
     lancer_conversion(cfg, ident)
@@ -209,6 +222,15 @@ def action_signaler(cfg, msg):
 
 
 def action_ouvrir(cfg, msg):
+    if msg.get("quoi") == "plan":
+        c, refus = plan_relais.carte_du_cours(cfg, msg.get("slug"))
+        if refus:
+            return {"ok": False, "refus": refus}
+        rel = os.path.join(cfg["dossier_depot"], "Plan", carte.nom_note(c))
+        if not os.path.isfile(os.path.join(cfg["vault"], rel)):
+            return {"ok": False, "refus": "note pas encore écrite : cliquez Mettre à jour"}
+        os.startfile(placer.lien_obsidian(cfg, {"chemin_vault": rel}))
+        return {"ok": True}
     fiche = commun.lire_fiche(cfg, msg["id"])
     quoi = msg.get("quoi", "note")
     if quoi == "squelette":
@@ -234,7 +256,10 @@ def action_ouvrir(cfg, msg):
 
 ACTIONS = {"etat": action_etat, "envoyer": action_envoyer, "placer": action_placer, "ecarter": action_ecarter,
            "placer_squelette": action_placer_squelette,
-           "signaler": action_signaler, "ouvrir": action_ouvrir, "ping": lambda c, m: {"ok": True, "pong": True}}
+           "signaler": action_signaler, "ouvrir": action_ouvrir,
+           "cartographier": plan_relais.cartographier, "plan_etat": plan_relais.plan_etat,
+           "rattacher": plan_relais.rattacher, "mettre_a_jour": plan_relais.mettre_a_jour,
+           "dossier_fichiers": plan_relais.dossier_fichiers, "ping": lambda c, m: {"ok": True, "pong": True}}
 
 
 def main():

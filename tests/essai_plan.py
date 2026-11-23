@@ -207,6 +207,107 @@ if os.path.isdir(REEL):
                 types = [x["type"] for x in r["ressources"].values()]
                 verif("page réelle ia : un dossier, aucun label", "folder" in types and "label" not in types, sorted(set(types)))
 
+# Relais : actions du plan, de bout en bout (second bac à sable, sans fiche, relais réel, faux Claude)
+import base64, struct, subprocess, time
+BASE2 = os.path.join(ICI, "bac_plan_relais")
+if os.path.exists(BASE2):
+    shutil.rmtree(BASE2)
+INSTALL2 = os.path.join(BASE2, "install")
+shutil.copytree(os.path.join(SRC, "programme"), os.path.join(INSTALL2, "programme"))
+VAULT2 = os.path.join(BASE2, "vault")
+ARRIVEE2 = os.path.join(BASE2, "arrivee")
+for d in ("MAS1_IA", "MAS1_Séminaire de restructuration"):
+    os.makedirs(os.path.join(VAULT2, d))
+os.makedirs(ARRIVEE2)
+cmd2 = os.path.join(ICI, "faux_claude_plan.cmd")
+open(cmd2, "w").write(f'@echo off\r\n"{sys.executable}" "{os.path.join(ICI, "faux_claude.py")}"\r\n')
+json.dump({"vault": VAULT2, "arrivee": ARRIVEE2, "claude": cmd2, "skill": os.path.join(INSTALL2, "programme", "skill")},
+          open(os.path.join(INSTALL2, "config.json"), "w", encoding="utf-8-sig"), ensure_ascii=False)
+RELAIS2 = os.path.join(INSTALL2, "programme", "relais.py")
+PDF_B64 = base64.b64encode(b"%PDF-1.4\n" + b"0" * 500).decode()
+
+def appel(msg):
+    data = json.dumps(msg).encode()
+    p = subprocess.run([sys.executable, "-u", RELAIS2, "chrome-extension://test/"], input=struct.pack("<I", len(data)) + data,
+                       capture_output=True, timeout=60)
+    n = struct.unpack("<I", p.stdout[:4])[0]
+    return json.loads(p.stdout[4:4 + n].decode())
+
+def attendre(ident):
+    for _ in range(60):
+        e = appel({"action": "etat"})
+        f = next(x for x in e["actives"] + e["archive"] if x["id"] == ident)
+        if f["etat"] in ("prete", "erreur"):
+            return f
+        time.sleep(1)
+    raise SystemExit("conversion trop longue")
+
+ATTENTE = os.path.join(ARRIVEE2, "cours", "_attente")
+def attente_vide():
+    return not os.path.isdir(ATTENTE) or not os.listdir(ATTENTE)
+r = appel({"action": "cartographier", "html": html, "url": URL_MINI, "titre": "Cours Test"})
+verif("relais : cours à confirmer", r.get("ok") and r.get("besoin_cours") and r.get("moodle_id") == "4242"
+      and r.get("cours_moodle", {}).get("nom") == "Cours Test 2026-2027" and "cours_propose" in r, r)
+verif("relais : page gardée en attente", os.listdir(ATTENTE) == ["4242.html"] if os.path.isdir(ATTENTE) else False)
+r = appel({"action": "cartographier", "moodle_id": "4242", "cours_vault": "Inventé"})
+verif("relais : cours inconnu refusé", not r.get("ok") and "cours inconnu" in r.get("refus", ""), r)
+r = appel({"action": "cartographier", "moodle_id": "../x", "cours_vault": "MAS1_IA"})
+verif("relais : identifiant Moodle hors format refusé", not r.get("ok"), r)
+r = appel({"action": "cartographier", "moodle_id": "4242", "cours_vault": "MAS1_IA"})
+verif("relais : carte créée après confirmation", r.get("ok") and r.get("slug") == "MAS1_IA" and r.get("bilan", {}).get("total") == 6
+      and len(r.get("differences_nouvelles", [])) == 6, r)
+verif("relais : fichier d'attente supprimé", attente_vide())
+verif("relais : carte et journal du cours", os.path.isfile(os.path.join(ARRIVEE2, "cours", "MAS1_IA", "carte.json"))
+      and "\tcartographie\t6\t6" in open(os.path.join(ARRIVEE2, "cours", "MAS1_IA", "journal.log"), encoding="utf-8").read())
+r = appel({"action": "cartographier", "html": "<html>Connexion</html>", "url": URL_MINI})
+verif("relais : refus page non Moodle", not r.get("ok") and "page de cours Moodle" in r.get("erreur", "") and attente_vide(), r)
+r = appel({"action": "cartographier", "html": html, "url": URL_MINI, "titre": "Cours Test"})
+verif("relais : seconde carte directe (cours déjà relié)", r.get("ok") and r.get("slug") == "MAS1_IA" and r.get("differences_nouvelles") == []
+      and attente_vide(), r)
+r = appel({"action": "cartographier", "html": html, "url": URL_MINI, "cours_vault": "MAS1_Séminaire de restructuration"})
+verif("relais : cours Moodle déjà relié à un autre cours refusé", not r.get("ok") and "MAS1_IA" in r.get("refus", ""), r)
+r = appel({"action": "envoyer", "type": "pdf", "nom_fichier": "s1.pdf", "donnees": PDF_B64, "titre": "Slides séance 1",
+           "url": "https://moodle.test/pluginfile.php/9/x/slides1.pdf", "moodle": {"cmid": "104", "cours_id": "4242"}})
+verif("relais : envoi avec moodle", r.get("ok"), r)
+f = attendre(r["id"])
+verif("relais : fiche.moodle et cours proposé", f.get("moodle") == {"cmid": "104", "cours": "MAS1_IA"} and f.get("cours_propose") == "MAS1_IA", f)
+e = appel({"action": "plan_etat"})
+c = e["cours"][0] if e.get("ok") and e.get("cours") else {}
+verif("relais : plan_etat, 104 reçue, à mettre à jour", c.get("slug") == "MAS1_IA" and "104" not in [x["cmid"] for x in c.get("a_envoyer", [])]
+      and c.get("a_mettre_a_jour") and c.get("derniere_note") is None and c.get("bilan", {}).get("recues") == 1, e)
+verif("relais : plan_etat, champs de « à envoyer »", c.get("a_envoyer") and set(c["a_envoyer"][0]) == {"cmid", "nom", "url", "type", "section"}, c.get("a_envoyer"))
+n_hist = len(os.listdir(os.path.join(ARRIVEE2, "cours", "MAS1_IA", "historique")))
+appel({"action": "plan_etat"})
+verif("relais : plan_etat sans changement n'ajoute pas d'historique", len(os.listdir(os.path.join(ARRIVEE2, "cours", "MAS1_IA", "historique"))) == n_hist)
+r = appel({"action": "rattacher", "slug": "MAS1_IA", "cmid": "105", "id": f["id"]})
+verif("relais : rattacher", r.get("ok") and appel({"action": "etat"})["actives"][0]["moodle"]["cmid"] == "105", r)
+r = appel({"action": "rattacher", "slug": "MAS1_IA", "cmid": "999", "id": f["id"]})
+verif("relais : rattacher à une ressource inconnue refusé", not r.get("ok"), r)
+r = appel({"action": "dossier_fichiers", "moodle_id": "4242", "cmid": "106", "fichiers": [{"nom": "a.pdf", "url": "https://moodle.test/pluginfile.php/1/a.pdf"}]})
+verif("relais : fichiers du dossier", r.get("ok") and r.get("nombre") == 1, r)
+r = appel({"action": "dossier_fichiers", "moodle_id": "4242", "cmid": "106", "fichiers": [{"nom": "a.pdf", "url": "https://moodle.test/pluginfile.php/1/a.pdf"}, {"nom": "b", "url": "javascript:alert(1)"}]})
+verif("relais : fichiers du dossier sans doublon ni adresse douteuse", r.get("ok") and r.get("nombre") == 1, r)
+r = appel({"action": "mettre_a_jour", "slug": "MAS1_IA"})
+dest2 = os.path.join(VAULT2, "SmartExplorer", "Plan", "Moodle — MAS1_IA.md")
+verif("relais : note écrite par Mettre à jour", r.get("ok") and os.path.isfile(dest2) and r.get("lien", "").startswith("obsidian://"), r)
+verif("relais : note avec fichier de dossier", "  - [ ] a.pdf" in open(dest2, encoding="utf-8").read() if os.path.isfile(dest2) else False)
+e = appel({"action": "plan_etat"})
+verif("relais : plus rien à mettre à jour", e.get("ok") and not e["cours"][0]["a_mettre_a_jour"] and e["cours"][0]["derniere_note"], e)
+appel({"action": "rattacher", "slug": "MAS1_IA", "cmid": "104", "id": f["id"]})
+verif("relais : à mettre à jour après un rattachement", appel({"action": "plan_etat"})["cours"][0]["a_mettre_a_jour"])
+r = appel({"action": "mettre_a_jour", "slug": "MAS1_Séminaire de restructuration"})
+verif("relais : mettre à jour un cours sans carte refusé", not r.get("ok") and r.get("refus"), r)
+r = appel({"action": "mettre_a_jour", "slug": "../x"})
+verif("relais : mettre à jour, nom de cours invalide refusé", not r.get("ok") and r.get("refus"), r)
+r = appel({"action": "envoyer", "type": "pdf", "nom_fichier": "s2.pdf", "donnees": PDF_B64, "titre": "Autre",
+           "url": "https://moodle.test/pluginfile.php/9/x/s2.pdf", "moodle": {"cmid": "777", "cours_id": "9999"}})
+f2 = attendre(r["id"])
+verif("relais : envoi d'un cours non cartographié, cmid gardé", f2.get("moodle") == {"cmid": "777", "cours": None, "cours_id": "9999"}, f2.get("moodle"))
+r = appel({"action": "envoyer", "type": "pdf", "nom_fichier": "s3.pdf", "donnees": PDF_B64, "titre": "Autre",
+           "url": "https://moodle.test/pluginfile.php/9/x/s3.pdf", "moodle": {"cmid": "../1", "cours_id": "4242"}})
+f3 = attendre(r["id"])
+verif("relais : cmid hors format ignoré", "moodle" not in f3, f3.get("moodle"))
+
 ok = sum(1 for _, c in res if c)
 print(f"\nOK {ok}/{len(res)}")
 sys.exit(0 if ok == len(res) else 1)
