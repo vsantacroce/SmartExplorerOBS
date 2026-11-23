@@ -645,6 +645,8 @@ def _ecrire_champs(cfg, ident, essai, champs):
     actuelle = commun.lire_fiche(cfg, ident)
     if essai is not _INCONNU and actuelle.get("essai") != essai:
         return False
+    if actuelle.get("etat") == "ecartee":              # mise de côté pendant le résumé : rien n'est enregistré
+        return False
     champs["contenu_apres_placement"] = bool(champs.get("contenu_apres_placement")) or actuelle.get("etat") == "placee"
     actuelle.update({k: champs[k] for k in CHAMPS_FICHE})
     commun.ecrire_fiche(cfg, actuelle)
@@ -741,6 +743,10 @@ def _resumer(cfg, ident, ctx, mesures, debut):
     if actuelle.get("essai") != essai:
         _journal(cfg, f"{ident}\tessai périmé\t{essai} (fiche : {actuelle.get('essai')}), résumé {etat} non enregistré")
         return {"contenu_etat": etat, "mesures_resume": _somme(mesures, debut), "ecrit": False}
+    if actuelle.get("etat") == "ecartee":     # écartée pendant le résumé : ni note ni fiche, le coût est noté
+        m = _somme(mesures, debut)
+        _journal(cfg, f"{ident}\técartée\trésumé {etat} non enregistré\t{m['appels']} appel(s)\t{m['cout_usd']} USD")
+        return {"contenu_etat": etat, "mesures_resume": m, "ecrit": False}
     abandon = actuelle.get("etat") == "placee" or bool(actuelle.get("placement_en_cours")) or not os.path.isfile(chemin)
     if not abandon:
         _ecrire_note(chemin, nouveau)

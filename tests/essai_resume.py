@@ -1213,6 +1213,23 @@ cm2, _ = resumer.valider(json.dumps({"sujets": [None, "Brut", {"titre": "  Plan\
                                                 {"titre": ""}, {"titre": 3}, {"connu": False}, ["x"]]}), DIAPOS)
 verif("M2 : sujets normalisés en [{titre non vide, connu: false}]",
       cm2["sujets"] == [{"titre": "Brut", "connu": False}, {"titre": "Plan financier", "connu": False}], cm2["sujets"])
+# M3 : note écartée pendant le résumé → ni note, ni ZIP, ni champs de fiche ; coût rendu pour le suivi
+im3 = preparer(DIAPOS, etat="ecartee")
+def hors_travail(ident):
+    return {k: v for k, v in instantane(os.path.join(ARRIVEE, ident)).items() if os.sep + "travail" + os.sep not in k}
+
+
+avant_m3 = hors_travail(im3)
+rm3 = lancer(im3)
+verif("M3 : écartée → note, ZIP et fiche inchangés", hors_travail(im3) == avant_m3
+      and "contenu_etat" not in fiche_de(im3), fiche_de(im3))
+verif("M3 : écartée → coût rendu (suivi) et journalisé", rm3.get("ecrit") is False
+      and (rm3.get("mesures_resume") or {}).get("cout_usd") == 0.0123
+      and f"{im3}\técartée" in journal_resumes(), (rm3, journal_resumes()[-300:]))
+verif("M3 : _ecrire_champs refuse une fiche écartée",
+      resumer._ecrire_champs(CFG, im3, "e1", {"contenu": None, "contenu_etat": "erreur", "contenu_erreur": "x",
+                                              "mesures_resume": {}, "contenu_apres_placement": False}) is False
+      and "contenu_etat" not in fiche_de(im3))
 verif("I2 : une ligne vide avant la marque Formules", haut_i2.replace(b"\r\n", b"\n").endswith(b"\n\n")
       and not haut_i2.replace(b"\r\n", b"\n").endswith(b"\n\n\n"), haut_i2[-80:])
 
