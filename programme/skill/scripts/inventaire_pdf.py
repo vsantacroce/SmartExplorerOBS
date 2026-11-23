@@ -26,7 +26,7 @@ import yaml
 from PIL import Image
 
 ICI = os.path.dirname(os.path.abspath(__file__))
-ENUM_LIGNE = re.compile(r"^\s*(\d{1,2}[.)]|[a-zA-Z][.)]|\(\w{1,3}\)|[•▪◦●○■□·–])\s")   # début d'item de liste
+ENUM_LIGNE = re.compile(r"^\s*(\d{1,2}[.)]|[a-zA-Z][.)]|\(\w{1,3}\)|[•▪◦●○■□·–\uf0b7\uf0a7])\s")   # début d'item de liste
 LEGENDE = re.compile(r"^\W*(exhibit|figure|fig\.|table|tableau|annexe|graphique)(?![a-z])", re.I)   # « Exhibit1 » (OCR) compris
 
 
@@ -1017,7 +1017,7 @@ def main(pdf, sortie, chemin_charte=None):
             for z in u["zones_brutes"]:
                 t = (z.get("texte_ocr") or "").strip()
                 # défaut D3 : intertitre imprimé court (« France », « Case 1 », « Required: ») gardé en texte
-                imprime = z.get("conf", 0) >= 80 and re.fullmatch(r"[A-ZÀ-Ý][A-Za-zÀ-ÿ''-]{2,}( [A-Za-zÀ-ÿ0-9''.-]+){0,3}\s?:?", t)
+                imprime = z.get("conf", 0) >= 80 and re.fullmatch(r"[A-ZÀ-Ý][A-Za-zÀ-ÿ'’-]{2,}( [A-Za-zÀ-ÿ0-9'’.-]+){0,3}\s?:?", t)
                 # dernière ligne d'un paragraphe (« follows: ») juste sous un bloc de la colonne, même alignement
                 suite = z.get("conf", 0) >= 70 and any(
                     y is not z and 0 <= z["bbox"][1] - y["bbox"][3] <= 2 * max(18, y.get("hauteur_ligne", 18))

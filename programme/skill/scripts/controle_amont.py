@@ -25,9 +25,9 @@ import sys
 import numpy as np
 from PIL import Image
 
-CONF_MIN = 40.0
-RECOUVREMENT = 0.30
-PAIRES_MAX = 2
+CONF_MIN = 40.0          # confiance OCR médiane en dessous de laquelle une unité est jugée illisible
+RECOUVREMENT = 0.30      # part de la plus petite zone couverte par l'intersection
+PAIRES_MAX = 2           # au-delà, le découpage de l'unité est considéré comme cassé
 FRAGMENTS_MAX = 2
 
 
@@ -47,10 +47,12 @@ def controler(unite):
     if vides:
         alertes["zones_vides"] = vides[:12]
     if not unite.get("scannee"):
-        return alertes
+        return alertes            # les défauts visés sont propres à l'OCR ; une page native a sa géométrie
+
     confs = [z["conf"] for z in textes if z.get("conf") is not None]
     if confs and float(np.median(confs)) < CONF_MIN:
         alertes["ocr_illisible"] = round(float(np.median(confs)), 1)
+
     paires = []
     for i, a in enumerate(textes):
         for b in textes[i + 1:]:
@@ -59,6 +61,7 @@ def controler(unite):
                 paires.append([a["id"], b["id"]])
     if len(paires) > PAIRES_MAX:
         alertes["zones_chevauchantes"] = paires[:12]
+
     fragments = []
     for a in textes:
         mots = (a.get("texte_ocr") or "").split()
@@ -75,10 +78,12 @@ def controler(unite):
                 break
     if len(fragments) > FRAGMENTS_MAX:
         alertes["zones_fragmentees"] = fragments[:12]
+
     return alertes
 
 
 def planche(travail, unite, sortie):
+    """Vignette de l'unité et des six premières zones texte : de quoi voir le problème en un coup d'œil."""
     chemin = os.path.join(travail, unite["image"])
     if not os.path.exists(chemin):
         return

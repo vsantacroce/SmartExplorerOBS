@@ -43,12 +43,12 @@ def charger(travail):
     return inv, rejets, sorties
 
 
-PUCES = "•▪◦●○■□–-·"
-SYMBOLES = {"": "→", "": "→", "": "⇒", "": "⇒", "": "•", "": "▪"}
+PUCES = "•▪◦●○■□–-·\uf0b7\uf0a7\uf06e\uf0d8\uf076\uf0fc"
+SYMBOLES = {"\uf0e0": "→", "\uf0e8": "→", "\uf0f0": "⇒", "\uf0de": "⇒", "\uf0b7": "•", "\uf0a7": "▪"}
 
 
 # ───────── défaut D6 : niveaux de titres frères ─────────
-NUM_TITRE = re.compile(r"^\W*(\d+(?:\.\d+)*)\.\s")
+NUM_TITRE = re.compile(r"^\W*(\d+(?:\.\d+)*)\.?\s")
 CHAPITRE = re.compile(r"^\W*(chapter|chapitre|part|partie|section)\s+(\d+|[IVXLC]+)\b", re.I)   # défaut D33
 
 
@@ -382,8 +382,8 @@ def main():
         if not blocs[-1]["paragraphe"] and not liste_avant:
             return False
         fin = blocs[-1]["md"].rstrip().rstrip("=*")
-        debut = t.lstrip("=*\"“'( ")
-        if not fin or not debut or fin[-1] in ".!?:;»\"”":
+        debut = t.lstrip("=*\"“‘( ")
+        if not fin or not debut or fin[-1] in ".!?:;»”\"":
             return False
         if ENUMERATION.match(t.lstrip("=*")):
             return False
@@ -494,7 +494,7 @@ def main():
                     brut = (z.get("texte_natif") or t).lstrip()
                     fin_prec = blocs[-1]["md"].rstrip().rstrip("*=") if blocs else ""
                     if (blocs and blocs[-1].get("role") in ("liste", "plan") and not z.get("lignes_logiques")
-                            and not ENUMERATION.match(brut) and not re.match(r"^[•▪◦●○■□·–\-]", brut)
+                            and not ENUMERATION.match(brut) and not re.match(r"^[•▪◦●○■□·–\-\uf0b7\uf0a7]", brut)
                             and fin_prec and fin_prec[-1] not in ".!?;:" and not en_attente):
                         # défaut D15 : suite d'un item (retrait suspendu, 2e ligne isolée par le PDF) → même item
                         blocs[-1]["md"] = blocs[-1]["md"].rstrip() + " " + " ".join(t.split())

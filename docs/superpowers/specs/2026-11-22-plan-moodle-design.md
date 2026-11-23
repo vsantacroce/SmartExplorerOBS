@@ -178,36 +178,105 @@ Les types non convertibles (`forum`, `quiz`, `assign` sans fichier, `url` extern
 
 Placer accepte de **remplacer** un fichier seulement si : le chemin est sous `<vault>\SmartExplorer\Plan\`, le nom est exactement « Moodle — <cours>.md » ou « Plan — <cours>.md » pour un cours connu, et le fichier existant porte la propriété `type: carte-moodle` ou `type: plan-cours` (un fichier étranger n'est jamais écrasé ; dans ce cas Placer refuse avec un message). Toute autre écriture reste en mode « ajout seulement ».
 
-## 7. Chantier 2 — le résumé à l'export
+## 7. Chantier 2 — les parties Formules, Notions et Résumé, et le Conceptual Vault
 
-### 7.1 Déclenchement
+Section réécrite le 23.11.2026 après les décisions de Vincent. Elle remplace l'ancienne idée d'un résumé seulement posé en propriétés.
 
-- À la fin d'une conversion réussie (document ou page), `convertir.py` lance un second `claude -p`, détaché, action « résumer ». Le résumé s'attache à la fiche quand il arrive.
-- La note peut être placée sans attendre le résumé. Placer ne retouche jamais une note déjà placée (règle « ajout seulement » hors de `SmartExplorer\Plan\`) : si la note est placée avant la fin du résumé, les étiquettes du résumé manquent sur la note et ne figurent que dans le plan ; le menu l'indique sur la carte archivée (« résumé arrivé après le placement »). Pour éviter ce cas, la carte prête affiche « Résumé en cours… » tant qu'il n'est pas arrivé, le bouton Envoyer restant actif.
-- Cours connu au moment du résumé (choix du concepteur) : si la fiche porte `moodle.cours` (document ouvert depuis une page Moodle déjà cartographiée), le résumé reçoit le vocabulaire du `plan.json` de ce cours. Sinon le résumé se fait sans vocabulaire et tous les sujets sont `connu: false`. La **réconciliation du plan (chantier 3) ne part qu'au clic Envoyer**, lancée par le relais dans `action_placer`, quand le cours est fixé pour de bon ; elle ne dépend donc jamais d'un cours deviné. Si Vincent choisit au placement un cours différent de `moodle.cours`, le relais le note dans le journal et la réconciliation utilise le cours choisi.
-- Modèle : `config.modele_resume`, par défaut un modèle léger (Haiku ou Sonnet de la génération courante, laissé au constructeur avec un essai de coût sur deux documents). Entrée : le texte Markdown de la note seulement (sans images), tronqué au-delà de 60'000 caractères avec mention.
+### 7.0 Décisions de Vincent (23.11.2026)
 
-### 7.2 Sortie `resume_contenu.json` (dans `travail\` de la fiche)
+1. Chaque leçon convertie reçoit **en bas de son texte trois parties, dans cet ordre : Formules, Notions, Résumé**, avec un format fixe qu'un script peut retrouver.
+2. Le résumé est **dans la note de la leçon**, pas dans une note séparée. Le bouton Envoyer attend donc qu'il soit prêt ; un second bouton « Envoyer sans résumé » reste disponible.
+3. Standards repris de la charte du convertisseur (`programme/skill/charte.yaml`, `agents/formules.md`) : formule = encadré `> [!success] <nom>` en LaTeX `$$…$$`, sans simplification ni réordonnancement ; notion = encadré `> [!info] <nom>` ; **le nom d'une formule n'est donné que s'il est écrit dans le document de la leçon**, sinon l'encadré s'appelle « Formule ».
+4. Règle d'origine (reprise du skill write-notes) : tout élément produit par l'IA cite sa diapositive ou sa page, et un script vérifie qu'il figure bien dans la leçon. Rien n'est inventé.
+5. En parallèle, chaque leçon alimente un **réseau de concepts** dans `SmartExplorer\Conceptual Vault\` : une note par notion, une note par formule nommée.
+6. **Une seule note par notion**, tous cours confondus. Chaque nouvelle leçon ajoute son bloc **en haut** de la note (le plus récent en premier), avec cours, séance, diapositive et date. Les définitions différentes restent côte à côte, sans fusion ni réécriture par l'IA.
+7. Deux noms pour la même idée (« WACC » et « coût moyen pondéré du capital ») : SmartExplorerOBS propose de les réunir, Vincent accepte ou refuse dans le menu ; accepté, l'autre nom devient un alias Obsidian.
+
+### 7.1 Format des trois parties en bas de chaque leçon
+
+Chaque partie commence par une marque invisible dans Obsidian, qui permet au script de la retrouver même si du texte est ajouté autour :
+
+```
+%% smartexplorer:formules %%
+## Formules
+> [!success] WACC — diapo 12
+> $$WACC = \frac{E}{V}\,r_E + \frac{D}{V}\,r_D\,(1-t)$$
+> [[#^formule-1|→ dans la leçon]]
+
+%% smartexplorer:notions %%
+## Notions
+> [!info] Coût du capital — diapo 8
+> Définition telle qu'écrite dans le document.
+> [[#^notion-1|→ dans la leçon]]
+
+%% smartexplorer:resume %%
+## Résumé
+> [!abstract] Résumé de la leçon
+> **Repères :** cours, séance n°, date, nature
+> **Question traitée :** la problématique, en une ou deux phrases
+> **Idée centrale :** la thèse ou le message principal
+> **Déroulé :** les parties de la leçon dans l'ordre, une ligne chacune
+> **Points clés :** 3 à 7 affirmations, chacune avec sa diapo ou sa page
+> **Liens :** renvois à d'autres séances, lectures ou chapitres cités
+```
+
+- Les ancres `^formule-N` et `^notion-N` sont posées par le script sur les encadrés d'origine, dans le corps de la leçon.
+- Une partie sans contenu est écrite quand même, avec « Aucune formule dans cette leçon. » ou « Aucune notion définie dans cette leçon. ».
+- Le numéro de diapositive ou de page vient du titre de diapositive ou de page le plus proche au-dessus de l'élément (le convertisseur les écrit déjà).
+
+### 7.2 Qui remplit quoi
+
+1. **Formules — script seul.** Recopie, dans l'ordre, chaque encadré `[!success]` du corps de la leçon : titre, LaTeX identique, diapositive. L'IA n'intervient pas.
+2. **Notions — script, puis IA vérifiée.** Le script recopie d'abord les encadrés `[!info]` du corps. L'IA propose ensuite les notions **définies dans le texte** sans encadré, chacune avec `{nom, definition, diapo}` où `definition` est une citation exacte. Le script garde une proposition seulement si la citation figure mot pour mot (espaces normalisés) dans la leçon, à la diapositive annoncée ; sinon elle est écartée et notée au journal.
+3. **Résumé — IA, structure fixe.** Les six rubriques ci-dessus, dans cet ordre. Chaque point clé porte un numéro de diapositive que le script vérifie (diapositive existante dans la leçon) ; un point sans diapositive valide est retiré.
+
+Le résultat de l'IA est écrit dans `<arrivee>\<id>\travail\resume_contenu.json` :
 
 ```json
 {
   "nature": "cours|syllabus|lecture|cas|exercice|corrige|article|autre",
-  "resume": "5 à 10 lignes : ce que c'est, ce qu'il couvre, pour quoi il sert dans le cours",
-  "sujets": [{"titre": "Impôt sur le revenu", "connu": true}, {"titre": "Fraude carrousel", "connu": false}],
-  "seance": {"numero": 3, "date": "06.10.2025", "indice": "« Séance 3 » en page 1"},
-  "structure_annoncee": [{"ordre": 1, "titre": "Introduction", "seances": [1]}, ...],
-  "position": "« Où en sommes-nous » page 2 : parties 1 et 2 faites, partie 3 commence",
-  "renvois": ["mentionne le chapitre 4 du code", "renvoie aux slides de la séance 1"],
-  "divergences": ["la partie « TVA » annoncée en séance 6 n'est pas mentionnée"]
+  "reperes": {"seance": 3, "date": "06.10.2026"},
+  "question": "…", "idee_centrale": "…",
+  "deroule": ["Partie 1 …", "Partie 2 …"],
+  "points_cles": [{"texte": "…", "diapo": 12}],
+  "liens": ["renvoie aux slides de la séance 1"],
+  "notions": [{"nom": "Création de valeur", "definition": "citation exacte", "diapo": 5, "exemples": [{"texte": "citation exacte", "diapo": 6}]}],
+  "synonymes_proposes": [{"nom": "WACC", "meme_que": "Coût moyen pondéré du capital", "indice": "diapo 12"}],
+  "sujets": [{"titre": "…", "connu": true}],
+  "structure_annoncee": [], "position": "", "divergences": []
 }
 ```
 
-- `sujets` : Claude reçoit la liste des parties déjà dans `plan.json` du cours (titres et identifiants) et doit d'abord réutiliser ce vocabulaire (`connu: true`) ; tout nouveau sujet est marqué `connu: false`.
-- `structure_annoncee` n'est remplie que si le document annonce un plan (syllabus, première séance, sommaire). `position` que s'il contient un « où en sommes-nous ».
+Les quatre derniers champs servent au chantier 3 (plan du cours) : `sujets` réutilise d'abord le vocabulaire de `plan.json` du cours quand il existe ; `structure_annoncee` et `position` ne sont remplis que si la leçon annonce un plan ou un « où en sommes-nous ».
 
-### 7.3 Étiquettes posées par Placer
+### 7.3 Déroulement
 
-En plus des propriétés existantes : `nature`, `seance` (numéro), `date_seance`, `sujets` (liste), `moodle` (cmid), `resume` (le paragraphe, entre guillemets). Toutes viennent de la fiche ; Vincent peut corriger `nature`, `seance` et `sujets` dans la carte prête du menu avant d'envoyer (champs texte pré-remplis).
+- À la fin d'une conversion réussie, dans le même processus détaché : le script écrit tout de suite les parties Formules et Notions (encadrés) dans la note de `livraison\`, marque la fiche `prete` avec `contenu_etat = "en_cours"`, puis appelle l'IA (`claude -p` sans outils, modèle `config.modele_resume`, par défaut `sonnet`, texte de la note sans en-tête ni images, tronqué à 60'000 caractères avec mention).
+- À l'arrivée de la réponse : vérifications de 7.2, ajout des notions vérifiées, écriture de la partie Résumé, `contenu_etat = "pret"`. Tout se passe dans le dossier d'arrivée, jamais dans le vault.
+- En cas d'échec de l'IA : `contenu_etat = "erreur"`, la partie Résumé contient « Résumé indisponible : <raison courte> », les parties Formules et Notions restent. La note reste prête.
+- Menu, carte prête : « Résumé en cours… » et bouton Envoyer inactif tant que `contenu_etat = "en_cours"` ; bouton « Envoyer sans résumé » toujours actif (la partie Résumé contient alors « Résumé non attendu »). Un résumé arrivé après un envoi n'est jamais ajouté à la note placée (ajout seulement).
+- Coût et durée de chaque résumé : `<arrivee>\suivi_resumes.csv`, et dans l'Historique à côté du coût de conversion.
+
+### 7.4 Propriétés posées par Placer
+
+En plus des propriétés existantes : `nature`, `seance`, `date_seance`, `sujets` (liste YAML), `moodle` (déjà fait au chantier 1). Vincent peut corriger `nature`, `seance` et `sujets` dans la carte prête avant d'envoyer. Le texte du résumé n'est pas une propriété : il est dans la partie Résumé.
+
+### 7.5 Le Conceptual Vault
+
+```
+SmartExplorer\Conceptual Vault\
+  Notions\<nom de la notion>.md
+  Formules\<nom de la formule>.md      (formules nommées seulement)
+```
+
+- **Source de vérité hors du vault** : `<arrivee>\concepts\index.json`, une entrée par notion et par formule : `{nom, alias[], sources: [{conversion, cours, seance, diapo, date, definition|latex, exemples[]}]}`. Les notes du vault sont **générées** à partir de cet index.
+- **Note de notion** : en-tête `type: notion-smartexplorer`, `aliases: […]` ; puis un bloc par source, **le plus récent en haut** : titre `## <cours> — Séance N, diapo D · JJ.MM.AAAA`, encadré `> [!info] Définition` (citation exacte), exemples avec leur diapositive, lien vers la leçon.
+- **Note de formule** : en-tête `type: formule-smartexplorer` ; un bloc par source, le plus récent en haut, avec le LaTeX identique et le lien vers la leçon. Une formule sans nom dans le document n'a pas de note : elle reste dans la partie Formules de sa leçon.
+- **Même notion** : deux noms identiques après normalisation (casse et espaces ; accents conservés) sont la même notion. Les synonymes ne sont réunis qu'avec l'accord de Vincent (7.0, point 7) ; une proposition refusée n'est pas reproposée.
+- **Liens** : vers la leçon, retrouvée par sa propriété `conversion:` dans tout le vault pour suivre les renommages et déplacements (décision du 23.11.2026) ; depuis la partie Notions d'une leçon vers sa note du Conceptual Vault, par chemin complet pour ne pas tomber sur une note personnelle de même nom.
+- **Écriture** : au clic Envoyer, après la leçon, Placer régénère les notes de notions et de formules touchées par cette leçon. Règle de remplacement 6.7 étendue : sous `SmartExplorer\Conceptual Vault\Notions\` et `\Formules\` seulement, et seulement si le fichier existant porte `type: notion-smartexplorer` ou `type: formule-smartexplorer`. Vincent lit ces notes mais n'écrit pas dedans ; ses réflexions vont dans ses propres notes, qui lient vers elles.
+- **Menu** : onglet « Plan de cours », bloc « Notions à réunir » avec les synonymes proposés, boutons Réunir / Garder séparées.
+- **Plus tard (pas dans ce chantier)** : scinder une notion homonyme (« Valeur » en comptabilité et en stratégie) ; lier une formule à ses notions.
 
 ## 8. Chantier 3 — le plan du cours
 
@@ -298,7 +367,7 @@ Les liens `[[...]]` pointent vers les notes placées (nom de fichier connu de la
 ## 10. Ordre de livraison et tests
 
 1. **Chantier 1** : parseur Moodle + `carte.json` + état des ressources + note « Moodle — » + onglet Plan (liste, Ouvrir, Mettre à jour) + règle de remplacement de Placer. Tests : parseur sur la page de test, différences entre deux cartes, états reçue/placée/copie, refus de remplacer un fichier étranger, génération de la note.
-2. **Chantier 2** : résumé après conversion + étiquettes + affichage et correction dans la carte prête. Tests : faux Claude renvoyant un `resume_contenu.json`, propriétés posées, cas « résumé après placement ».
+2. **Chantier 2** : parties Formules / Notions / Résumé en bas de chaque leçon, propriétés, puis Conceptual Vault. Tests : extraction des encadrés par script, rejet d'une citation fausse de l'IA, note de notion à deux sources dans l'ordre, refus d'écraser un fichier sans le bon type.
 3. **Chantier 3** : `plan.json`, réconciliation, cartes de propositions, application, note « Plan — ». Tests : application de chaque type d'opération, refus mémorisés, divergence à trois lectures, génération.
 
 Le faux Claude de `tests\` est étendu pour répondre aux trois consignes selon un argument. Chaque chantier se termine par un essai réel sur un cours de Vincent.

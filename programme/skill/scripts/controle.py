@@ -68,7 +68,7 @@ def chercher(seq, sous, debut=0):
 
 
 # ───────────────────────── outils chiffres ─────────────────────────
-NOMBRE = re.compile(r"\(?-?\$?\d[\d,.'' ]*\d%?\)?|\(?-?\d%?\)?")
+NOMBRE = re.compile(r"\(?-?\$?\d[\d,.’' ]*\d%?\)?|\(?-?\d%?\)?")
 
 
 def normaliser_nombre(t):
@@ -134,7 +134,7 @@ def lignes_tableau(md):
 
 
 def valeur(c):
-    n = normaliser_nombre(c) if re.fullmatch(r"\(?-?\$?[\d,.'' ]+%?\)?", c or "") else None
+    n = normaliser_nombre(c) if re.fullmatch(r"\(?-?\$?[\d,.’' ]+%?\)?", c or "") else None
     try:
         return float(n) if n else None
     except ValueError:
@@ -278,7 +278,7 @@ def dans_cellule(img, b):
     return dessus and dessous
 
 
-ECRITURE = re.compile(r"^\s*\S.*?\b(?:Dr|Cr)\b[^A-Za-z]*[\d][\d   ''.,]*\s*$")
+ECRITURE = re.compile(r"^\s*\S.*?\b(?:Dr|Cr)\b[^A-Za-z]*[\d][\d  \u00a0'’.,]*\s*$")
 
 
 def detecter_tableau_aplati(md):
@@ -425,7 +425,7 @@ def detecter_defauts(travail, inv, s, md, rejets, rapport, c):
                                           output_type=pytesseract.Output.DICT, config="--psm 7")
             mots_, conf = [m for m in d["text"] if m.strip()], [float(k) for k, m in zip(d["conf"], d["text"]) if m.strip()]
             t = " ".join(mots_)
-            if conf and sum(conf) / len(conf) >= 80 and re.fullmatch(r"[A-ZÀ-Ý][A-Za-zÀ-ÿ''-]{2,}( [A-Za-zÀ-ÿ0-9''.-]+){0,3}\s?:?", t):
+            if conf and sum(conf) / len(conf) >= 80 and re.fullmatch(r"[A-ZÀ-Ý][A-Za-zÀ-ÿ'’-]{2,}( [A-Za-zÀ-ÿ0-9'’.-]+){0,3}\s?:?", t):
                 hits.append({"defaut": "D3_titre_classe_marge", "zone": z["id"], "detail": f"« {t} » imprimé, retiré comme note de marge"})
         # D8 : paragraphe entier (souvent la 2e colonne) classé note de marge et retiré
         for z in u["zones"]:

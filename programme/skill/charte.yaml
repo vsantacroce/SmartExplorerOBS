@@ -447,203 +447,280 @@ defauts_connus:
   D4_paragraphe_colle:
     constate: "2026-10-05 — scan « Investment Centers (A) », « 4. The G Division… » et « Situation 1 : … » ; récidive 2026-10-05 Simons 1994 (12 citations collées au paragraphe suivant) ; fausse alerte 2026-10-10 « Teaching Variance Analysis » (notes de bas de page « 1. … » à « 4. … » écrites entre <small>…</small> : le détecteur prenait la balise pour du texte devant l'énumération)"
     statut: corrige
-    corrige_le: "2026-10-11 — controle.py (détecteur D4) et 2026-10-05 — assemble.suite_de_paragraphe"
-    signature: "zone dont le texte commence par une énumération trouvée au milieu d'une ligne de la note"
-    correctif_document: "insérer un saut de paragraphe avant l'énumération"
+    corrige_le: "2026-10-11 — controle.py (détecteur D4) : la parenthèse ou le crochet ouvrant de l'énumération elle-même (« (1) … ») n'est plus compté comme du texte devant l'item — fausse alerte 15 fois sur « Does the Balanced Scorecard Add Value » ; non-régression sur Market share and market size variances, Teaching Variance Analysis et le cas HBS. 2026-10-10 — controle.py (détecteur D4) : une balise ouvrante (<small>) en début de ligne est admise devant l'énumération ; un mot de prose devant reste signalé (test du motif). Non-régression : cas HBS inchangé. 2026-10-05 — assemble.suite_de_paragraphe : jamais devant une énumération (« 4. », « (b) », « Situation 1 : »), jamais à la frontière d'une citation (sauf citation coupée qui reprend en minuscule), après « ) » ou un chiffre seulement si la suite est en minuscule"
+    signature: "zone dont le texte commence par une énumération (« 4. », « (2) », « Situation 1 : ») trouvée au milieu d'une ligne de la note (une balise <small> de note de bas de page en tête de ligne ne compte pas)"
+    correctif_document: "insérer un saut de paragraphe avant l'énumération (aucun mot changé, vérifié par comparaison des mots)"
     correctif_programme: "assemble.suite_de_paragraphe (voir corrige_le)"
   D5_texte_en_double:
-    constate: "2026-10-05 — scan « Investment Centers (A) », p02d ; récidive 2026-10-19 Picker ch. 7"
+    constate: "2026-10-05 — scan « Investment Centers (A) », p02d (lignes de calcul /55) ; récidive 2026-10-10 Sheehan 2006 (p02 : « Belief controls » — fausse alerte, voir corrige_le) ; récidive 2026-10-19 Picker ch. 7, p17 et p19 (bandeaux « ILLUSTRATIVE EXAMPLE 7.x » : titre_document et transcription identiques, posés deux fois — en légende et en callout)"
     statut: surveille
-    corrige_le: "2026-10-19 — assemble.py et controle.py"
+    corrige_le: "2026-10-19 — assemble.py : la transcription d'une image n'est plus posée en callout quand elle est identique (ponctuation et casse ignorées) à la légende imprimée déjà posée au-dessus ; controle.py (D5) : même exclusion. Le cas d'origine (prose dupliquée) reste surveillé. 2026-10-10 — controle.py (détecteur D5) : un titre de section (ligne « #… ») n'entre plus dans la comparaison. Il reprend légitimement un libellé du schéma qu'il annonce (ex. titre « Belief controls » / figure listant « Belief Controls ») : ce n'est pas une prose dupliquée. Le cas d'origine (ligne de transcription d'un tableau reprise dans un paragraphe) reste détecté : seuls les titres sont exclus, pas les paragraphes. Testé sur Management control systems as a package, cas HBS (Automation Consulting Services) et CS 05-06 : aucun changement"
     signature: "ligne de transcription d'une capture présente aussi dans le corps de la note (hors titres de section)"
-    correctif_document: "garder une seule zone"
-    correctif_programme: "inventaire_pdf, assemble.py, controle.py"
+    correctif_document: "garder une seule zone : texte simple → zone texte ; tableau → capture ; ajuster les bbox pour qu'elles ne se chevauchent plus"
+    correctif_programme: "inventaire_pdf : une zone texte qui chevauche une figure est coupée à la limite de la figure ; un bloc de lignes de texte sans filets n'est pas une figure. Détecteur affiné le 2026-10-10 (voir corrige_le) pour ne plus signaler un titre de section comme texte en double — le défaut d'origine (vraie prose dupliquée) reste surveillé"
   D6_niveaux_titres_freres:
-    constate: "2026-10-05 — scan « Compagnie du Froid, S.A. »"
+    constate: "2026-10-05 — scan « Compagnie du Froid, S.A. », intertitres France (niveau 3) / Italy, Spain (niveau 2), lus dans deux lots différents ; récidive 2026-10-05 Simons 1994 (« Using management control systems… » niveaux 3 et 4) ; récidive 2026-10-08 Malmi & Brown (« 6. Research opportunities », « Acknowledgments », « References » au niveau 1 contre « 5. Paper reflections » au niveau 2)"
     statut: corrige
-    corrige_le: "2026-10-08 — assemble.py (harmoniser_niveaux)"
-    signature: "intertitres frères à des niveaux différents"
-    correctif_document: "aligner le niveau sur celui des frères"
-    correctif_programme: "assemble.harmoniser_niveaux"
+    signature: "intertitres frères (même style, même section) à des niveaux différents parce que l'Agent Texte les a vus dans des lots distincts"
+    correctif_document: "aligner le niveau sur celui des frères (sortie de l'Agent Texte), réassembler"
+    correctif_programme: "corrigé 2026-10-08 dans assemble.py (harmoniser_niveaux) : titres groupés par hauteur de ligne (± 10 %) ; dans un groupe contenant au moins un titre numéroté, le niveau est celui que l'Agent Texte a donné le plus souvent aux titres numérotés les moins profonds, un titre sans numéro est leur frère, un titre numéroté plus profond descend d'autant de niveaux ; un groupe sans aucun titre numéroté n'est pas touché (rien ne dit qui est frère de qui). Aucun mot modifié ; changements listés dans rapport.json › niveaux_harmonises"
   D7_scan_non_reconnu:
-    constate: "2026-10-05 — Simons 1994 (JSTOR)"
+    constate: "2026-10-05 — Simons 1994 (JSTOR) : image ≈ 70 % de la page + bandeau de téléchargement visible → aucune page reconnue comme scannée, chaque page capturée en une image sans texte ; récidive 2026-10-10 Sheehan 2006 (page native p09 : un bandeau de fond coloré derrière du texte de corps absorbait toute la page dans une seule figure — cause différente, même signature détectée)"
     statut: corrige
-    corrige_le: "2026-10-05 — inventaire_pdf.est_scannee ; 2026-10-10 — inventaire_pdf.figures_vectorielles"
+    corrige_le: "2026-10-05 — inventaire_pdf.est_scannee (voir ci-dessous) ; 2026-10-10 — inventaire_pdf.figures_vectorielles (voir ci-dessous)"
     signature: "page native dont la seule zone est une capture couvrant ≥ 80 % de la page"
-    correctif_programme: "inventaire_pdf.est_scannee, inventaire_pdf.figures_vectorielles"
+    correctif_document: "relancer l'inventaire en traitant la page comme scannée (cause JSTOR), ou avec le correctif programme ci-dessous (cause bandeau de fond)"
+    correctif_programme: "inventaire_pdf.est_scannee : règle detection_page_scannee › ocr_majoritaire (image ≥ 60 % de la page et ≥ 80 % des caractères en OCR caché), testé sur Simons 1994 et 1991 (JSTOR), sans effet sur les scans photocopieur. Corrigé 2026-10-10, inventaire_pdf.figures_vectorielles : un tracé vectoriel de fond (bandeau coloré) qui recouvre au moins un vrai paragraphe natif (≥ 120 caractères sur ≥ 3 lignes) et ≥ 30 % (≥ 150 car.) du texte de la page n'est plus projeté sur le masque de figures — un schéma ne contient que des libellés courts, jamais l'essentiel de la prose de la page ; testé sur Sheehan 2006 (page récupérée en 5 zones de texte) sans régression sur CS_2026 Séance 02 (diapo 11, continuum à logos : toujours 1 figure) ni sur Management control systems as a package (aucun changement)"
   D8_colonne_classee_marge:
-    constate: "2026-10-05 — Simons 1994"
+    constate: "2026-10-05 — Simons 1994 : sur les pages à deux colonnes, la colonne de droite (≈ la moitié de l'article, références comprises) classée note de marge et retirée"
     statut: corrige
-    corrige_le: "2026-10-05 — inventaire_pdf.colonnes_de"
+    corrige_le: "2026-10-05 — inventaire_pdf.colonnes_de : une ou deux colonnes de corps selon la position des blocs larges ; une zone n'est hors colonne que si elle est hors de toutes ; testé sur Simons 1994 et 1991"
     signature: "zone « marge » retirée dont l'OCR compte au moins 12 mots"
-    correctif_programme: "inventaire_pdf.colonnes_de"
+    correctif_document: "repasser ces zones en texte, relancer les lots texte"
+    correctif_programme: "inventaire_pdf.colonnes_de (voir corrige_le)"
   D9_page_pivotee_coupee:
-    constate: "2026-10-05 — Simons 1994 p05"
+    constate: "2026-10-05 — Simons 1994 p05 : Table 1 imprimée en paysage sur une page portrait, coupée en deux demi-pages haut / bas"
     statut: corrige
-    corrige_le: "2026-10-05 — inventaire_pdf"
-    signature: "deux demi-pages haut / bas avec la même rotation non nulle"
-    correctif_programme: "inventaire_pdf"
+    corrige_le: "2026-10-05 — inventaire_pdf : coupe haut / bas seulement si les deux moitiés n'ont pas la même rotation, ou si, la page redressée, aucune ligne de texte ne franchit le milieu ; testé sur Simons 1994 (une seule unité p05)"
+    signature: "deux demi-pages haut / bas d'une même feuille avec la même rotation non nulle"
+    correctif_document: "une seule unité pour la page, redressée"
+    correctif_programme: "inventaire_pdf (voir corrige_le)"
   D10_filet_de_notes_figure:
-    detecteur: non
-    constate: "2026-10-05 — Simons 1994"
+    detecteur: non                # signature décrite, pas encore codée dans controle.py
+    constate: "2026-10-05 — Simons 1994 p02, p03, p21 : notes de bas de page et références (chiffres d'années) prises pour un tableau sans filets et capturées"
     statut: corrige
-    corrige_le: "2026-10-05 — inventaire_pdf (tableau sans filets)"
-    signature: "capture dont l'OCR est surtout de la prose ou des références"
+    corrige_le: "2026-10-05 — inventaire_pdf (tableau sans filets) : un bloc dont les chiffres sont surtout des années (« 1987b, 1990 ») ou une énumération avec « ; » reste du texte ; testé sur Simons 1994"
+    signature: "capture dont l'OCR est surtout de la prose ou des références (années)"
+    correctif_document: "repasser la zone en texte"
+    correctif_programme: "inventaire_pdf (voir corrige_le)"
   D11_totaux_entete_vide:
-    detecteur: non
-    constate: "2026-10-05 — « ID-ANTIQUE »"
+    detecteur: non                # signature décrite, pas encore codée dans controle.py
+    constate: "2026-10-05 — « ID-ANTIQUE », bilan : ligne d'en-tête vide prise pour le séparateur, 1re ligne (Cash) exclue des sommes → fausse incohérence de la source"
     statut: corrige
-    corrige_le: "2026-10-05 — controle.lignes_tableau"
+    corrige_le: "2026-10-05 — controle.lignes_tableau : seule une ligne contenant « - » est un séparateur ; testé sur le bilan ID-ANTIQUE (985'009 confirmé)"
     signature: "incohérence de source sur un tableau dont la 1re ligne est vide"
+    correctif_document: "aucun (faux positif du contrôle)"
+    correctif_programme: "controle.lignes_tableau (voir corrige_le)"
   D12_en_tete_page_unique:
-    detecteur: non
-    constate: "2026-10-05 — « ID-ANTIQUE » p01"
+    detecteur: non                # signature décrite, pas encore codée dans controle.py
+    constate: "2026-10-05 — « ID-ANTIQUE » p01 : en-tête (professeur, cours) présent sur une seule page, non retiré"
     statut: corrige
-    corrige_le: "2026-10-05 — inventaire_pdf"
-    signature: "texte du bandeau haut au-dessus d'un filet pleine largeur"
+    corrige_le: "2026-10-05 — inventaire_pdf : bloc au-dessus d'un filet d'en-tête isolé (≥ 60 % de la largeur, bande haute) ou sous un filet de pied retiré (journal : en_tete_pied_filet) ; le 1er filet d'un tableau n'est pas un filet d'en-tête ; testé sur ID-ANTIQUE"
+    signature: "texte du bandeau haut au-dessus d'un filet pleine largeur présent dans la note"
+    correctif_document: "rôle retirer pour la zone"
+    correctif_programme: "inventaire_pdf (voir corrige_le)"
   D13_etiquette_hors_zone:
-    detecteur: non
-    constate: "2026-10-05 — « TRANSFER PRICING » p01d"
+    detecteur: non                # signature décrite, pas encore codée dans controle.py
+    constate: "2026-10-05 — « TRANSFER PRICING » p01d : étiquettes a) à d) en retrait, hors des blocs OCR, perdues"
     statut: corrige
-    corrige_le: "2026-10-05 — inventaire_pdf (2c)"
+    corrige_le: "2026-10-05 — inventaire_pdf (2c) : une zone de texte de scan est élargie vers la gauche quand de l'encre précède sa 1re ligne (≤ 90 px) ; assemble garde « (a) » comme numérotation ; testé sur TRANSFER PRICING"
     signature: "liste « a) b) c) » incomplète dans la note"
+    correctif_document: "élargir la zone, relancer le lot texte"
+    correctif_programme: "inventaire_pdf (2c) (voir corrige_le)"
   D14_figure_de_scan_non_detectee:
-    detecteur: non
-    constate: "2026-10-05 — Simons 1994 p06"
+    detecteur: non                # signature décrite, pas encore codée dans controle.py
+    constate: "2026-10-05 — Simons 1994 p06 : Figure 1 (schéma à cadres et flèches) découpée en libellés de texte"
     statut: corrige
-    corrige_le: "2026-10-05 — inventaire_pdf.figures_graphiques"
-    signature: "plusieurs zones de texte courtes sous une légende « Figure N »"
+    corrige_le: "2026-10-05 — inventaire_pdf.figures_graphiques : l'encre restante une fois les mots retirés, groupée, dans le bloc de texte et avec des libellés courts, devient une figure ; testé sur Simons 1994"
+    signature: "plusieurs zones de texte courtes (≤ 4 mots) sous ou au-dessus d'une légende « Figure N »"
+    correctif_document: "remplacer les zones par une figure couvrant le schéma"
+    correctif_programme: "inventaire_pdf.figures_graphiques (voir corrige_le)"
   D15_bloc_natif_multi_paragraphes:
-    detecteur: non
-    constate: "2026-10-06 — « CS_2026 Séances 07-08 Instructions »"
+    constate: "2026-10-06 — « CS_2026 Séances 07-08 Instructions » (PDF Word natif) : titre, séances, lieu et « Objectifs » réunis dans un seul titre ; items de liste collés ; titre centré lu après la colonne de gauche ; note nommée d'après le fichier"
     statut: corrige
-    corrige_le: "2026-10-06 — inventaire_pdf.zones_natives, ordonner, assemble"
-    signature: "titre de niveau 1 de plus de 15 mots"
+    corrige_le: "2026-10-06 — inventaire_pdf.zones_natives : un bloc PyMuPDF est coupé en paragraphes (grand interligne, item énuméré, changement de taille, passage gras/non gras) ; ordonner : une zone à cheval sur le milieu coupe les colonnes ; assemble : nouvel item à chaque énumération, 2e ligne d'item en retrait suspendu rattachée à son item, titre du document lu dans le texte natif ; testé sur CS_2026 Séances 07-08, sans changement sur ID-ANTIQUE, amélioration sur TRANSFER PRICING (item d) recollé) et Simons 1994 (légende de la Figure 1 juste après la figure)"
+    detecteur: non                # signature décrite, pas encore codée dans controle.py
+    signature: "titre de niveau 1 de plus de 15 mots, ou note nommée d'après le fichier alors que le document a un titre"
+    correctif_document: "relancer l'inventaire avec le découpage en paragraphes"
+    correctif_programme: "inventaire_pdf.zones_natives, inventaire_pdf.ordonner, assemble (voir corrige_le)"
   D16_legende_dans_capture:
-    detecteur: non
-    constate: "2026-10-06 — Simons 1994 p06"
+    constate: "2026-10-06 — Simons 1994 p06 : « Figure 1. Controlling business » lu avec les libellés du schéma, entré dans la capture puis coupé par le rognage ; seule la fin « strategy: Framework for analysis » restait en texte"
     statut: corrige
-    corrige_le: "2026-10-06 — inventaire_pdf.sortir_legende"
-    signature: "légende imprimée tronquée juste après une capture"
+    corrige_le: "2026-10-06 — inventaire_pdf.sortir_legende (avant rogner) : une ligne « Figure/Table/Exhibit N. » dans le quart haut ou bas d'une capture en est sortie et fusionnée avec la fin de légende restée en texte ; controle (D2) : un encadré de texte (filets verticaux sur les deux bords, ex. « Figure 2. Mission ») n'est plus pris pour une fuite de prose ; testé sur Simons 1994 (p06, p10)"
+    detecteur: non                # signature décrite, pas encore codée dans controle.py
+    signature: "légende imprimée tronquée (sans « Figure N. ») juste après une capture"
+    correctif_document: "élargir la zone de légende à toute la ligne, réduire la capture au-dessus"
+    correctif_programme: "inventaire_pdf.sortir_legende ; controle.encadre (voir corrige_le)"
   D17_diapositive_photo_prise_pour_scan:
-    detecteur: non
-    constate: "2026-10-06 — PwC UNIL Seminar"
+    constate: "2026-10-06 — PwC UNIL Seminar : 8 diapositives à photo plein cadre (page de titre, intercalaires de partie, Q&A) classées scannées (image ≥ 95 % + moins de 50 caractères) puis coupées en deux demi-pages comme un livre ouvert"
     statut: corrige
-    corrige_le: "2026-10-06 — inventaire_pdf"
-    signature: "unités « g »/« d » sur un PDF de diapositives"
+    corrige_le: "2026-10-06 — inventaire_pdf : support de diapositives reconnu (detection_page_scannee › diaporama : toutes les pages en paysage, ≥ 8 pages ou logiciel de présentation, ≥ 50 % des pages avec texte natif visible) ; une diapositive avec texte natif visible n'est pas un scan ; un support de diapositives n'est jamais coupé en demi-pages ; testé sur PwC (0 page scannée, 57 unités) ; flag inactif sur TRANSFER PRICING, ID-ANTIQUE, Simons 1994/1991, CS_2026"
+    detecteur: non
+    signature: "unités « g »/« d » sur un PDF dont toutes les pages sont en paysage et portent du texte natif visible"
+    correctif_document: "relancer l'inventaire avec la règle diaporama"
+    correctif_programme: "inventaire_pdf.est_scannee + main (voir corrige_le)"
   D18_boite_image_inversee:
-    detecteur: non
-    constate: "2026-10-06 — PwC UNIL Seminar p19, p49"
+    constate: "2026-10-06 — PwC UNIL Seminar p19, p49 : PyMuPDF rend la boîte d'une image retournée à l'envers (y1 < y0) ; preparer_agents s'arrête (crop impossible)"
     statut: corrige
-    corrige_le: "2026-10-06 — inventaire_pdf.zones_natives"
-    signature: "zone dont x1 ≤ x0 ou y1 ≤ y0"
+    corrige_le: "2026-10-06 — inventaire_pdf.zones_natives : boîte d'image remise à l'endroit (normalize), bornée à la page ; image de moins de 4 pt ignorée ; testé sur PwC"
+    detecteur: non
+    signature: "zone dont x1 ≤ x0 ou y1 ≤ y0 dans inventaire.json"
+    correctif_document: "relancer l'inventaire"
+    correctif_programme: "inventaire_pdf.zones_natives (voir corrige_le)"
   D19_diapositives_titres_plan_doublons:
-    detecteur: non
-    constate: "2026-10-06 — PwC UNIL Seminar"
+    constate: "2026-10-06 — PwC UNIL Seminar : intercalaires « (sans titre) » (titre en bas de la photo, « .1 » du numéro pris pour titre) ; plan de l'Agenda non reconnu, schéma de la diapo 7 pris pour plan ; onglets de navigation recopiés sur 46 diapositives ; tableaux décrits deux fois (capture englobante + captures internes) ; régression 2026-10-20 « UNIL - Réorganisations dans le domaine bancaire » (PwC, 39 diapos) : Agenda à colonne de numéros séparée (« 1 2 3 … 8 » puis intitulés fondus en une ligne) → plan non reconnu ; diapo 21 « (sans titre) » (titre dans une figure dont le texte va au callout)"
     statut: corrige
-    corrige_le: "2026-10-06 et 2026-10-20 — assemble_slides"
-    signature: "« (sans titre) » ou bandeau répété ou tableau en double"
+    corrige_le: "2026-10-06 — assemble_slides : titre = plus grande police du quart supérieur parmi les blocs écrits (≥ 2 lettres), sinon plus grande police écrite ≥ 20 pt de la diapositive ; plan retenu seulement si ≥ 50 % de ses intitulés se retrouvent en titres ; intitulés numérotés d'un plan mixte = sous-parties ; diapo placée juste sous la partie en cours ; bandeau ≤ 12 pt des 10 % supérieurs répété sur ≥ 30 % des diapositives exclu (rapport_slides › bandeau_repete) ; figure contenue à ≥ 80 % dans une autre non redécrite ; testé sur PwC (57 diapos, 0 sans titre, plan 3+3 parties) ; 2026-10-20 — assemble_slides : colonne de numéros réunie ligne à ligne avec la colonne d'intitulés voisine (apparier_numeros, après fusionner_blocs) ; bloc PDF de ≥ 3 lignes courtes (≤ 7 mots, majuscule ou chiffre en tête, sans puce ni ponctuation de coupure) gardé ligne par ligne ; « 1 Introduction » comparé aux titres sans son numéro ; diapo sans titre hors figure → plus grande police écrite du quart supérieur, figures comprises (titre seulement, corps inchangé) ; testé UNIL/PwC : plan 8 parties retrouvé, 0 sans titre, mots du corps inchangés (seules l'Agenda et la diapo 4 passent en lignes)"
+    detecteur: non
+    signature: "« (sans titre) » sur une diapositive à texte natif ; même texte de bandeau sur la plupart des diapositives ; même tableau deux fois dans un callout"
+    correctif_document: "réassembler avec assemble_slides corrigé"
+    correctif_programme: "assemble_slides.py (voir corrige_le)"
   D20_ordre_lecture_diapositive:
+    constate: "2026-10-06 — PwC UNIL Seminar (signalé par Vincent, diapo 24) : texte recopié mais lu ligne par ligne sur des slides en cartes / étapes / colonnes : chiffres des cercles isolés, sous-titre d'une carte placé dans la carte suivante, « STEP N » séparé de son texte ; libellés de flèches côte à côte réunis par PyMuPDF dans un seul bloc, en ordre inversé (diapo 33)"
+    statut: corrige
+    corrige_le: "2026-10-06 — assemble_slides : Agent Diapo (consigne agents/diapo.md, schéma agents › agent_diapo) sur les slides à mise en page non linéaire, structure par identifiants de blocs (titre, sous_titre, paragraphe, liste, grille → tableau Markdown, retirer ≤ 3 caractères) ; garde-fous : chaque bloc une fois, mêmes mots que les blocs, sinon ordre du script ; separer_colonnes : lignes côte à côte d'un bloc PyMuPDF séparées (puce seule rattachée à son texte) ; sous-points d'une liste imbriqués, puces gardées dans les cellules ; testé sur PwC (35 slides structurées, 0 rejetée, 18 chiffres de cercle retirés et journalisés)"
     detecteur: non
-    constate: "2026-10-06 — PwC UNIL Seminar diapo 24"
-    statut: corrige
-    corrige_le: "2026-10-06 — assemble_slides + Agent Diapo"
-    signature: "slide à blocs côte à côte dont le texte sort dans l'ordre du script"
+    signature: "slide à blocs côte à côte ou à chiffres isolés dont le texte sort dans l'ordre du script"
+    correctif_document: "assemble_slides --lots-diapo, Agent Diapo, réassembler"
+    correctif_programme: "assemble_slides.py (lots_diapo, appliquer_structure, separer_colonnes) ; agents/diapo.md ; valide_json (agent_diapo)"
   D21_deux_colonnes_lues_en_bloc:
-    constate: "2026-10-10 — scan MAQ 2003, p06g"
+    constate: "2026-10-10 — scan « The Past Performance and Future Value of Companies » (Schuster & Jameson, MAQ 2003), p06g : sous la figure pleine largeur, Tesseract (psm 1) a lu les deux colonnes de texte comme un seul bloc — lignes gauche+droite collées et dix « paragraphes » se chevauchant (z04 à z14) ; la note aurait eu le texte en double et mélangé. Aucun détecteur ne le signalait"
     statut: corrige
-    corrige_le: "2026-10-10 — inventaire_pdf.separer_colonnes"
-    signature: "zones texte larges qui se chevauchent en chaîne"
+    corrige_le: "2026-10-10 — inventaire_pdf.separer_colonnes (voir correctif_programme)"
+    signature: "page scannée : zones texte larges (> 55 % de la page) qui se chevauchent en chaîne (≥ 3 paires à ≥ 35 %, fenêtres glissantes), ou zone texte contenue à ≥ 80 % dans une autre avec le même texte OCR ; détecteur dans controle.py, testé sur l'ancien inventaire (6 alertes) et muet sur le nouveau et sur les autres scans de la session (dont une page de notes de fin dont les boîtes OCR se mordent)"
+    correctif_document: "relancer l'inventaire avec le correctif programme ; sinon découper à la main la région en deux zones (colonne gauche, colonne droite) et relancer le lot texte concerné"
+    correctif_programme: "inventaire_pdf.separer_colonnes, appliqué après zones_ocr sur chaque page scannée : les blocs OCR larges (> 55 % de la page) contenant une phrase forment une région, étendue aux lignes voisines du même pavé ; si la région fait ≥ 5 lignes et qu'une colonne de pixels blanche (≥ 97 % de la hauteur, 12 px à 15 % de la largeur, dans le tiers central) la traverse, chaque moitié est relue séparément (psm 4, une ligne rendue à part dans son bloc est fusionnée) ; retour arrière si une moitié est presque vide. Les zones relues portent leur colonne : la carte d'ordre (ordonner) les classe par cette colonne et ne les traite jamais comme « à cheval ». Garde-fous arrêtés après deux régressions : titres sur une ligne et pavés de 2 lignes (Teaching Variance Analysis p03d coupé en deux à tort), organigrammes sans phrase (cas HBS p05h). Non-régression : aucune autre page séparée sur le cas HBS, Birch Paper, FC Bestwood, Citibank, Quality Metal, Teaching Variance Analysis, Transfer Prices"
   D22_references_prises_pour_tableau:
-    constate: "2026-10-10 — MAQ 2003, p06d"
+    constate: "2026-10-10 — scan « The Past Performance and Future Value of Companies », p06d (notes de fin) : « Journal of Applied Corporate Finance, No. 2, 1999, pp. 92-96. » et le pied de revue « … 2003, VOL. 4, NO. 4 » classés tableau sans filets (≥ 30 % de mots chiffrés), puis les notes voisines collées en « tableau » et la moitié basse de la page capturée en une figure de texte"
     statut: corrige
-    corrige_le: "2026-10-10 — inventaire_pdf"
-    signature: "sans détecteur"
+    corrige_le: "2026-10-10 — inventaire_pdf, règle « tableau sans filets : colonnes de chiffres » : une zone contenant un marqueur de référence (pp., p., Vol., No., n°, ed., eds., chap.) et une année reste du texte. Balayage des scans de la session : seul le pied de revue de Transfer Prices (même revue) change de classe, il redevient du texte retiré comme élément répété ; aucun tableau de Birch Paper, FC Bestwood, Citibank, Quality Metal, Teaching Variance Analysis ni du cas HBS touché"
+    signature: "sans détecteur (la capture résultante est signalée par D2 si de la prose en tête de capture est hors case de tableau)"
+    correctif_document: "relancer l'inventaire avec le correctif programme ; sinon repasser les zones en texte et relancer le lot"
+    correctif_programme: "inventaire_pdf (voir corrige_le)"
   D23_page_paysage_coupee_en_demi_pages:
-    constate: "2026-10-11 — Kaplan & Norton 2001"
+    constate: "2026-10-11 — scan « Transforming the Balanced Scorecard… Part I » (Kaplan & Norton, Accounting Horizons 2001) : les 5 pages de figures, imprimées en paysage, ont été prises pour des doubles pages de livre scanné et coupées en gauche/droite ; chaque figure arrivait en deux captures, libellés tronqués au bord de coupe"
     statut: corrige
-    corrige_le: "2026-10-11 — inventaire_pdf"
-    signature: "sans détecteur"
+    corrige_le: "2026-10-11 — inventaire_pdf : la coupe gauche/droite ne s'applique que si au moins la moitié des pages du document sont en paysage (un scan de livre ouvert l'est quasiment partout ; ici 5 pages sur 18). Critères locaux écartés après test : texte traversant le milieu, filet horizontal traversant, encre dans la gouttière — tous fusionnaient à tort de vraies doubles pages (Citibank p03, The Past Performance p05, Teaching Variance Analysis p01 et p05). Non-régression : Quality Metal (11 unités) et Citibank (7 unités) inchangés"
+    signature: "sans détecteur (la figure coupée reste une capture valide ; repérable à l'œil sur les libellés tronqués)"
+    correctif_document: "relancer l'inventaire avec le correctif programme"
+    correctif_programme: "inventaire_pdf (voir corrige_le)"
   D24_image_de_fond_pleine_page:
-    constate: "2026-10-11 — IESE Insight 2015"
+    constate: "2026-10-11 — « Look Outside Your Firm » (IESE Insight 2015) : chaque page porte une image de fond pleine page (mise en page de magazine) ; les 8 pages sont arrivées en 8 captures et zéro zone de texte. Même page, autre cause (p06) : l'Exhibit 1, fait de 278 petites images et 230 tracés, fusionnait en une boîte couvrant toute la page et absorbait les deux colonnes de texte du bas"
     statut: corrige
-    corrige_le: "2026-10-11 — inventaire_pdf.zones_natives"
-    signature: "page native dont la seule zone est une capture couvrant ≥ 80 % de la page"
+    corrige_le: "2026-10-11 — inventaire_pdf.zones_natives, deux règles. (1) une image couvrant ≥ 80 % de la page avec du vrai texte de corps par-dessus (un paragraphe ≥ 120 caractères sur ≥ 3 lignes, et ≥ 30 % — au moins 150 caractères — du texte de la page) n'est plus une figure : c'est un fond de page. (2) une capture couvrant ≥ 50 % de la page est coupée à la limite des paragraphes de corps qu'elle recouvre (≥ 25 mots sur ≥ 3 lignes) au lieu de les absorber ; seule une capture ainsi coupée est supprimée si elle devient minuscule. Résultat : 116 zones au lieu de 8. Non-régression : Does the Balanced Scorecard Add Value (409 zones, 11 figures), BSC Part II (108, 3) et External complexity (304, 3) inchangés — une première version du filtre de taille supprimait les petites figures légitimes (bandeau Taylor & Francis, logos), rattrapée par la non-régression"
+    signature: "page native dont la seule zone est une capture couvrant ≥ 80 % de la page (même signature que D7)"
+    correctif_document: "relancer l'inventaire avec le correctif programme"
+    correctif_programme: "inventaire_pdf.zones_natives (voir corrige_le)"
+
   D25_tableau_a_filets_avale_les_titres:
-    constate: "2026-10-12 — « Descriptif de cours MCCF 2026-2027 »"
+    constate: "2026-10-12 — « Descriptif de cours MCCF 2026-2027 » (Séminaire de restructuration financière) : 4 pages, 31 captures et 2 zones de texte. Les tableaux à filets détectés par PyMuPDF faisaient doublon (boîte du tableau + halo des filets dilatés, non fusionnées), et le halo absorbait le titre « Séance N : … » posé juste au-dessus ou au-dessous du tableau — titres de séance disparus de la note"
     statut: corrige
-    corrige_le: "2026-10-12 — inventaire_pdf.fusionner_boites, zones_natives"
-    signature: "deux captures emboîtées ou titre absent au-dessus d'un tableau"
+    corrige_le: "2026-10-12 — trois correctifs. (1) fusionner_boites devient transitive (l'ancienne version ne comparait chaque boîte qu'à la dernière retenue et laissait des doublons selon l'ordre de tri). (2) une capture qui recouvre à ≥ 90 % un tableau détecté par find_tables n'absorbe plus une zone de texte qui ne la recoupe pas — bords explicites (règle posée dans zones_natives et reprise dans main, via le drapeau « filets »). (3) une capture qui n'est qu'un tableau à filets est ramenée aux bords du tableau plus 10 px, tant qu'elle ne fait pas plus de 1,6 fois sa surface. Résultat : 39 zones, les 14 titres de séance redeviennent du texte. Non-régression : les 3 cas Evaluation du même dossier inchangés"
+    signature: "deux captures emboîtées sur la même zone, ou un titre de section absent du texte alors qu'il est imprimé juste au-dessus d'un tableau"
+    correctif_document: "relancer l'inventaire avec le correctif programme"
+    correctif_programme: "inventaire_pdf.fusionner_boites, zones_natives (est_tableau, drapeau filets), main"
+
   D25bis_page_entiere_prise_pour_un_tableau:
-    constate: "2026-10-12 — « Evaluation - Théorie - Partie 1 »"
+    constate: "2026-10-12 — « Evaluation - Théorie - Partie 1 » (35 diapositives) : 43 zones seulement, presque toutes les pages réduites à une capture pleine page. find_tables() rendait la page entière comme un « tableau » (grille de mise en page de la diapositive), qui absorbait tout le texte natif"
     statut: corrige
-    corrige_le: "2026-10-12 — inventaire_pdf.zones_natives (fausse_table)"
-    signature: "page native dont la seule zone est une capture couvrant ≥ 80 %"
+    corrige_le: "2026-10-12 — inventaire_pdf.zones_natives : une boîte de find_tables qui couvre ≥ 80 % de la page et porte du texte courant par-dessus (un paragraphe ≥ 120 caractères sur ≥ 3 lignes, ou au moins 3 blocs de ≥ 40 caractères) n'est pas un tableau et est écartée. Résultat : 209 zones au lieu de 43. Même relâchement appliqué à D24 et aux bandeaux de figures_vectorielles : sur une diapositive, le texte est découpé en petits blocs (titre, puces), trois blocs écrits valent un paragraphe"
+    signature: "page native dont la seule zone est une capture couvrant ≥ 80 % de la page alors que le PDF a une couche de texte"
+    correctif_document: "relancer l'inventaire avec le correctif programme"
+    correctif_programme: "inventaire_pdf.zones_natives (fausse_table), figures_vectorielles"
+
   D26_lignes_de_diapositive_melangees:
-    constate: "2026-10-12 — « Présentation du cours MCCF 26-27 » diapo 4"
+    constate: "2026-10-12 — « Présentation du cours MCCF 26-27 », diapositive 4 : deux encadrés côte à côte, texte rendu « Les exemples donnés et les référer à PwC, mais représentent l'ensemble de la praticiens » — une ligne sur deux sautée et les deux encadrés mélangés. Le PDF exporté de PowerPoint coupe chaque encadré en un bloc par ligne, et la boîte d'une ligne déborde sur la suivante (interligne serré)"
     statut: corrige
-    corrige_le: "2026-10-12 — assemble_slides.fusionner_blocs, ordre_lecture"
-    signature: "texte de diapositive entrecoupé"
+    corrige_le: "2026-10-12 — assemble_slides.fusionner_blocs : l'écart vertical accepté va de -0,5 à +0,8 hauteur de ligne (un chevauchement n'est plus un refus) et, parmi les blocs qui suivent, c'est le plus proche qui est réuni — l'ancienne version sautait la ligne suivante et attrapait celle d'après. assemble_slides.ordre_lecture : deux zones côte à côte sont du même rang dès qu'elles se recouvrent verticalement pour moitié, et non plus seulement si elles commencent à la même hauteur à 15 pt près. Rappel : l'étape Agent Diapo (--lots-diapo) manquait dans SKILL.md, elle y est maintenant"
+    signature: "texte de diapositive dont les phrases sont entrecoupées, ou une ligne isolée en paragraphe à part après un encadré"
+    correctif_document: "relancer l'assemblage en mode diapositive avec le correctif programme"
+    correctif_programme: "assemble_slides.fusionner_blocs, ordre_lecture ; SKILL.md étape 2 bis"
+
   D27_numero_de_diapositive_laisse_dans_le_texte:
-    constate: "2026-10-13 — « CS 2026 Séance 09 Info et contrôle »"
+    constate: "2026-10-13 — « CS 2026 Séance 09 Info et contrôle » : le numéro de diapositive (coin inférieur droit d'un gabarit 4:3, y ≈ 0,88 de la hauteur) restait en fin de chaque diapositive de la note. L'inventaire le rejetait bien (14 rejets « numero_de_page »), mais le mode diapositive relit le texte natif de la page et sa règle de pied de page n'allait que jusqu'à 0,9 de la hauteur"
     statut: corrige
-    corrige_le: "2026-10-13 — assemble_slides.blocs_pdf"
-    signature: "nombre isolé à la fin d'une diapositive"
+    corrige_le: "2026-10-13 — assemble_slides.blocs_pdf : un bloc dont tout le texte est un nombre de 1 à 3 chiffres et qui commence au-delà de 0,84 de la hauteur est un numéro de diapositive, jamais du contenu. Non-régression : « Introduction à l'IA » (50 diapositives) et « Fusion - Théorie » (45) réassemblés à l'identique, à la date près"
+    signature: "ligne composée d'un seul nombre à la fin d'une diapositive dans la note"
+    correctif_document: "réassembler en mode diapositive avec le correctif programme"
+    correctif_programme: "assemble_slides.blocs_pdf"
+
   D28_rotation_180_inventee:
-    constate: "2026-10-19 — Picker et al. (scan de 41 pages)"
+    constate: "2026-10-19 — Picker et al., « Applying IFRS » (scan de 41 pages) : 16 unités sur 53 portaient rotation 180 alors que les pages étaient droites. Le programme les retournait, l'OCR tournait sur une page à l'envers et rendait un texte illisible (« SES Sissel urea ») plus un zonage en fragments ; 12 pages étaient en prime coupées en deux demi-pages à tort. Les sous-agents ont dû redresser les images eux-mêmes"
     statut: corrige
-    corrige_le: "2026-10-19 — inventaire_pdf.orientation, lisibilite"
-    signature: "unité scannée dont la confiance OCR médiane < 40"
+    corrige_le: "2026-10-19 — inventaire_pdf.orientation : l'OSD de Tesseract n'est plus cru sur parole. La rotation proposée n'est retenue que si elle rend le texte réellement plus lisible — comptage des mots d'au moins 3 lettres lus avec confiance ≥ 60 (fonction lisibilite), image droite contre image tournée, marge de 20 %. Vérifié : pages 4, 5 et 16 du chapitre ne sont plus retournées (41 unités au lieu de 53) ; une page retournée volontairement à 180° ou 90° est toujours détectée. Signal mesuré : confiance OCR médiane 60 à l'endroit contre 23 à l'envers"
+    signature: "unité scannée dont la confiance OCR médiane est inférieure à 40 (détecteur : controle_amont.py, motif ocr_illisible)"
+    correctif_document: "relancer l'inventaire avec le correctif programme"
+    correctif_programme: "inventaire_pdf.orientation, inventaire_pdf.lisibilite"
+
   D29_blocs_ocr_qui_se_chevauchent:
-    constate: "2026-10-19 — même document"
+    constate: "2026-10-19 — même document : sur un scan dégradé, l'analyse de mise en page de Tesseract (psm 1) rend des « paragraphes » qui se chevauchent et coupent les lignes en plein milieu. Le même passage arrivait deux fois, en morceaux, et les agents recevaient des découpes tronquées — 131 zones sur 361 marquées douteuses (36 %). Vérifié sur l'image de page : la marge droite est complète, la troncature venait des boîtes, pas du scan"
     statut: corrige
-    corrige_le: "2026-10-19 — inventaire_pdf.fusionner_zones_ocr"
-    signature: "plus de 2 paires de zones texte qui se recouvrent à 30 %"
+    corrige_le: "2026-10-19 — inventaire_pdf.fusionner_zones_ocr, appelée après separer_colonnes sur chaque unité scannée. Deux blocs sont réunis si leur intersection couvre la moitié du plus petit, ou s'ils sont deux morceaux des mêmes lignes posés côte à côte (recouvrement vertical ≥ 60 %, écart horizontal ≤ 2 interlignes — la gouttière d'une vraie mise en page à deux colonnes est bien plus large) ; le bloc réuni est relu en entier (psm 6). Mesuré : 49 → 33 zones (p22), 50 → 35 (p04), 30 → 26 (p16). Quelques bouts de lignes isolés subsistent sur les pages les plus abîmées"
+    signature: "unité scannée avec plus de 2 paires de zones texte qui se recouvrent à 30 %, ou plus de 2 fragments de moins de 4 mots collés à une zone voisine (détecteur : controle_amont.py)"
+    correctif_document: "relancer l'inventaire avec le correctif programme"
+    correctif_programme: "inventaire_pdf.fusionner_zones_ocr"
+
   D30_plan_secours_sur_un_verbe:
     detecteur: non
-    constate: "2026-10-19 — Picker ch. 7"
+    constate: "2026-10-19 — Picker ch. 7 : plan.py (secours mots-clés) a pris la liste des objectifs d'apprentissage pour un plan, parce qu'un objectif commence par le verbe « outline » (« outline and apply the definitions… ») ; candidat d'un seul intitulé, écarté à la main"
     statut: surveille
-    signature: "plan candidat issu du secours mot-clé dont la ligne dépasse 4 mots"
+    signature: "plan candidat issu du secours mot-clé dont la ligne déclenchante dépasse 4 mots, ou candidat d'un seul intitulé"
+    correctif_document: "retirer agent_plan_01 de lots/index.json : l'assemblage génère le plan"
+    correctif_programme: "plan.py : en secours, n'accepter qu'une ligne courte (≤ 4 mots) comme titre de plan et au moins 2 intitulés"
+
   D31_repetition_quadratique:
     detecteur: non
-    constate: "2026-10-19 — « IFRS 9 – Part A » (164 pages)"
+    constate: "2026-10-19 — « IFRS 9 – Part A » (PDF natif, 164 pages, 6 307 zones) : l'inventaire dépassait 30 minutes. Le repérage des en-têtes / pieds répétés comparait chaque zone de marge à toutes les autres avec SequenceMatcher.ratio(), très lent sur les longues notes de bas de page"
     statut: corrige
-    corrige_le: "2026-10-19 — inventaire_pdf (semblable)"
-    signature: "inventaire d'un long PDF natif qui ne se termine pas"
+    corrige_le: "2026-10-19 — inventaire_pdf (étape 2, semblable) : test des mots communs d'abord, puis real_quick_ratio() et quick_ratio() (bornes supérieures de ratio()) avant ratio() ; résultat identique par construction. Inventaire complet d'IFRS 9 Part A en quelques minutes"
+    signature: "inventaire d'un long PDF natif qui ne se termine pas, bloqué dans l'étape 2 (éléments répétés)"
+    correctif_document: "relancer l'inventaire avec le correctif programme"
+    correctif_programme: "inventaire_pdf.main (semblable)"
+
   D32_boucle_absorption_etiquettes:
     detecteur: non
-    constate: "2026-10-19 — « IFRS 9 – Part A » p68"
+    constate: "2026-10-19 — « IFRS 9 – Part A » p68 : boucle infinie dans zones_natives. La capture absorbait la ligne « continued... » (y1 = 1531,7), fusionner_boites tronquait la boîte par int() à 1531, la ligne ressortait des 95 % exigés et était réabsorbée à chaque tour"
     statut: corrige
-    corrige_le: "2026-10-19 — inventaire_pdf.zones_natives"
-    signature: "inventaire bloqué dans zones_natives"
+    corrige_le: "2026-10-19 — inventaire_pdf.zones_natives : boîtes arrondies vers l'extérieur (floor des bords gauche/haut, ceil des bords droit/bas) dans la boucle d'absorption des étiquettes ; p68 traitée (1 capture), écart d'un pixel au plus sur les autres captures"
+    signature: "inventaire bloqué dans zones_natives (boucle « while change and figures »)"
+    correctif_document: "relancer l'inventaire avec le correctif programme"
+    correctif_programme: "inventaire_pdf.zones_natives"
+
   D33_harmonisation_aplatit_hierarchie:
     detecteur: non
-    constate: "2026-10-19 — « IFRS 9 – Part A »"
+    constate: "2026-10-19 — « IFRS 9 – Part A » : titres tous en 11 pt gras (Chapter N, N.M, sous-titres sans numéro). harmoniser_niveaux (D6) prenait « Chapter 3 … » pour un titre sans numéro et alignait 62 titres sur le niveau des sections N.M ; « Chapter 3 Recognition and derecognition » et « 3.1 Initial recognition » se retrouvaient au même niveau et étaient fusionnés en un seul titre ; « Regular way purchase… » remontait au rang de section"
     statut: corrige
-    corrige_le: "2026-10-19 — assemble.profondeur_numero, harmoniser_niveaux"
-    signature: "titre contenant deux numérotations ou sous-titres au même niveau que les chapitres"
+    corrige_le: "2026-10-19 — assemble : (1) profondeur_numero reconnaît « Chapter/Chapitre/Part/Partie/Section N » comme profondeur 1 ; (2) un titre sans numéro que l'Agent Texte a placé plus bas que ses frères numérotés garde son niveau (sous-titre) — seul un titre sans numéro trop haut est aligné (cas Malmi & Brown inchangé, test synthétique) ; (3) à égalité de votes, le niveau le plus profond est retenu ; (4) un titre qui commence par une numérotation n'est jamais recollé au titre précédent comme « titre coupé ». IFRS 9 : 5 niveaux harmonisés au lieu de 62, hiérarchie Chapter / N.M / sous-titres rétablie. Non-régression sur les documents antérieurs non relancée (absents de cette session) : à surveiller"
+    signature: "titre de note contenant deux numérotations (« Chapter 3 … 3.1 … ») ou sous-titres sans numéro au même niveau que les chapitres"
+    correctif_document: "réassembler avec le correctif programme"
+    correctif_programme: "assemble.profondeur_numero, harmoniser_niveaux, fusion des titres coupés"
+
   D34_tableau_du_corps_aplati_en_lignes:
-    constate: "2026-10-19 — Picker et al. ch. 7"
+    constate: "2026-10-19 — Picker et al., « Applying IFRS » chapitre 7 : les écritures comptables (libellé / Dr ou Cr / montant) et les tableaux de texte du corps arrivaient en lignes de paragraphe les unes sous les autres, colonnes perdues. 33 blocs d'écritures et 8 larges tableaux concernés sur une seule note. Cause : le schéma de l'Agent Texte n'avait pas de rôle tableau — seul l'Agent Diapo (mode diapositive) disposait de `grille`. Les agents n'avaient donc aucun moyen de rendre un tableau du corps et aplatissaient les cellules"
     statut: corrige
-    corrige_le: "2026-10-19 — rôle grille ajouté à l'Agent Texte"
-    signature: "suite de lignes Dr/Cr ou cellules séparées par des barres hors tableau"
+    corrige_le: "2026-10-19 — rôle `grille` ajouté à l'Agent Texte (charte agents › agent_texte, champs `entete` et `lignes` en cellules de texte ; consigne agents/texte.md règle 10). assemble.grille_md rend le tableau Markdown ; garde-fou : sur une zone native, les mots des cellules doivent être exactement ceux du PDF (multiensemble, assemble.mots_nus), sinon la grille est refusée, la zone retombe en paragraphe et le refus est journalisé dans rapport.grilles_refusees — une grille issue d'une page scannée est comptée dans rapport.grilles_vision. valide_json : grille sans lignes, rangées inégales ou grille portant du texte sont des erreurs de lot. Non-régression : « Management control systems as a package » et « Séminaire de restructuration financière » réassemblés à l'identique, à la date près"
+    signature: "suite de lignes courtes du type « Libellé | Dr | 12 000 » ou cellules séparées par des barres verticales hors tableau Markdown (détecteur : controle.py, motif D34_tableau_aplati)"
+    correctif_document: "relancer les lots de l'Agent Texte concernés avec la consigne à jour, puis réassembler"
+    correctif_programme: "charte agents › agent_texte (rôle grille), agents/texte.md règle 10, assemble.grille_md, valide_json, controle.detecter_tableau_aplati"
+
   D35_ecriture_sans_relecture_de_la_reference:
-    constate: "2026-10-19 — correctif du rôle grille enregistré sans relecture"
+    constate: "2026-10-19 — correctif du rôle grille enregistré dans les 7 documents du projet (claude/skill/ et claude/Pipeline_conversion_Obsidian.md) avant toute relecture de la copie de référence. L'artifact a refusé la publication : il portait quatre défauts de plus (D30 à D33) et un inventaire_pdf.py plus récent, écrits par une autre conversation du même jour. project_write écrase sans vérifier : les documents du projet avaient déjà été remplacés par une base périmée. Il a fallu rebaser tout le skill, renuméroter le nouveau défaut en D34 et reconstruire à la main les lignes de pipeline des quatre défauts écrasés. La règle « relis d'abord les fichiers que tu changes » existait déjà dans SKILL.md, en une phrase de prose en fin de section — elle n'était pas une étape, elle n'a pas été appliquée"
     statut: corrige
-    corrige_le: "2026-10-19 — SKILL.md, section Maintenance du programme"
-    signature: "écriture project_write sans lecture Artifact"
+    corrige_le: "2026-10-19 — SKILL.md, section « Maintenance du programme » réécrite en procédure numérotée et ordonnée : relire la référence (Artifact read) → comparer par diff → rebaser sur la version publiée → renuméroter le défaut → refaire la non-régression sur la base rebasée → publier l'artifact → seulement ensuite project_write. Motif rendu explicite : l'artifact refuse une publication périmée, project_write écrase en silence, donc le projet s'écrit toujours en dernier. L'incident est consigné dans la section comme justification"
+    signature: "une écriture project_write sur claude/skill/ sans lecture Artifact de la référence dans le même tour ; ou un numéro de défaut déjà utilisé dans la charte publiée"
+    correctif_document: "sans objet (défaut de procédure, pas de conversion)"
+    correctif_programme: "SKILL.md, section Maintenance du programme (procédure en 7 étapes)"
+
   D36_conversion_lancee_sur_un_skill_perime:
-    constate: "2026-10-21 — trois supports « Accounting For Financial Instruments »"
+    constate: "2026-10-21 — trois supports « Accounting For Financial Instruments » (UNIL, 229 diapositives) convertis avec la copie locale de $SKILL au lieu de la relire d'abord. Le défaut D19 (colonne de numéros d'un sommaire collée à la colonne d'intitulés) est réapparu sur 21 diapositives, alors qu'une autre conversation l'avait corrigé la veille (apparier_numeros, 2026-10-20) et publié dans la copie de référence. Conséquences : diagnostic refait de zéro, correctif écrit en double, 14 sous-agents Diapo relancés pour rien, et un correctif maison moins bon que celui déjà publié (il n'appariait que des colonnes de même nombre de lignes). L'étape 1 de SKILL.md dit d'installer le skill depuis le projet ou la référence ; elle a été sautée parce que $SKILL existait déjà et paraissait à jour"
     statut: corrige
-    corrige_le: "2026-10-21 — SKILL.md étape 1"
-    signature: "$SKILL utilisé sans lecture du projet ni de l'artifact"
+    corrige_le: "2026-10-21 — SKILL.md étape 1 : l'installation depuis le projet ou la copie de référence est faite à chaque conversion, même si $SKILL existe déjà ; la copie locale n'est jamais présumée à jour. La procédure d'enregistrement (section Maintenance) valait pour l'écriture, pas pour le démarrage d'un travail : les deux sont désormais couvertes. Correctif maison abandonné au profit de apparier_numeros (version publiée), vérifié sur les trois supports : sommaires rendus en liste numérotée, plan de la partie 1 reconnu (4 parties)"
+    signature: "défaut déjà corrigé dans la copie de référence qui réapparaît dans une conversion ; ou $SKILL utilisé sans lecture du projet ni de l'artifact dans la même conversation"
+    correctif_document: "adopter la version publiée du script et réassembler"
+    correctif_programme: "SKILL.md étape 1 (réinstaller à chaque conversion)"
+
   D37_phrase_coupee_par_le_retour_a_la_ligne:
-    constate: "2026-11-10 — trois supports « Théorie »"
+    constate: "2026-11-10 — trois supports « Théorie » (Transformation, Transfert de patrimoine, Fondation). La diapositive imprime une phrase sur deux lignes ; l'Agent Images recopie le retour à la ligne dans sa transcription, et l'assemblage en fait une puce tronquée (« …sans que les règles de formes propres au ») suivie d'un fragment orphelin posé en paragraphe (« transfert individuel de chacun de ces éléments patrimoniaux ne doivent être respectées. »). Le texte reste complet mais la lecture est cassée et la puce ne porte plus sa fin. Six occurrences au total : une dans Transfert de patrimoine signalée par Vincent, cinq autres trouvées seulement après l'écriture du détecteur (dont quatre dans Fondation, jamais signalées)"
     statut: corrige
-    corrige_le: "2026-11-10 — agents/images.md règle 4 et controle.py"
-    signature: "puce finissant sans point suivie d'une ligne commençant par une minuscule"
+    corrige_le: "2026-11-10 — consigne Agent Images règle 4 : la transcription suit les phrases, pas la mise en page ; un retour à la ligne de la source au milieu d'une phrase n'est pas recopié, seul un vrai changement de puce ou de paragraphe en produit un. Détecteur ajouté à controle.py (detecter_phrase_coupee, motif D37_phrase_coupee) : ligne de prose finissant sans ponctuation forte suivie, après une ligne vide, d'une ligne commençant par une minuscule ou une conjonction, hors entête YAML, tableaux et callouts. Vérifié sur les trois notes : 6 alertes avant recollage, 0 après, aucune fausse alerte sur l'entête ni sur les tableaux"
+    signature: "puce ou ligne de texte finissant sans point, suivie d'une ligne vide puis d'une ligne qui commence par une minuscule ou par « et / ou / que / qui / dont » (détecteur : controle.py, motif D37_phrase_coupee)"
+    correctif_document: "recoller les deux lignes en une seule puce et supprimer la ligne vide"
+    correctif_programme: "agents/images.md règle 4 et scripts/controle.py (detecter_phrase_coupee)"
+
   D38_mot_mal_lu_ecrit_avec_assurance:
-    constate: "2026-11-10 — support « Théorie - Transformation »"
+    constate: "2026-11-10 — support « Théorie - Transformation », organigramme de la LFus : l'Agent Images a transcrit « Scission à des sns de reprise » et « Scission à des sns de fonder de nouvelles sociétés ». « sns » n'est pas un mot : la figure imprime « fins ». La figure n'a aucune couche de texte dans le PDF, donc rien ne contredisait la lecture ; le même organigramme était transcrit « fins » dans le support Transfert de patrimoine, ce qui a révélé l'écart. Un mot inventé passé en transcription est pire qu'un `?` : il se lit comme une donnée du cours"
     statut: corrige
-    corrige_le: "2026-11-10 — agents/images.md règle 9"
-    signature: "groupe de lettres sans voyelle ou absent de la langue de la figure"
+    corrige_le: "2026-11-10 — consigne Agent Images, nouvelle règle 9 : un groupe de lettres qui n'est pas un mot de la langue de la figure est une lecture ratée, pas une donnée ; il faut relire la zone agrandie et, si le doute persiste, écrire le mot suivi de `?` plutôt que de livrer une forme inventée. Les deux libellés corrigés en « fins » après lecture d'un agrandissement x3 de la zone (rotation +90°, recadrage (820,680)-(1060,1100) de p02.png)"
+    signature: "dans une transcription ou un texte_figure, un groupe de lettres sans voyelle ou absent de la langue de la figure (« sns », « frme », « cptes »)"
+    correctif_document: "relire la zone agrandie et corriger le libellé, ou le marquer `?`"
+    correctif_programme: "agents/images.md règle 9"
