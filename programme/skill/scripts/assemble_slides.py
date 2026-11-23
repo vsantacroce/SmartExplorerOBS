@@ -28,12 +28,14 @@ import re
 import shutil
 import sys
 import zipfile
+from collections import Counter
 
 import yaml
 from PIL import Image
 
 ICI = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, ICI)
+import assemble  # noqa: E402
 from assemble import PUCES, SYMBOLES, callout, charger  # noqa: E402
 
 LARGEUR_PNG = 1600
@@ -509,21 +511,10 @@ def ids_blocs(d):
 
 
 def besoin_structure(d):
-    """Diapositive à mise en page non linéaire : au moins deux blocs côte à côte (même hauteur, à 15 pt près,
-    sans recouvrement horizontal), ou un bloc de 3 caractères au plus (numéro d'étape, de cercle)."""
-    if d["u"].get("scannee") or len(d["blocs"]) < 3:
-        return False
-    w, h = d["dims"]
-    blocs = [b for b in d["blocs"] if b["md"].strip()]
-    if any(len(re.sub(r"[\s*]", "", b["md"])) <= 3 and not b["titre"] for b in blocs):
-        return True
-    for a in blocs:
-        for b in blocs:
-            if a is b or a["titre"] or b["titre"]:
-                continue
-            if abs(a["bbox"][1] - b["bbox"][1]) <= 0.03 * h and (a["bbox"][2] <= b["bbox"][0] or b["bbox"][2] <= a["bbox"][0]):
-                return True
-    return False
+    """Diapositive envoyée à l'Agent Diapo : toute diapositive native (ni scannée, ni masquée) d'au moins deux blocs.
+    Au-delà des mises en page non linéaires (blocs côte à côte, numéros d'étape), l'agent y repère aussi les
+    formules et les notions définies (chantier 2A)."""
+    return not d["u"].get("scannee") and not d["u"].get("masquee") and len(d["blocs"]) >= 2
 
 
 def lots_diapo(travail, source, chemin_charte):
@@ -599,9 +590,20 @@ def cellule(ids, blocs):
     return t.replace("|", "\\|")
 
 
-def rendu_structure(elements, blocs):
-    """Éléments de l'Agent Diapo → (titre, [paragraphes Markdown], [blocs retirés])."""
-    titre, sortie, retires = None, [], []
+def paragraphe(ids, blocs):
+    """Blocs d'un même texte, dans l'ordre, mots inchangés : sur une ligne s'ils sont simples, sinon un par ligne."""
+    mds = [blocs[i]["md"] for i in ids]
+    simples = all("\n" not in m and not m.lstrip().startswith("- ") for m in mds)
+    return " ".join(m.strip() for m in mds) if simples else "\n".join(mds)
+
+
+def rendu_structure(elements, blocs, formules=None, titre_diapo="", uid=""):
+    """Éléments de l'Agent Diapo → (titre, [paragraphes Markdown], [blocs retirés], [formules]).
+    `formules` : sorties de l'Agent Formules par identifiant `<uid>-fNN` (rang de l'élément `formule` dans la
+    diapositive). Une formule acceptée devient un encadré `[!success]` (LaTeX seul) ; refusée ou sans sortie,
+    ses blocs sont rendus comme un `paragraphe`. Une notion (`concept`) entoure son texte d'un encadré `[!info]`."""
+    titre, sortie, retires, infos = None, [], [], []
+    texte_diapo = "\n".join([titre_diapo or ""] + [b["md"] for b in blocs.values()])
     for e in elements:
         r = e["role"]
         if r == "titre":
@@ -609,9 +611,22 @@ def rendu_structure(elements, blocs):
         elif r == "retirer":
             retires += [{"bloc": i, "texte": blocs[i]["md"], "raison": e.get("raison")} for i in e["blocs"]]
         elif r in ("sous_titre", "paragraphe"):
-            mds = [blocs[i]["md"] for i in e["blocs"]]
-            simples = all("\n" not in m and not m.lstrip().startswith("- ") for m in mds)
-            sortie.append(" ".join(m.strip() for m in mds) if simples else "\n".join(mds))
+            sortie.append(paragraphe(e["blocs"], blocs))
+        elif r == "concept":
+            nom = assemble.nom_verifie(e.get("nom"), texte_diapo, "Concept")
+            sortie.append(callout("info", nom, paragraphe(e["blocs"], blocs)))
+        elif r == "formule":
+            fid = f"{uid}-f{len(infos) + 1:02d}"
+            f = (formules or {}).get(fid)
+            origine = "\n".join(blocs[i]["md"] for i in e["blocs"])
+            nom = assemble.nom_verifie(f.get("nom") if isinstance(f, dict) else None, texte_diapo, "Formule")
+            encadre, raison = assemble.encadre_formule(nom, f, origine)
+            infos.append({"id": fid, "blocs": list(e["blocs"]), "accepte": encadre is not None, "raison": raison,
+                          "nom": nom, "texte_origine": origine})
+            if encadre is not None:
+                sortie.append(encadre)
+            elif e["blocs"]:
+                sortie.append(paragraphe(e["blocs"], blocs))
         elif r == "liste":
             # un item = tête (blocs d'une ligne) + sous-points (puces des blocs à plusieurs lignes), mots inchangés
             lignes = []
@@ -638,20 +653,38 @@ def rendu_structure(elements, blocs):
                 l = l + [[]] * (n - len(l))
                 t.append("| " + " | ".join(cellule(c, blocs) for c in l) + " |")
             sortie.append("\n".join(t))
-    return titre, sortie, retires
+    return titre, sortie, retires, infos
 
 
 def mots_md(t):
     return sorted(re.findall(r"[^\W_]+", re.sub(r"<br>|\*\*", " ", t).lower()))
 
 
-def appliquer_structure(diapos, sorties, travail):
+ENCADRE = re.compile(r"^> \[![\w-]+\]")
+LIGNE_AJOUTEE = re.compile(r"^>\s*(\$\$.*\$\$|\$.*\$|!\[\[.*\]\])\s*$")
+
+
+def texte_du_rendu(c):
+    """Texte d'origine d'un paragraphe du rendu : pour un encadré ajouté (notion, formule), sans sa ligne de titre,
+    sans les lignes LaTeX ou de capture et sans le préfixe `>` ; tout autre paragraphe est rendu tel quel."""
+    if not ENCADRE.match(c):
+        return c
+    return "\n".join(re.sub(r"^>\s?", "", l) for l in c.split("\n")[1:] if not LIGNE_AJOUTEE.match(l))
+
+
+def mots_du_rendu(corps):
+    """Mots (multiensemble) du texte d'origine présent dans le rendu, découpés comme dans `mots_md`."""
+    return Counter(mots_md(" ".join(texte_du_rendu(c) for c in corps)))
+
+
+def appliquer_structure(diapos, sorties, travail, formules=None):
     """Remplace l'ordre du script par la structure de l'Agent Diapo quand elle est valable :
-    mêmes blocs que le lot, chacun une fois, et mêmes mots (multiensemble) que les blocs non retirés."""
+    mêmes blocs que le lot, chacun une fois, et mêmes mots (multiensemble) que les blocs non retirés.
+    Les blocs d'une formule acceptée (remplacés par son LaTeX) sortent des deux côtés de la comparaison."""
     lots = {}
     for d in glob.glob(os.path.join(travail, "lots", "agent_diapo_*", "lot.json")):
-        lot = json.load(open(d, encoding="utf-8"))
-        lots.update(lot["blocs"])
+        with open(d, encoding="utf-8") as f:
+            lots.update(json.load(f)["blocs"])
     journal = []
     for d in diapos:
         uid = d["u"]["id"]
@@ -669,9 +702,10 @@ def appliquer_structure(diapos, sorties, travail):
         if sorted(utilises) != sorted(blocs):
             journal.append({"diapo": uid, "statut": "ignoree", "raison": "blocs manquants ou en double"})
             continue
-        titre, corps, retires = rendu_structure(r["elements"], blocs)
-        attendu = mots_md(" ".join(b["md"] for i, b in blocs.items() if i not in {x["bloc"] for x in retires}))
-        obtenu = mots_md(" ".join(corps) + " " + (titre or ""))
+        titre, corps, retires, infos = rendu_structure(r["elements"], blocs, formules, d["titre"], uid)
+        hors = {x["bloc"] for x in retires} | {i for f in infos if f["accepte"] for i in f["blocs"]}
+        attendu = Counter(mots_md(" ".join(b["md"] for i, b in blocs.items() if i not in hors)))
+        obtenu = mots_du_rendu(corps) + Counter(mots_md(titre or ""))
         if attendu != obtenu:
             journal.append({"diapo": uid, "statut": "ignoree", "raison": "mots différents après structure"})
             continue
@@ -680,13 +714,16 @@ def appliquer_structure(diapos, sorties, travail):
             titre = d["titre"]
             if tb is not None:
                 corps = [c for c in corps if c.strip() != tb["md"].strip()]
-        d["titre"], d["corps"] = titre, corps
-        lignes_txt = [re.sub(r"^\s*-\s*|\*\*", "", l).strip() for c in corps for l in c.split("\n")
+        d["titre"], d["corps"], d["formules"] = titre, corps, infos
+        lignes_txt = [re.sub(r"^\s*-\s*|\*\*", "", l).strip() for c in corps for l in texte_du_rendu(c).split("\n")
                       if l.strip() and not l.startswith("|")]
         d["listes"] = [lignes_txt] if len(lignes_txt) >= 2 else []
         journal.append({"diapo": uid, "statut": "structuree", "retires": retires})
+        if infos:
+            journal[-1]["formules"] = infos
     if journal:
-        json.dump(journal, open(os.path.join(travail, "structure_diapos.json"), "w", encoding="utf-8"), ensure_ascii=False, indent=1)
+        with open(os.path.join(travail, "structure_diapos.json"), "w", encoding="utf-8") as f:
+            json.dump(journal, f, ensure_ascii=False, indent=1)
     return journal
 
 

@@ -212,6 +212,169 @@ verif("nom de plus de 80 caractères refusé", erreurs(remplacer(ok2, 2, {"role"
 verif("bloc oublié toujours refusé", erreurs({"zones": [{"zone": "p19", "elements": [{"role": "formule", "blocs": ["b02"]}]}]}) != [])
 verif("bloc en double refusé", erreurs(remplacer(ok2, 2, {"role": "concept", "blocs": ["b04", "b02"]})) != [])
 
+# ───────── Tâche 3 : Agent Diapo sur toutes les diapositives natives ; notions ; garde-fou des mots ─────────
+# Forme réelle : `rendu_structure` reçoit les blocs de `ids_blocs(d)` (identifiant → {"md", "titre", "taille", "bbox"}),
+# et `besoin_structure` lit « scannée » / « masquée » dans d["u"] ; le brief donnait des textes nus et d["scannee"].
+import copy, shutil
+from collections import Counter
+import assemble_slides
+def B(md, titre=False, y=0):
+    return {"md": md, "titre": titre, "taille": 20 if titre else 10, "bbox": [0, y, 100, y + 10]}
+TX = {"b01": "LE PLAN (CYCLE) DE RENTABILITE", "b02": "**ROCE** : Bénéfice d'exploitation / Capitaux utilisés",
+      "b03": "ROE =", "b04": "Net Income", "b05": "--------", "b06": "Sales"}
+blocs = {k: B(v, k == "b01", 10 * n) for n, (k, v) in enumerate(TX.items())}
+els = [{"role": "titre", "blocs": ["b01"]}, {"role": "concept", "blocs": ["b02"], "nom": "ROCE"},
+       {"role": "formule", "blocs": ["b03", "b04", "b05", "b06"]}]
+rs = assemble_slides.rendu_structure(els, blocs)
+verif("rendu_structure : quatre valeurs", len(rs) == 4)
+titre, corps, ret, finfo = rs if len(rs) == 4 else (None, [], [], [])
+verif("notion en encadré bleu, texte intact", bool(corps) and corps[0] == "> [!info] ROCE\n> **ROCE** : Bénéfice d'exploitation / Capitaux utilisés", corps)
+verif("formule sans sortie d'agent : texte mot pour mot, aucun encadré vert",
+      not any("[!success]" in c for c in corps) and corps[1:] == ["ROE = Net Income -------- Sales"], corps)
+verif("formule sans sortie : rendu identique à un paragraphe",
+      corps[1:] == assemble_slides.rendu_structure(els[:2] + [dict(els[2], role="paragraphe")], blocs)[1][1:])
+verif("formule sans sortie : signalée refusée", len(finfo) == 1 and finfo[0]["accepte"] is False and finfo[0]["blocs"] == ["b03", "b04", "b05", "b06"]
+      and finfo[0]["texte_origine"] == "ROE =\nNet Income\n--------\nSales" and finfo[0]["nom"] == "Formule", finfo)
+r4 = assemble_slides.rendu_structure(els, blocs, uid="p19")
+verif("identifiant de formule <uid>-fNN", r4[3][0]["id"] == "p19-f01", r4[3])
+els2 = copy.deepcopy(els)
+els2[1]["nom"] = "Rentabilité économique"            # absent de la diapositive
+verif("nom inventé → Concept", assemble_slides.rendu_structure(els2, blocs)[1][0].startswith("> [!info] Concept\n"))
+els3 = copy.deepcopy(els)
+els3[1]["nom"] = "Le plan"                           # présent dans le titre seulement
+verif("nom pris dans le titre de la diapositive", assemble_slides.rendu_structure(els3, blocs)[1][0].startswith("> [!info] Le plan\n"))
+verif("nom pris dans titre_diapo", assemble_slides.rendu_structure(
+    [dict(els2[1], nom="Cycle de vie")], blocs, titre_diapo="Cycle de vie")[1][0].startswith("> [!info] Cycle de vie\n"))
+FX = {"p19-f01": {"lisible": True, "latex": r"ROE = \frac{\text{Net Income}}{\text{Sales}}", "affichage": "bloc", "nom": "Le plan (cycle) de rentabilite"}}
+t5, c5, _, f5 = assemble_slides.rendu_structure(els, blocs, FX, uid="p19")
+verif("formule acceptée : encadré LaTeX seul à la place des blocs",
+      c5[1:] == ["> [!success] Le plan (cycle) de rentabilite\n" + r"> $$ROE = \frac{\text{Net Income}}{\text{Sales}}$$"], c5)
+verif("formule acceptée : signalée", f5[0]["accepte"] is True and f5[0]["raison"] == "" and f5[0]["nom"] == "Le plan (cycle) de rentabilite", f5)
+FY = {"p19-f01": dict(FX["p19-f01"], latex=r"ROE = \frac{\text{Net Profit}}{\text{Sales}}", nom="Formule de DuPont")}
+t6, c6, _, f6 = assemble_slides.rendu_structure(els, blocs, FY, uid="p19")
+verif("formule refusée : blocs mot pour mot, sans encadré", c6 == corps and f6[0]["accepte"] is False and "Profit" in f6[0]["raison"], (c6, f6))
+verif("formule refusée : nom inventé → Formule", f6[0]["nom"] == "Formule")
+verif("formule : sortie d'agent invalide sans erreur", assemble_slides.rendu_structure(els, blocs, {"p19-f01": "abc"}, uid="p19")[1] == corps)
+els7 = els + [{"role": "formule", "blocs": []}]
+verif("deuxième formule : f02", [x["id"] for x in assemble_slides.rendu_structure(els7, blocs, uid="p3")[3]] == ["p3-f01", "p3-f02"])
+verif("mots du rendu sans les lignes ajoutées", assemble_slides.mots_du_rendu(["> [!success] Mon nom\n> $$a = b$$", "> [!info] N\n> ROE = x"])
+      == assemble_slides.mots_du_rendu(["ROE = x"]))
+verif("mots du rendu : capture et LaTeX en ligne retirés", assemble_slides.mots_du_rendu(["> [!success] F\n> ![[c.png]]\n> $x = 2$"]) == Counter())
+verif("mots du rendu : même découpage que le garde-fou", assemble_slides.mots_du_rendu(["**Net** income<br>Sales_x", "| a | b |"])
+      == Counter(assemble_slides.mots_md("**Net** income<br>Sales_x | a | b |")))
+verif("mots du rendu : texte hors encadré compté tel quel", assemble_slides.mots_du_rendu(["> $5 cash $"]) == Counter(["5", "cash"]))
+def D(n, **u):
+    return {"u": dict({"id": "p1"}, **u), "blocs": [B("T", True)] + [B(f"x{i}", y=20 * (i + 1)) for i in range(n - 1)], "dims": (100, 100)}
+verif("diapositive linéaire à 2 blocs envoyée à l'agent", assemble_slides.besoin_structure(D(2, scannee=False)))
+verif("diapositive à 1 bloc non envoyée", not assemble_slides.besoin_structure(D(1)))
+verif("diapositive scannée non envoyée", not assemble_slides.besoin_structure(D(4, scannee=True)))
+verif("diapositive masquée non envoyée", not assemble_slides.besoin_structure(D(4, masquee=True)))
+
+# appliquer_structure : lot écrit à la main
+def diapo(uid, textes):
+    bl = [B(t, i == 0, 10 * i) for i, t in enumerate(textes)]
+    return {"u": {"id": uid, "page": 1}, "titre": textes[0], "corps": [b["md"] for b in bl[1:]], "blocs": bl,
+            "listes": [], "dims": (100, 100)}
+def appliquer(ds, sorties, formules=None):
+    tr = tempfile.mkdtemp()
+    try:
+        os.makedirs(os.path.join(tr, "lots", "agent_diapo_01"))
+        with open(os.path.join(tr, "lots", "agent_diapo_01", "lot.json"), "w", encoding="utf-8") as f:
+            json.dump({"agent": "agent_diapo", "zones": [d["u"]["id"] for d in ds],
+                       "blocs": {d["u"]["id"]: [b["md"] for b in d["blocs"]] for d in ds}}, f, ensure_ascii=False)
+        if formules is None:
+            j = assemble_slides.appliquer_structure(ds, sorties, tr)
+        else:
+            j = assemble_slides.appliquer_structure(ds, sorties, tr, formules)
+        chemin, fichier = os.path.join(tr, "structure_diapos.json"), None
+        if os.path.exists(chemin):
+            with open(chemin, encoding="utf-8") as f:
+                fichier = json.load(f)
+        return j, fichier
+    finally:
+        shutil.rmtree(tr)
+# Review Focus 1 : sans formule ni notion, même texte qu'avant (attendu vérifié sur le code d'avant la tâche 3)
+dA = diapo("p2", ["Titre", "Intro", "Étape 1", "**Coûts**", "- a\n- b", "Source : X"])
+elA = [{"role": "titre", "blocs": ["b01"]}, {"role": "paragraphe", "blocs": ["b02"]},
+       {"role": "liste", "items": [["b03"], ["b04", "b05"]]}, {"role": "sous_titre", "blocs": ["b06"]}]
+jA, _ = appliquer([dA], {"p2": {"elements": elA}})
+verif("sans formule ni notion : texte inchangé", dA["titre"] == "Titre" and dA["corps"] == ["Intro", "- Étape 1\n- **Coûts**\n  - a\n  - b", "Source : X"]
+      and dA["listes"] == [["Intro", "Étape 1", "Coûts", "a", "b", "Source : X"]]
+      and jA == [{"diapo": "p2", "statut": "structuree", "retires": []}], (dA["corps"], dA["listes"], jA))
+# Review Focus 5 : le garde-fou rejette une structure qui fait disparaître un mot (ligne `$…$` d'un bloc mise dans un encadré)
+dB = diapo("p3", ["Titre", "$ROE$", "Texte"])
+corpsB = list(dB["corps"])
+jB, fB = appliquer([dB], {"p3": {"elements": [{"role": "titre", "blocs": ["b01"]}, {"role": "concept", "blocs": ["b02"], "nom": None},
+                                             {"role": "paragraphe", "blocs": ["b03"]}]}})
+verif("garde-fou : mot perdu → rendu linéaire gardé", dB["corps"] == corpsB and dB["titre"] == "Titre", dB)
+verif("garde-fou : rejet journalisé", fB == [{"diapo": "p3", "statut": "ignoree", "raison": "mots différents après structure"}], fB)
+# formule acceptée : ses mots sortent des deux côtés ; le reste est toujours comparé
+dC = diapo("p19", list(TX.values()))
+jC, _ = appliquer([dC], {"p19": {"elements": els}}, FX)
+verif("formule acceptée : structure appliquée", jC and jC[0]["statut"] == "structuree" and dC["corps"] == [corps[0]] + c5[1:], (jC, dC["corps"]))
+verif("formule acceptée : informations gardées sur la diapositive", [x["id"] for x in dC.get("formules", [])] == ["p19-f01"] and dC["formules"][0]["accepte"])
+verif("listes de plan : ni titre d'encadré ni LaTeX", dC["listes"] == [], dC["listes"])
+dD = diapo("p19", list(TX.values()))
+jD, _ = appliquer([dD], {"p19": {"elements": els}}, FY)
+verif("formules toutes refusées : rendu des paragraphes", dD["corps"] == corps and jD[0]["statut"] == "structuree", dD["corps"])
+verif("listes de plan : texte de la notion sans le préfixe d'encadré",
+      dD["listes"] == [["ROCE : Bénéfice d'exploitation / Capitaux utilisés", "ROE = Net Income -------- Sales"]], dD["listes"])
+dE = diapo("p19", list(TX.values()))
+dP = diapo("p19", list(TX.values()))
+appliquer([dE], {"p19": {"elements": [els[0], {"role": "paragraphe", "blocs": ["b02"]}, els[2]]}})
+appliquer([dP], {"p19": {"elements": [els[0], {"role": "paragraphe", "blocs": ["b02"]}, dict(els[2], role="paragraphe")]}})
+verif("formule sans sortie = paragraphe (titre, corps, listes)", (dE["titre"], dE["corps"], dE["listes"]) == (dP["titre"], dP["corps"], dP["listes"]))
+dF = diapo("p19", list(TX.values()))
+jF, fF = appliquer([dF], {"p19": {"elements": [els[0], {"role": "concept", "blocs": ["b02"], "nom": "ROCE"},
+                                               {"role": "formule", "blocs": ["b03", "b04", "b05"]}, {"role": "retirer", "blocs": ["b06"], "raison": "x"}]}},
+                   {"p19-f01": {"lisible": True, "latex": r"ROE = \text{Net Income}", "affichage": "bloc"}})
+verif("formule acceptée et bloc retiré : garde-fou passé", jF[0]["statut"] == "structuree" and dF["corps"][1].startswith("> [!success] Formule"), (jF, dF["corps"]))
+dG = diapo("p19", list(TX.values()))
+jG, _ = appliquer([dG], {"p19": {"elements": [els[0], {"role": "concept", "blocs": ["b02", "b06"], "nom": "ROCE"},
+                                               {"role": "formule", "blocs": ["b03", "b04", "b05"]}]}},
+                   {"p19-f01": {"lisible": True, "latex": r"ROE = \text{Net Income}", "affichage": "bloc"}})
+verif("formule acceptée : le reste du texte toujours comparé", jG[0]["statut"] == "structuree" and "Sales" in dG["corps"][0], dG["corps"])
+
+# vrai support : toutes les diapositives natives à 2 blocs ou plus vont à l'Agent Diapo
+PDF = os.path.join(ICI, "pdf_reels", "cs_seance10.pdf")
+if os.path.exists(PDF):
+    import subprocess
+    tr = tempfile.mkdtemp()
+    try:
+        subprocess.run([sys.executable, os.path.join(ICI, "..", "programme", "skill", "scripts", "inventaire_pdf.py"), PDF, tr],
+                       check=True, stdout=subprocess.DEVNULL)
+        with open(os.path.join(tr, "inventaire.json"), encoding="utf-8") as f:
+            inv = json.load(f)
+        with open(os.path.join(tr, "rejets.json"), encoding="utf-8") as f:
+            rej = json.load(f)
+        so = {"agent_texte": {}, "agent_images": {}}               # aucune sortie d'agent (comme `charger` sans lot)
+        ds, _, doc = assemble_slides.contenu_diapos(inv, rej, so, PDF, False)
+        doc.close()
+        avant = [(d["titre"], list(d["corps"])) for d in ds]
+        verif("réel : 29 diapositives, toutes envoyées à l'Agent Diapo (13 avant)", len(ds) == 29 and sum(map(assemble_slides.besoin_structure, ds)) == 29,
+              [d["u"]["page"] for d in ds if not assemble_slides.besoin_structure(d)])
+        verif("réel : sans sortie d'Agent Diapo, texte inchangé", assemble_slides.appliquer_structure(ds, {}, tr) == []
+              and [(d["titre"], d["corps"]) for d in ds] == avant)
+        ecarts = []
+        for d in ds:
+            ib = assemble_slides.ids_blocs(d)
+            t = next((i for i, b in ib.items() if b["titre"]), None)
+            def structure(role):
+                return [{"role": "titre", "blocs": [t]}] * bool(t) + [{"role": role, "blocs": [i]} for i in ib if i != t]
+            dF_, dN_, dP_ = copy.deepcopy(d), copy.deepcopy(d), copy.deepcopy(d)
+            appliquer([dF_], {d["u"]["id"]: {"elements": structure("formule")}})
+            appliquer([dN_], {d["u"]["id"]: {"elements": structure("concept")}})
+            appliquer([dP_], {d["u"]["id"]: {"elements": structure("paragraphe")}})
+            if (dF_["titre"], dF_["corps"], dF_["listes"]) != (dP_["titre"], dP_["corps"], dP_["listes"]):
+                ecarts.append((d["u"]["page"], "formule"))
+            if len(ib) > 1 + bool(t) and not any(c.startswith("> [!info]") for c in dN_["corps"]):
+                ecarts.append((d["u"]["page"], "concept rejeté"))
+        verif("réel : formules sans sortie = paragraphes ; notions acceptées par le garde-fou", ecarts == [], ecarts)
+    finally:
+        shutil.rmtree(tr, ignore_errors=True)
+else:
+    print("(cs_seance10.pdf absent : essais réels de la tâche 3 sautés)")
+
 ok = sum(1 for _, c in res if c)
 print(f"\nOK {ok}/{len(res)}")
 sys.exit(0 if ok == len(res) else 1)
