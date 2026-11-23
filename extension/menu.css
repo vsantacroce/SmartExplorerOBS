@@ -60,3 +60,9 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 4px
 .a-envoyer li button, .ressemblances button { padding: 2px 8px; font-size: 12px; }
 .ressemblance { margin-top: 6px; font-size: 12px; }
 .ressemblance .ligne { margin-bottom: 2px; }
+
+.resume-bloc { margin: 6px 0; }
+.resume-bloc .question, .resume-bloc .idee { font-size: 12px; margin: 2px 0; }
+.resume-bloc .champs-resume { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; }
+.resume-bloc .champs-resume .large { grid-column: 1 / -1; }
+.resume-bloc .err { color: #b3261e; }
