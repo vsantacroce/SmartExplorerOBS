@@ -160,11 +160,18 @@ def livrer_web(travail, livraison):
         (shutil.copytree if os.path.isdir(s) else shutil.copy2)(s, os.path.join(livraison, nom))
 
 
-def main(ident):
+def main(ident, essai=None):
+    """essai : jeton écrit dans la fiche par le relais au lancement. Un processus dont le jeton n'est plus
+    celui de la fiche (relance faite entre-temps) n'écrit rien. Sans jeton (anciens lancements) : comme avant."""
     cfg = commun.charger_config()
     fiche = commun.lire_fiche(cfg, ident)
+    if (essai and fiche.get("essai") != essai) or fiche.get("etat") != "recu":
+        commun.journal(cfg, "conversions", f"{ident}\tlancement ignoré\tessai {essai} ; fiche {fiche.get('etat')}, "
+                                           f"essai {fiche.get('essai')}")
+        return
     debut = time.time()
-    fiche.update(etat="en_conversion", debut_conversion=commun.maintenant(), pid=os.getpid())
+    fiche.update(etat="en_conversion", debut_conversion=commun.maintenant(), pid=os.getpid(),
+                 pid_cree=commun.creation_processus())
     commun.ecrire_fiche(cfg, fiche)
 
     base = commun.dossier(cfg, ident)
@@ -204,12 +211,19 @@ def main(ident):
     # Pendant la conversion, la fiche a pu changer (squelette placé, signalement) : on la relit
     # et on n'y écrit que les champs de la conversion.
     actuelle = commun.lire_fiche(cfg, ident)
+    if actuelle.get("essai") != essai:          # relancée entre-temps : la fiche appartient à l'autre essai
+        commun.journal(cfg, "conversions", f"{ident}\tessai périmé\t{essai} (fiche : {actuelle.get('essai')}), "
+                                           f"résultat {fiche['etat']} non enregistré")
+        return
     for cle in ("etat", "termine_le", "resume", "nom_propose", "alertes", "a_verifier", "mesures", "erreur", "debut_conversion"):
         if cle in fiche:
             actuelle[cle] = fiche[cle]
+    if fiche["etat"] == "prete":                # réussite : plus d'erreur ni d'interruption d'un essai précédent
+        actuelle.pop("erreur", None)
+        actuelle.pop("interrompue_le", None)
     commun.ecrire_fiche(cfg, actuelle)
     commun.ajouter_suivi(cfg, actuelle)
 
 
 if __name__ == "__main__":
-    main(sys.argv[1])
+    main(sys.argv[1], sys.argv[2] if len(sys.argv) > 2 else None)
