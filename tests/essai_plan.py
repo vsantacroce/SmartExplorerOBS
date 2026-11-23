@@ -164,6 +164,36 @@ fold["ressources"]["106"]["etat"] = {"recu": ["20261123-100000-a004"], "place": 
 mdf = carte.rendre(fold, bilan, CFG)
 verif("dossier : fichiers reçu / non reçu", "reçue, pas encore placée\n  - [x] a.pdf\n  - [ ] b.pdf" in mdf, mdf[mdf.find("Case Guidelines"):][:150])
 
+# Placer : remplacement borné des notes générées
+import placer
+nom = "Moodle — MAS1_IA.md"
+chem = placer.placer_genere(CFG, "MAS1_IA", {nom: md})
+dest = os.path.join(VAULT, "SmartExplorer", "Plan", nom)
+verif("note générée écrite", chem == ["SmartExplorer\\Plan\\" + nom] and open(dest, encoding="utf-8").read() == md, chem)
+md2 = md.replace("**1 à envoyer**", "**0 à envoyer**")
+placer.placer_genere(CFG, "MAS1_IA", {nom: md2})
+verif("remplacement de la note générée", "**0 à envoyer**" in open(dest, encoding="utf-8").read())
+verif("fichier d'attente retiré", not os.path.exists(os.path.join(ARRIVEE, "cours", "MAS1_IA", "_a_placer", nom)))
+verif("journal places", "plan\tMAS1_IA\t" + nom in open(os.path.join(ARRIVEE, "journal", "places.log"), encoding="utf-8").read())
+for cas, args in {"cours inconnu": ("Inventé", {nom: md}), "nom non autorisé": ("MAS1_IA", {"Autre.md": md}),
+                  "contenu sans type": ("MAS1_IA", {nom: "# bonjour"}), "rien à placer": ("MAS1_IA", {})}.items():
+    try: placer.placer_genere(CFG, *args); verif("refus : " + cas, False)
+    except placer.Refus: verif("refus : " + cas, True)
+etranger = os.path.join(VAULT, "SmartExplorer", "Plan", "Moodle — MAS1_Séminaire de restructuration.md")
+open(etranger, "w", encoding="utf-8").write("# Mes notes à moi\n")
+try: placer.placer_genere(CFG, "MAS1_Séminaire de restructuration", {os.path.basename(etranger): md.replace("MAS1_IA", "MAS1_Séminaire de restructuration")}); verif("refus : fichier étranger", False)
+except placer.Refus: verif("refus : fichier étranger", open(etranger, encoding="utf-8").read() == "# Mes notes à moi\n")
+# type différent : une carte ne remplace pas un plan, et rien n'est écrit si un fichier est refusé
+plan = md.replace("type: carte-moodle", "type: plan-cours")
+nom_plan = "Plan — MAS1_IA.md"
+dest_plan = os.path.join(VAULT, "SmartExplorer", "Plan", nom_plan)
+open(dest_plan, "w", encoding="utf-8").write(plan)
+try: placer.placer_genere(CFG, "MAS1_IA", {nom_plan: md}); verif("refus : type différent", False)
+except placer.Refus: verif("refus : type différent", open(dest_plan, encoding="utf-8").read() == plan)
+avant = open(dest, encoding="utf-8").read()
+try: placer.placer_genere(CFG, "MAS1_IA", {nom: md.replace("**0 à envoyer**", "**9 à envoyer**"), nom_plan: md}); verif("tout ou rien", False)
+except placer.Refus: verif("tout ou rien", open(dest, encoding="utf-8").read() == avant)
+
 # Pages réelles (hors dépôt) : seulement si présentes
 REEL = os.path.join(ICI, "moodle")
 if os.path.isdir(REEL):

@@ -7,6 +7,9 @@ Règles fixes :
   2. Destination unique : <vault>/<dossier_depot> (SmartExplorer), à plat.
   3. Ajout seulement : rien n'est remplacé, modifié ni supprimé dans le vault.
      Si un nom existe déjà, Placer s'arrête et le dit.
+     Seule exception, bornée (placer_genere) : « Moodle — <cours>.md » et « Plan — <cours>.md »
+     dans <vault>/<dossier_depot>/Plan, remplaçables seulement si le fichier existant porte
+     la même propriété `type:` (carte-moodle ou plan-cours).
   4. Chaque placement est journalisé.
 """
 import os
@@ -301,6 +304,66 @@ def placer(cfg, ident, nom, cours, ignorer_squelette=False):
     commun.journal(cfg, "places", f"{ident}\t{nom}\t{cours}\t" + " | ".join(copies)
                    + (f"\tsquelette archivé : {archive_sq}" if archive_sq else ""))
     return fiche
+
+
+TYPES_GENERES = ("carte-moodle", "plan-cours")
+DEBUTS_GENERES = {t: "---\ntype: " + t + "\n" for t in TYPES_GENERES}
+
+
+def _type_genere(texte):
+    """Type (carte-moodle / plan-cours) annoncé par le début du texte, sinon None."""
+    for t, debut in DEBUTS_GENERES.items():
+        if texte.startswith(debut):
+            return t
+    return None
+
+
+def placer_genere(cfg, slug, textes):
+    """Place (ou remplace) les notes générées d'un cours dans <vault>/<dossier_depot>/Plan.
+
+    Seule exception à « ajout seulement » : un fichier « Moodle — <cours>.md » ou « Plan — <cours>.md »
+    déjà présent est remplacé s'il porte le même `type:` que le nouveau contenu. Tout est vérifié
+    avant la première écriture. Retourne les chemins relatifs au vault."""
+    if not textes:
+        raise Refus("aucune note à placer")
+    if slug not in commun.liste_cours(cfg):
+        raise Refus("cours inconnu dans le vault : " + str(slug))
+    autorises = {"Moodle — " + slug + ".md", "Plan — " + slug + ".md"}
+    vault = os.path.realpath(cfg["vault"])
+    dossier = os.path.join(vault, cfg["dossier_depot"], "Plan")
+    prevus = []
+    for nom, texte in textes.items():
+        if nom not in autorises:
+            raise Refus("nom non autorisé : " + str(nom))
+        type_ = _type_genere(texte)
+        if not type_:
+            raise Refus("« " + nom + " » n'est pas une note générée (type: carte-moodle ou plan-cours attendu)")
+        dest = os.path.join(dossier, nom)
+        if not _dans(dest, dossier):
+            raise Refus("destination hors du dossier " + os.path.join(cfg["dossier_depot"], "Plan"))
+        if os.path.exists(dest):
+            try:
+                with open(dest, "rb") as f:
+                    debut = f.read(2048).decode("utf-8", errors="replace")
+            except OSError as e:
+                raise Refus("« " + nom + " » existe déjà et n'est pas lisible : " + str(e))
+            if not re.search(r"^type:\s*" + re.escape(type_) + r"\s*$", debut, flags=re.M):
+                raise Refus("« " + nom + " » existe déjà dans " + os.path.join(cfg["dossier_depot"], "Plan")
+                            + " et n'est pas une note générée du même type : rien n'est remplacé")
+        prevus.append((nom, texte, dest))
+
+    attente = commun.dossier_cours(cfg, slug, "_a_placer")
+    os.makedirs(attente, exist_ok=True)
+    os.makedirs(dossier, exist_ok=True)
+    chemins = []
+    for nom, texte, dest in prevus:
+        prov = os.path.join(attente, nom)
+        with open(prov, "w", encoding="utf-8", newline="") as f:
+            f.write(texte)
+        os.replace(prov, dest)
+        chemins.append(os.path.relpath(dest, vault))
+    commun.journal(cfg, "places", "plan\t" + slug + "\t" + " | ".join(n for n, _, _ in prevus))
+    return chemins
 
 
 def lien_obsidian(cfg, fiche):
