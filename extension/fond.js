@@ -284,7 +284,7 @@ function pageListerDossier() {
 }
 
 chrome.webNavigation.onCompleted.addListener(async (d) => {
-  if (d.frameId !== 0 || !/\/mod\/folder\/view\.php/.test(d.url)) return;
+  if (d.frameId !== 0 || d.tabId < 0 || !/\/mod\/folder\/view\.php/.test(d.url)) return;
   try {
     const e = (await lireSuivi())[d.tabId];
     if (!e || e.type !== "folder" || !e.cours_id) return;
