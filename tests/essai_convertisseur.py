@@ -270,14 +270,14 @@ els2[1]["nom"] = "Rentabilité économique"            # absent de la diapositiv
 verif("nom inventé → Concept", assemble_slides.rendu_structure(els2, blocs)[1][0].startswith("> [!info] Concept\n"))
 els3 = copy.deepcopy(els)
 els3[1]["nom"] = "Le plan"                           # présent dans le titre seulement
-verif("nom pris dans le titre de la diapositive", assemble_slides.rendu_structure(els3, blocs)[1][0].startswith("> [!info] Le plan\n"))
+verif("nom pris dans le titre de la diapositive", assemble_slides.rendu_structure(els3, blocs)[1][0].startswith("> [!info] LE PLAN\n"))   # casse du document (F4)
 verif("nom pris dans titre_diapo", assemble_slides.rendu_structure(
     [dict(els2[1], nom="Cycle de vie")], blocs, titre_diapo="Cycle de vie")[1][0].startswith("> [!info] Cycle de vie\n"))
 FX = {"p19-f01": {"lisible": True, "latex": r"ROE = \frac{\text{Net Income}}{\text{Sales}}", "affichage": "bloc", "nom": "Le plan (cycle) de rentabilite"}}
 t5, c5, _, f5 = assemble_slides.rendu_structure(els, blocs, FX, uid="p19")
 verif("formule acceptée : encadré LaTeX seul à la place des blocs",
-      c5[1:] == ["> [!success] Le plan (cycle) de rentabilite\n" + r"> $$ROE = \frac{\text{Net Income}}{\text{Sales}}$$"], c5)
-verif("formule acceptée : signalée", f5[0]["accepte"] is True and f5[0]["raison"] == "" and f5[0]["nom"] == "Le plan (cycle) de rentabilite", f5)
+      c5[1:] == ["> [!success] LE PLAN (CYCLE) DE RENTABILITE\n" + r"> $$ROE = \frac{\text{Net Income}}{\text{Sales}}$$"], c5)
+verif("formule acceptée : signalée", f5[0]["accepte"] is True and f5[0]["raison"] == "" and f5[0]["nom"] == "LE PLAN (CYCLE) DE RENTABILITE", f5)
 FY = {"p19-f01": dict(FX["p19-f01"], latex=r"ROE = \frac{\text{Net Profit}}{\text{Sales}}", nom="Formule de DuPont")}
 t6, c6, _, f6 = assemble_slides.rendu_structure(els, blocs, FY, uid="p19")
 verif("formule refusée : blocs mot pour mot, sans encadré", c6 == corps and f6[0]["accepte"] is False and "Profit" in f6[0]["raison"], (c6, f6))
