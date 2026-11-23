@@ -1138,5 +1138,25 @@ verif("M4 : nature sans casse, date impossible refusée, date réelle gardée",
       and placer_mod.etiquettes_du_resume({}, {"date_seance": "29.02.2028"})[2] == "29.02.2028"
       and placer_mod.etiquettes_du_resume({"nature": "cours"}, {"nature": "Roman"})[0] == "cours")
 
+# ═════════════ Relecture finale de la branche ═════════════
+# I1 : résumé interrompu (fiche « erreur », note sans parties du bas) → Placer écrit les trois parties
+ii1 = "20261123-160000-0001"
+fiche_prete(ii1, SIMPLE, contenu_etat="erreur", contenu_erreur="résumé interrompu (programme arrêté)")
+r = appel({"action": "placer", "id": ii1, "nom": "Leçon interrompue", "cours": "MAS1_IA", "ouvrir": False})
+_, corpsi1 = entete_yaml(placee("Leçon interrompue")) if r.get("ok") else ({}, "")
+verif("I1 final : résumé interrompu → ancres, Formules, Notions, « Résumé indisponible »", r.get("ok")
+      and [corpsi1.count(m) for m in (resumer.MARQUE_FORMULES, resumer.MARQUE_NOTIONS, resumer.MARQUE_RESUME)] == [1, 1, 1]
+      and "\n^formule-1\n" in corpsi1 and "\n^notion-1\n" in corpsi1
+      and "> [!success] Return on Equity (ROE) — diapo 19" in corpsi1 and "> [!info] ROE — diapo 17" in corpsi1
+      and partie_resume_de(corpsi1).endswith("> **Repères :** MAS1_IA\n"
+                                             "> Résumé indisponible : résumé interrompu (programme arrêté)\n"),
+      (r, corpsi1[-600:]))
+ii2 = "20261123-160000-0002"
+fiche_prete(ii2, SIMPLE, contenu_etat="erreur")
+r = appel({"action": "placer", "id": ii2, "nom": "Leçon interrompue 2", "cours": "MAS1_IA", "ouvrir": False})
+_, corpsi2 = entete_yaml(placee("Leçon interrompue 2")) if r.get("ok") else ({}, "")
+verif("I1 final : sans raison → « Résumé indisponible : résumé interrompu »", r.get("ok")
+      and "> Résumé indisponible : résumé interrompu\n" in corpsi2 and resumer.MARQUE_FORMULES in corpsi2, corpsi2[-300:])
+
 print(f"\nBilan : OK {sum(res)}/{len(res)}")
 sys.exit(0 if all(res) else 1)

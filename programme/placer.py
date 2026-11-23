@@ -94,16 +94,23 @@ def _debut_resume(lignes):
     return next((i for i, l in enumerate(lignes) if l.strip() == resumer.MARQUE_RESUME), None)
 
 
+def parties_par_script(texte, etat, raison=""):
+    """Trois parties écrites par script (ancres, Formules et Notions des encadrés, Résumé « non attendu » ou
+    « indisponible : raison »), à la place des parties éventuellement présentes. Texte en fins de ligne LF."""
+    texte = resumer.poser_ancres(texte, resumer.encadres(texte))
+    enc = resumer.encadres(texte)
+    return resumer.ecrire_parties(texte, resumer.partie_formules(enc), resumer.partie_notions(enc),
+                                  resumer.partie_resume(None, etat, raison))
+
+
 def resume_non_attendu(texte):
     """« Envoyer sans résumé » : la partie Résumé est remplacée par « Résumé non attendu ». Sans parties du bas,
     les trois parties sont écrites (Formules et Notions par script, ancres comprises). Texte en fins de ligne LF."""
     lignes = texte.split("\n")
     i = _debut_resume(lignes)
-    partie = resumer.partie_resume({}, "non_attendu")
     if i is None:
-        texte = resumer.poser_ancres(texte, resumer.encadres(texte))
-        enc = resumer.encadres(texte)
-        return resumer.ecrire_parties(texte, resumer.partie_formules(enc), resumer.partie_notions(enc), partie)
+        return parties_par_script(texte, "non_attendu")
+    partie = resumer.partie_resume({}, "non_attendu")
     return "\n".join(lignes[:i] + partie.split("\n") + [""])
 
 
@@ -223,8 +230,13 @@ def preparer(cfg, fiche, nom, cours, etiquettes=None, sans_resume=False):
     # 3. Partie Résumé (« Envoyer sans résumé »), propriétés, ligne Repères.
     #    Le texte est lu en fins de ligne universelles : chaque ligne écrite ici prend la fin de ligne de la note
     #    réécrite ci-dessous, comme toutes les autres.
+    #    Résumé interrompu ou planté avant d'écrire (pas de partie Résumé) : les trois parties sont écrites ici,
+    #    « Résumé indisponible » (ou « non attendu » avec Envoyer sans résumé) — Formules et Notions toujours présentes.
     pret = fiche.get("contenu_etat") == "pret"
-    if sans_resume and not pret and fiche.get("contenu_etat"):        # sans contenu_etat : conversion d'avant 2B
+    if fiche.get("contenu_etat") and _debut_resume(texte.split("\n")) is None:   # sans contenu_etat : d'avant 2B
+        texte = parties_par_script(texte, "non_attendu" if sans_resume else "erreur",
+                                   str(fiche.get("contenu_erreur") or "") or "résumé interrompu")
+    elif sans_resume and not pret and fiche.get("contenu_etat"):
         texte = resume_non_attendu(texte)
     entete, corps = lire_proprietes(texte)
     poser_propriete(entete, "cours", cours)
