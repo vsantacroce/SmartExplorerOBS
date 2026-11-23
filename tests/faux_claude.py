@@ -1,8 +1,73 @@
 """Faux « claude -p » : lit la consigne sur stdin et produit une livraison comme le vrai skill."""
-import json, os, struct, sys, zipfile, zlib
+import json, os, re, struct, sys, zipfile, zlib
 
 consigne = sys.stdin.read()
 travail = os.getcwd()
+
+
+def faux_resume():
+    """Appel de résumé (consigne avec « RÉSUMÉ DE CONTENU ») : JSON 7.2 bâti sur les sources de la consigne.
+    FAUX_RESUME=erreur → code 1 ; invente → notion à citation inventée et point clé sur « diapo 99 » ;
+    relance → la fiche change d'essai pendant l'appel."""
+    mode = os.environ.get("FAUX_RESUME", "")
+    with open(os.path.join(travail, "faux_resume_args.txt"), "a", encoding="utf-8") as f:
+        f.write(" ".join(sys.argv[1:]) + "\n")
+    if mode == "erreur":
+        print("panne simulée", file=sys.stderr)
+        sys.exit(1)
+    if mode == "relance":
+        fiche = os.path.join(travail, "..", "fiche.json")
+        d = json.load(open(fiche, encoding="utf-8"))
+        d["essai"] = "autre-essai"
+        json.dump(d, open(fiche, "w", encoding="utf-8"), ensure_ascii=False)
+    debut = consigne.index("SOURCES AUTORISÉES\n") + len("SOURCES AUTORISÉES\n")
+    sources = [l[2:] for l in consigne[debut:consigne.index("\nFIN DES SOURCES")].split("\n")]
+    if "SYNTHÈSE" in consigne:      # fusion des résumés partiels
+        bloc = consigne[consigne.index("RÉSUMÉS PARTIELS\n<<<\n") + 21:consigne.rindex("\n>>>")]
+        partiels = json.loads(bloc)
+        c = dict(partiels[0])
+        c["question"] = "Synthèse de " + str(len(partiels)) + " parties"
+        c["points_cles"] = [p for x in partiels for p in x.get("points_cles", [])][:7]
+        c["notions"] = [n for x in partiels for n in x.get("notions", [])]
+    else:
+        texte = consigne[consigne.index("TEXTE DE LA LEÇON\n<<<\n"):consigne.rindex("\n>>>")]
+        courante, citation = sources[0], None
+        for l in texte.split("\n")[2:]:
+            t = l.strip()
+            if t.startswith("#"):
+                m = re.match(r"^#+\s+Diapo\s+(\d+)", t)
+                courante = f"diapo {m.group(1)}" if m else "section « " + t.lstrip("#").strip() + " »"
+                continue
+            if not t or t[0] in ">!|^$":
+                continue
+            t = re.sub(r"^[-*+]\s+", "", t)
+            if len(t.split()) >= 4 and courante in sources:
+                citation = (t, courante)
+                break
+        c = {"nature": "cours", "question": "Question de test ?", "idee_centrale": "Idée de test.",
+             "deroule": ["Première partie", "Seconde partie"],
+             "points_cles": [{"texte": "Premier point de test.", "source": sources[0]},
+                             {"texte": "Deuxième point de test.", "source": sources[-1]},
+                             {"texte": "Troisième point de test.", "source": sources[0]}],
+             "liens": ["Séance 1"], "notions": [], "synonymes_proposes": [], "sujets": [{"titre": "Test", "connu": False}],
+             "structure_annoncee": [], "position": "", "divergences": []}
+        if citation:
+            c["notions"].append({"nom": "Notion de test", "definition": citation[0], "source": citation[1],
+                                 "exemples": [{"texte": citation[0], "source": citation[1]}]})
+        if mode == "invente":
+            c["notions"].append({"nom": "Notion inventée", "definition": "citation inventée de toutes pièces",
+                                 "source": sources[0], "exemples": []})
+            c["points_cles"].append({"texte": "Point inventé hors leçon.", "source": "diapo 99"})
+    print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "duration_ms": 2000, "num_turns": 1,
+                      "result": "```json\n" + json.dumps(c, ensure_ascii=False) + "\n```", "session_id": "resume",
+                      "total_cost_usd": 0.0123,
+                      "usage": {"input_tokens": 1000, "output_tokens": 200, "cache_read_input_tokens": 0,
+                                "cache_creation_input_tokens": 0}}, ensure_ascii=False))
+    sys.exit(0)
+
+
+if "RÉSUMÉ DE CONTENU" in consigne:
+    faux_resume()
 
 def png(chemin):
     raw = b"".join(b"\x00" + b"\xff\x00\x00\xff" * 4 for _ in range(4))

@@ -388,5 +388,168 @@ verif("partie Résumé non attendue", resumer.partie_resume(None, "non_attendu")
       "%% smartexplorer:resume %%\n## Résumé\n> [!abstract] Résumé de la leçon\n"
       "> **Repères :** à compléter à l'envoi\n> Résumé non attendu")
 
+# ───────────── resumer.resumer : bac à sable et faux Claude ─────────────
+import shutil, zipfile  # noqa: E402,E401
+
+BAC = os.path.join(ICI, "bac_resume")
+if os.path.exists(BAC):
+    shutil.rmtree(BAC)
+ARRIVEE = os.path.join(BAC, "Obsidian-Arrivée")
+os.makedirs(ARRIVEE)
+CMD = os.path.join(BAC, "faux_claude.cmd")
+with open(CMD, "w") as f:
+    f.write(f'@echo off\r\n"{sys.executable}" "{os.path.join(ICI, "faux_claude.py")}" %*\r\n')
+CFG = {"arrivee": ARRIVEE, "claude": CMD}
+NOM = "Séance 10"
+_n = [0]
+
+
+def preparer(md, etat="prete", zip_=True):
+    _n[0] += 1
+    ident = f"20261123-1200{_n[0]:02d}-abcd"
+    base = os.path.join(ARRIVEE, ident)
+    os.makedirs(os.path.join(base, "livraison"))
+    os.makedirs(os.path.join(base, "travail"))
+    with open(os.path.join(base, "livraison", NOM + ".md"), "w", encoding="utf-8", newline="") as f:
+        f.write(md)
+    if zip_:
+        with zipfile.ZipFile(os.path.join(base, NOM + ".zip"), "w") as z:
+            z.writestr(NOM + ".md", md)
+            z.writestr(f"Attachments - {NOM}/img.png", b"png")
+    with open(os.path.join(base, "fiche.json"), "w", encoding="utf-8") as f:
+        json.dump({"id": ident, "etat": etat, "essai": "e1", "resume": {"titre": NOM}}, f, ensure_ascii=False)
+    return ident
+
+
+def lancer(ident, mode=""):
+    os.environ["FAUX_RESUME"] = mode
+    try:
+        return resumer.resumer(CFG, ident)
+    finally:
+        os.environ.pop("FAUX_RESUME", None)
+
+
+def lire(ident, *chemin, binaire=False):
+    p = os.path.join(ARRIVEE, ident, *chemin)
+    if binaire:
+        with open(p, "rb") as f:
+            return f.read()
+    with open(p, encoding="utf-8", newline="") as f:
+        return f.read()
+
+
+def fiche_de(ident):
+    return json.loads(lire(ident, "fiche.json"))
+
+
+def journal_resumes():
+    p = os.path.join(ARRIVEE, "journal", "resumes.log")
+    return lire_texte(p) if os.path.isfile(p) else ""
+
+
+def md_du_zip(ident):
+    with zipfile.ZipFile(os.path.join(ARRIVEE, ident, NOM + ".zip")) as z:
+        return z.read(NOM + ".md").decode("utf-8")
+
+
+def lire_texte(p):
+    with open(p, encoding="utf-8") as f:
+        return f.read()
+
+
+# réussite
+i1 = preparer(DIAPOS)
+r1 = lancer(i1)
+n1 = lire(i1, "livraison", NOM + ".md")
+f1 = fiche_de(i1)
+verif("resumer : fiche prête, coût du résumé", f1.get("contenu_etat") == "pret" and f1["mesures_resume"]["cout_usd"] == 0.0123
+      and f1["mesures_resume"]["appels"] == 1 and f1.get("contenu_erreur") is None
+      and f1.get("contenu_apres_placement") is False and f1["resume"] == {"titre": NOM}, f1)
+verif("resumer : trois parties, une fois chacune, dans l'ordre",
+      [n1.count(m) for m in (resumer.MARQUE_FORMULES, resumer.MARQUE_NOTIONS, resumer.MARQUE_RESUME)] == [1, 1, 1]
+      and n1.index(resumer.MARQUE_FORMULES) < n1.index(resumer.MARQUE_NOTIONS) < n1.index(resumer.MARQUE_RESUME))
+verif("resumer : formule et notion d'encadré avec lien", "> [[#^formule-1|→ dans la leçon]]" in n1
+      and "> [!info] ROE — diapo 17\n" in n1 and "> [[#^notion-1|→ dans la leçon]]" in n1)
+verif("resumer : notion vérifiée ajoutée, sans lien",
+      "> [[#^notion-1|→ dans la leçon]]\n\n> [!info] Notion de test — diapo 17\n> **Rendement des fonds propres (ROE)**\n\n"
+      + resumer.MARQUE_RESUME in n1, n1[-900:])
+verif("resumer : rubriques du résumé", "> **Repères :** à compléter à l'envoi\n> **Question traitée :** Question de test ?\n"
+      in n1 and "> **Points clés :**\n> - Premier point de test. (diapo 17)\n> - Deuxième point de test. (diapo 19)\n" in n1
+      and n1.endswith("> **Liens :**\n> - Séance 1\n"), n1[-500:])
+verif("resumer : corps de la leçon inchangé hormis les ancres", corps_sans_ajouts(n1) == DIAPOS.rstrip("\n"))
+cj = json.loads(lire(i1, "travail", "resume_contenu.json"))
+verif("resumer : resume_contenu.json = contenu validé de la fiche", cj == f1["contenu"] and cj["notions"][0]["nom"] ==
+      "Notion de test" and cj["nature"] == "cours")
+with zipfile.ZipFile(os.path.join(ARRIVEE, i1, NOM + ".zip")) as z:
+    verif("resumer : ZIP de livraison mis à jour", z.read(NOM + ".md").decode("utf-8") == n1
+          and z.read(f"Attachments - {NOM}/img.png") == b"png" and len(z.namelist()) == 2, z.namelist())
+args = lire(i1, "travail", "faux_resume_args.txt")
+verif("resumer : appel sans outils, un tour, modèle sonnet", "--max-turns 1" in args and "--model sonnet" in args
+      and "--allowedTools" not in args and "--add-dir" not in args and "--permission-mode" not in args, args)
+verif("resumer : trace claude_sortie_resume.txt", os.path.isfile(os.path.join(ARRIVEE, i1, "travail", "claude_sortie_resume.txt"))
+      and not os.path.exists(os.path.join(ARRIVEE, i1, "travail", "claude_sortie.txt")))
+verif("resumer : journal de l'issue", f"{i1}\tprêt\t3 point(s) clé(s), 1 notion(s) ajoutée(s)\t1 appel(s)\t0.0123 USD" in journal_resumes(), journal_resumes())
+lancer(i1)
+n1b = lire(i1, "livraison", NOM + ".md")
+verif("resumer : deux passages → parties non dupliquées", n1b == n1, n1b[-300:])
+
+# éléments inventés
+i2 = preparer(DIAPOS)
+lancer(i2, "invente")
+n2 = lire(i2, "livraison", NOM + ".md")
+j2 = journal_resumes()
+verif("resumer : éléments inventés absents de la note", "Notion inventée" not in n2 and "diapo 99" not in n2
+      and "Point inventé" not in n2 and "Notion de test" in n2)
+verif("resumer : éléments inventés au journal",
+      f"rejet\t{i2}\tnotion « Notion inventée » : citation absente de diapo 17\tcitation inventée de toutes pièces" in j2
+      and f"rejet\t{i2}\tpoint clé : source inconnue (diapo 99)\tPoint inventé hors leçon." in j2, j2)
+verif("resumer : éléments inventés absents du contenu", "Notion inventée" not in json.dumps(fiche_de(i2)["contenu"],
+                                                                                            ensure_ascii=False))
+
+# panne de l'IA
+i3 = preparer(DIAPOS)
+lancer(i3, "erreur")
+n3, f3 = lire(i3, "livraison", NOM + ".md"), fiche_de(i3)
+verif("resumer : erreur → Résumé indisponible", n3.endswith("> **Repères :** à compléter à l'envoi\n"
+                                                           "> Résumé indisponible : Claude Code a échoué (code 1) : panne simulée\n"), n3[-200:])
+verif("resumer : erreur → Formules et Notions présentes", "> [!success] Return on Equity (ROE) — diapo 19" in n3
+      and "> [!info] ROE — diapo 17" in n3 and "Notion de test" not in n3)
+verif("resumer : erreur → fiche", f3.get("contenu_etat") == "erreur" and "code 1" in f3.get("contenu_erreur", "")
+      and f3.get("contenu") is None and f3["mesures_resume"]["appels"] == 1, f3)
+verif("resumer : erreur → pas de resume_contenu.json", not os.path.exists(os.path.join(ARRIVEE, i3, "travail", "resume_contenu.json")))
+
+# fiche placée pendant le résumé
+i4 = preparer(DIAPOS, etat="placee")
+lancer(i4)
+f4 = fiche_de(i4)
+verif("resumer : fiche placée → note inchangée", lire(i4, "livraison", NOM + ".md") == DIAPOS
+      and md_du_zip(i4) == DIAPOS)
+verif("resumer : fiche placée → contenu_apres_placement", f4.get("contenu_apres_placement") is True
+      and f4.get("contenu_etat") == "pret" and f4.get("etat") == "placee", f4)
+
+# relance pendant le résumé : le résultat appartient à l'ancien essai
+i5 = preparer(DIAPOS)
+r5 = lancer(i5, "relance")
+f5 = fiche_de(i5)
+verif("resumer : essai changé → rien écrit", r5.get("ecrit") is False and lire(i5, "livraison", NOM + ".md") == DIAPOS
+      and "contenu_etat" not in f5 and f5["essai"] == "autre-essai", f5)
+verif("resumer : essai changé → journal", f"{i5}\tessai périmé\te1" in journal_resumes())
+
+# note en CRLF
+i6 = preparer(DIAPOS.replace("\n", "\r\n"), zip_=False)
+lancer(i6)
+n6 = lire(i6, "livraison", NOM + ".md")
+verif("resumer : note CRLF gardée en CRLF", lf_seuls(n6) == 0 and n6 == n1.replace("\n", "\r\n"), lf_seuls(n6))
+
+# document long : un appel par morceau, puis synthèse
+i7 = preparer(LONG, zip_=False)
+lancer(i7)
+f7, n7 = fiche_de(i7), lire(i7, "livraison", NOM + ".md")
+verif("resumer : document long → 3 appels + synthèse", f7["mesures_resume"]["appels"] == 4
+      and f7["mesures_resume"]["cout_usd"] == 0.0492 and f7["contenu_etat"] == "pret", f7.get("mesures_resume"))
+verif("resumer : document long → synthèse écrite, vérifiée sur toute la note",
+      "> **Question traitée :** Synthèse de 3 parties" in n7 and n7.count("> [!info] Notion de test — section « Partie 1 »") == 1
+      and len(f7["contenu"]["points_cles"]) == 7, n7[-1500:])
+
 print(f"\nBilan : OK {sum(res)}/{len(res)}")
 sys.exit(0 if all(res) else 1)

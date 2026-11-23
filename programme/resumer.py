@@ -5,7 +5,10 @@ pose des ancres `^formule-N` / `^notion-N`, rendu des parties et écriture en ba
 Le texte de la leçon n'est jamais modifié, sauf l'ajout des lignes d'ancre.
 """
 import json
+import os
 import re
+import time
+import zipfile
 
 MARQUE_FORMULES = "%% smartexplorer:formules %%"
 MARQUE_NOTIONS = "%% smartexplorer:notions %%"
@@ -468,3 +471,121 @@ def partie_resume(contenu, etat, raison=""):
         out += _rubrique("Points clés", [f"{p['texte']} ({p['source']})" for p in contenu.get("points_cles") or []])
         out += _rubrique("Liens", contenu.get("liens") or [])
     return "\n".join(out)
+
+
+# ───────────── Déroulement (spec 7.3) ─────────────
+
+def _appel_ia(cfg, consigne, travail, mesures):
+    import convertir                      # import tardif : convertir importera resumer (tâche 3)
+    debut = time.time()
+    code, sortie, err = convertir.appeler_claude(cfg, consigne, travail, [], modele=cfg.get("modele_resume") or "sonnet",
+                                                 outils=False)
+    mesures.append(convertir.mesures_depuis(sortie, debut))
+    if code != 0 or sortie.get("is_error"):
+        detail = _une_ligne(sortie.get("result") or err or "")[-150:]
+        raise RuntimeError(f"Claude Code a échoué (code {code})" + (f" : {detail}" if detail else ""))
+    return sortie.get("result") or ""
+
+
+def _somme(mesures, debut):
+    def total(cle):
+        v = [m[cle] for m in mesures if m.get(cle) is not None]
+        return sum(v) if v else None
+    cout = total("cout_usd")
+    return {"duree_s": round(time.time() - debut), "duree_claude_s": total("duree_claude_s"),
+            "cout_usd": round(cout, 6) if cout is not None else None, "appels": len(mesures),
+            "tokens_entree": total("tokens_entree"), "tokens_sortie": total("tokens_sortie"),
+            "tokens_cache": total("tokens_cache"),
+            "modeles": sorted({x for m in mesures for x in (m.get("modeles") or [])}) or None}
+
+
+def _maj_zip(zp, nom_note, texte):
+    """Remplace la note dans le ZIP de livraison (nouveau fichier, puis remplacement)."""
+    tmp = zp + ".tmp"
+    with zipfile.ZipFile(zp) as src, zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as dst:
+        cible = next((i.filename for i in src.infolist() if i.filename.replace("\\", "/") == nom_note), nom_note)
+        for info in src.infolist():
+            if info.filename != cible:
+                dst.writestr(info, src.read(info))
+        dst.writestr(cible, texte.encode("utf-8"))
+    os.replace(tmp, zp)
+
+
+def resumer(cfg, ident):
+    """Parties du bas de la note de `livraison\\` : Formules et Notions (encadrés, puis notions vérifiées de l'IA)
+    et Résumé (IA, vérifié). Écrit la note (et le ZIP de livraison s'il existe), `travail\\resume_contenu.json`,
+    puis les champs de la fiche : contenu, contenu_etat, contenu_erreur, mesures_resume, contenu_apres_placement.
+    N'écrit rien si la fiche a changé d'essai ; ne touche pas la note si elle a été placée entre-temps."""
+    import commun
+    fiche = commun.lire_fiche(cfg, ident)
+    essai = fiche.get("essai")
+    debut = time.time()
+    base = commun.dossier(cfg, ident)
+    livraison, travail = os.path.join(base, "livraison"), os.path.join(base, "travail")
+    os.makedirs(travail, exist_ok=True)
+    mesures, contenu, etat, raison = [], None, "pret", ""
+    nouveau = chemin = nom = None
+    try:
+        nom = next(f for f in sorted(os.listdir(livraison)) if f.endswith(".md"))
+        chemin = os.path.join(livraison, nom)
+        with open(chemin, encoding="utf-8", newline="") as f:
+            md = f.read()
+        md = poser_ancres(md, encadres(md))
+        enc = encadres(md)
+        try:
+            sources = [s["source"] for s in sections(md)]
+            parts = morceaux(md)
+            rejets = []
+            if len(parts) == 1:
+                rep = _appel_ia(cfg, consigne_resume(parts[0], sources), travail, mesures)
+            else:
+                partiels = []
+                for p in parts:
+                    c, rj = valider(_appel_ia(cfg, consigne_resume(p, sources), travail, mesures), md)
+                    partiels.append(c)
+                    rejets += rj
+                rep = _appel_ia(cfg, consigne_synthese(partiels, sources), travail, mesures)
+            contenu, rj = valider(rep, md)
+            rejets += rj
+            for r in dict.fromkeys(rejets):
+                commun.journal(cfg, "resumes", f"rejet\t{ident}\t{r}")
+        except Exception as e:  # noqa: BLE001 — une erreur de résumé ne bloque jamais la note
+            contenu, etat, raison = None, "erreur", _abrege(f"{e}", 200)
+        ajoutees = [{"nom": n["nom"], "definition": n["definition"], "source": n["source"]}
+                    for n in (contenu or {}).get("notions", [])]
+        nouveau = ecrire_parties(md, partie_formules(enc), partie_notions(enc, ajoutees),
+                                 partie_resume(contenu, etat, raison))
+    except Exception as e:  # noqa: BLE001 — note illisible : rien à écrire dans la note
+        contenu, etat, raison, nouveau = None, "erreur", _abrege(f"{e}", 200), None
+
+    actuelle = commun.lire_fiche(cfg, ident)
+    if actuelle.get("essai") != essai:
+        commun.journal(cfg, "resumes", f"{ident}\tessai périmé\t{essai} (fiche : {actuelle.get('essai')}), "
+                                       f"résumé {etat} non enregistré")
+        return {"contenu_etat": etat, "ecrit": False}
+    placee = actuelle.get("etat") == "placee"
+    if nouveau is not None and not placee:
+        with open(chemin, "w", encoding="utf-8", newline="") as f:
+            f.write(nouveau)
+        for d in (base, livraison):
+            zp = os.path.join(d, nom[:-3] + ".zip")
+            if os.path.isfile(zp):
+                try:
+                    _maj_zip(zp, nom, nouveau)
+                except Exception as e:  # noqa: BLE001
+                    commun.journal(cfg, "resumes", f"{ident}\tZIP non mis à jour\t{zp}\t{e}")
+    if contenu is not None:
+        with open(os.path.join(travail, "resume_contenu.json"), "w", encoding="utf-8") as f:
+            json.dump(contenu, f, ensure_ascii=False, indent=1)
+    champs = {"contenu": contenu, "contenu_etat": etat, "contenu_erreur": raison or None,
+              "mesures_resume": _somme(mesures, debut), "contenu_apres_placement": placee}
+    actuelle.update(champs)
+    commun.ecrire_fiche(cfg, actuelle)
+    m = champs["mesures_resume"]
+    if etat == "pret":
+        issue = (f"prêt\t{len(contenu['points_cles'])} point(s) clé(s), {len(contenu['notions'])} notion(s) ajoutée(s)\t"
+                 f"{m['appels']} appel(s)\t{m['cout_usd']} USD")
+    else:
+        issue = f"erreur\t{raison}\t{m['appels']} appel(s)\t{m['cout_usd']} USD"
+    commun.journal(cfg, "resumes", f"{ident}\t{issue}" + ("\tarrivé après placement : note non modifiée" if placee else ""))
+    return dict(champs, ecrit=True)

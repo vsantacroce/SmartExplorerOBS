@@ -15,6 +15,7 @@ import zipfile
 import commun
 
 DUREE_MAX = 3 * 3600
+DUREE_MAX_RESUME = 30 * 60
 
 CONSIGNE_DOCUMENT = """Tu exécutes le programme « convertisseur-obsidian » en mode automatique : personne ne lit la conversation, ne pose aucune question.
 
@@ -89,17 +90,26 @@ def env_conversion(cfg):
     return env
 
 
-def appeler_claude(cfg, consigne, travail, dossiers_lecture):
-    cmd = [cfg["claude"], "-p", "--output-format", "json", "--permission-mode", "acceptEdits",
-           "--allowedTools", "Bash", "PowerShell", "Read", "Write", "Edit", "Glob", "Grep", "Task", "Agent", "TodoWrite"]
-    for d in dossiers_lecture:
-        cmd += ["--add-dir", d]
-    if cfg.get("modele"):
-        cmd += ["--model", cfg["modele"]]
+def appeler_claude(cfg, consigne, travail, dossiers_lecture, modele=None, outils=True):
+    """outils=False (résumé) : ni droits d'édition, ni outils autorisés, ni dossiers ajoutés ; un seul tour ;
+    trace dans claude_sortie_resume.txt. modele : remplace config.modele pour cet appel."""
+    cmd = [cfg["claude"], "-p", "--output-format", "json"]
+    if outils:
+        cmd += ["--permission-mode", "acceptEdits", "--allowedTools", "Bash", "PowerShell", "Read", "Write", "Edit",
+                "Glob", "Grep", "Task", "Agent", "TodoWrite"]
+        for d in dossiers_lecture:
+            cmd += ["--add-dir", d]
+    else:
+        cmd += ["--max-turns", "1"]
+    modele = modele or cfg.get("modele")
+    if modele:
+        cmd += ["--model", modele]
     flags = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
     p = subprocess.run(cmd, input=consigne, cwd=travail, env=env_conversion(cfg), capture_output=True,
-                       text=True, encoding="utf-8", errors="replace", timeout=DUREE_MAX, creationflags=flags)
-    with open(os.path.join(travail, "claude_sortie.txt"), "w", encoding="utf-8") as f:
+                       text=True, encoding="utf-8", errors="replace", timeout=DUREE_MAX if outils else DUREE_MAX_RESUME,
+                       creationflags=flags)
+    with open(os.path.join(travail, "claude_sortie.txt" if outils else "claude_sortie_resume.txt"), "w",
+              encoding="utf-8") as f:
         f.write(p.stdout + "\n\n--- stderr ---\n" + p.stderr)
     try:
         sortie = json.loads(p.stdout.strip().splitlines()[-1]) if p.stdout.strip() else {}
