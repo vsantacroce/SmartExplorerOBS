@@ -116,7 +116,7 @@ async function afficherDernierPlan() {
 }
 
 chrome.storage.onChanged.addListener((ch) => {
-  if (ch.dernierEnvoi) { afficherDernierEnvoi(); if (ch.dernierEnvoi.newValue.etat !== "envoi") charger(); }
+  if (ch.dernierEnvoi) { afficherDernierEnvoi(); if (ch.dernierEnvoi.newValue.etat !== "envoi") charger(true); }
   if (ch.dernierPlan) {
     afficherDernierPlan();
     if (ch.dernierPlan.newValue && ch.dernierPlan.newValue.etat === "ok") chargerPlan();
@@ -177,8 +177,8 @@ function blocResume(d, f) {
 function etiquettesSaisies(d) {
   const e = { nature: $(".res-nature", d).value };
   const seance = $(".res-seance", d).value.trim(), date = $(".res-date", d).value.trim();
-  if (/^[1-4]$/.test(seance)) e.seance = seance;
-  if (FORMAT_DATE.test(date)) e.date_seance = date;
+  if (seance) e.seance = seance;
+  if (date) e.date_seance = date;
   e.sujets = $(".res-sujets", d).value.split(",").map((s) => s.trim()).filter(Boolean);
   return e;
 }
@@ -222,7 +222,8 @@ function cartePrete(f) {
     const msg = { action: "placer", id: f.id, nom: $(".nom", d).value.trim(), cours: sel.value };
     if (sansResume) msg.sans_resume = true;
     else if (f.contenu_etat === "pret") {
-      const date = $(".res-date", d).value.trim();
+      const date = $(".res-date", d).value.trim(), sea = $(".res-seance", d).value.trim();
+      if (sea && !/^[1-4]$/.test(sea)) { poserStatut(st, "Séance : un chiffre de 1 à 4 attendu.", "err"); verifier(); return; }
       if (date && !FORMAT_DATE.test(date)) { poserStatut(st, "Date de la séance : format JJ.MM.AAAA attendu.", "err"); verifier(); return; }
       msg.etiquettes = etiquettesSaisies(d);
     }
@@ -230,7 +231,7 @@ function cartePrete(f) {
     if (rep.ok) {
       const rem = (rep.fiche.remarques_placement || []).join(" ; ");
       poserStatut(st, "Placée dans " + rep.fiche.chemin_vault + (rem ? " — " + rem : ""), "ok");
-      setTimeout(charger, 2500);
+      setTimeout(() => charger(true), 2500);
     } else {
       poserStatut(st, rep.refus || rep.erreur, "err");
       verifier();
@@ -242,7 +243,7 @@ function cartePrete(f) {
   $(".ecarter", d).onclick = async () => {
     if (!confirm("Écarter cette note ? Elle reste dans le dossier d'arrivée, rien n'est supprimé.")) return;
     await relais({ action: "ecarter", id: f.id });
-    charger();
+    charger(true);
   };
   return d;
 }
@@ -322,14 +323,20 @@ function blocSquelette(f) {
     btn.disabled = true;
     poserStatut(st, "Placement du squelette…");
     const rep = await relais({ action: "placer_squelette", id: f.id, nom: $(".nom", s).value.trim(), cours: $(".cours", s).value });
-    if (rep.ok) { poserStatut(st, "Squelette placé et ouvert dans Obsidian.", "ok"); setTimeout(charger, 1500); }
+    if (rep.ok) { poserStatut(st, "Squelette placé et ouvert dans Obsidian.", "ok"); setTimeout(() => charger(true), 1500); }
     else { poserStatut(st, rep.refus || rep.erreur, "err"); btn.disabled = false; }
   };
   return s;
 }
 
-function afficherActives() {
+function afficherActives(force) {
   const zone = $("#actives");
+  if (!force) {                             // ne pas reconstruire sous les doigts de Vincent
+    const a = document.activeElement;
+    const enSaisie = a && zone.contains(a) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName);
+    const message = [...zone.querySelectorAll(".statut")].some((s) => s.textContent.trim());
+    if (enSaisie || message) return;        // reporté au prochain rafraîchissement
+  }
   const saisies = {};                       // garde ce que Vincent a déjà tapé lors d'un rafraîchissement
   const CH = [".res-nature", ".res-seance", ".res-date", ".res-sujets"];
   zone.querySelectorAll(".note[data-id]").forEach((c) => (saisies[c.dataset.id] = { nom: $(".nom", c).value, cours: $(".cours", c).value,
@@ -352,7 +359,7 @@ function afficherActives() {
         f.etat === "interrompue" ? (f.erreur || "").replace(/^Conversion interrompue\s*:\s*/, "") : f.erreur || "", [
         ["Relancer", (ev) => relancer(f, ev.currentTarget)],
         ["Dossier", () => relais({ action: "ouvrir", id: f.id, quoi: "dossier" })],
-        ["Écarter", async () => { await relais({ action: "ecarter", id: f.id }); charger(); }, "discret"],
+        ["Écarter", async () => { await relais({ action: "ecarter", id: f.id }); charger(true); }, "discret"],
       ]));
     else {
       const c = carteEnCours(f);
@@ -372,7 +379,7 @@ async function relancer(f, bouton) {
   } finally {
     if (bouton) bouton.disabled = false;
   }
-  charger();
+  charger(true);
 }
 
 // ── Archive et signalements ──────────────────────────────────────
@@ -383,7 +390,7 @@ function formulaireSignalement(f, conteneur) {
     ev.preventDefault();
     const rep = await relais({ action: "signaler", id: f.id, page: $(".page", form).value,
                                type_defaut: $(".type", form).value, texte: $(".texte", form).value });
-    if (rep.ok) { poserStatut($(".statut", form), "Défaut enregistré (" + rep.nombre + " pour ce document).", "ok"); setTimeout(charger, 1500); }
+    if (rep.ok) { poserStatut($(".statut", form), "Défaut enregistré (" + rep.nombre + " pour ce document).", "ok"); setTimeout(() => charger(true), 1500); }
     else poserStatut($(".statut", form), rep.refus || rep.erreur, "err");
   };
   $(".annuler", form).onclick = () => form.remove();
@@ -554,7 +561,7 @@ async function chargerPlan() {
 
 // ── Chargement ───────────────────────────────────────────────────
 
-async function charger() {
+async function charger(force) {
   const rep = await relais({ action: "etat", archive_max: 60 });
   const err = $("#erreur-relais");
   if (!rep.ok) {
@@ -566,7 +573,7 @@ async function charger() {
   err.hidden = !(!rep.vault_ok);
   if (!rep.vault_ok) err.textContent = "Le vault configuré est introuvable : relancez l'installateur.";
   etat = rep;
-  afficherActives();
+  afficherActives(force === true);
   afficherArchive();
   afficherDernierPlan();
   chrome.runtime.sendMessage({ cmd: "badge" });
