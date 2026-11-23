@@ -131,7 +131,7 @@ Après la conversion, `convertir.py` enchaîne `resumer.py` (fiche : `contenu_et
 Pour chaque note : nom (modifiable), cours (liste), résumé du contrôle (pages, ⚠ à vérifier, alerte défaut connu), durée et coût, puis le bloc du résumé :
 
 - résumé en cours : « Résumé en cours… », **Envoyer** grisé, bouton **Envoyer sans résumé** proposé ;
-- résumé prêt : question traitée et idée centrale, puis les champs modifiables **Nature** (liste), **Séance** (nombre de 1 à 4 chiffres), **Date de la séance** (JJ.MM.AAAA) et **Sujets** (séparés par des virgules), préremplis par le résumé ;
+- résumé prêt : question traitée et idée centrale, puis les champs modifiables **Nature** (liste), **Séance** (nombre de 1 à 4 chiffres), **Date de la séance** (JJ.MM.AAAA) et **Sujets** (séparés par des virgules) ; Nature et Sujets sont préremplis par le résumé ;
 - résumé en erreur : « Résumé indisponible : <raison> », **Envoyer** reste possible.
 
 Boutons **Envoyer**, **Aperçu** et **Écarter**. La carte n'est pas reconstruite pendant une saisie ou une action en cours ; le rafraîchissement reporté est fait dès que le focus quitte la zone (un message ok / erreur ne le retient que 30 secondes).
