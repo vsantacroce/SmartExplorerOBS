@@ -12,3 +12,4 @@ tessdata/
 tests/bac*/
 tests/*.cmd
 tests/moodle/
+tests/pdf_reels/
