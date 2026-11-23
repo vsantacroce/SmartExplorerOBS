@@ -1,0 +1,215 @@
+"""Parties du bas de la leçon (Formules, Notions, Résumé) : lecture de la note, ancres, format exact.
+
+Usage : python -W error tests/essai_resume.py .      (depuis la racine du dépôt)
+"""
+import os, re, sys
+
+ICI = os.path.dirname(os.path.abspath(__file__))
+SRC = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ICI, "..")
+sys.path.insert(0, os.path.join(os.path.abspath(SRC), "programme"))
+import resumer  # noqa: E402
+
+res = []
+
+
+def verif(nom, cond, detail=""):
+    res.append(bool(cond))
+    print(("OK  " if cond else "ÉCHEC ") + nom + (f"  [{detail}]" if detail and not cond else ""))
+
+
+# ───────────── fixtures ─────────────
+DIAPOS = """---
+type: document
+titre: "Séance 10"
+---
+
+### Diapo 17 — PLANS FINANCIERS : LE CYCLE DE RENTABILITE
+
+![[CSP_slide17.png]]
+
+- **Rendement des fonds propres (ROE)**
+
+> [!info] ROE
+> **ROE = bénéfice net / fonds propres, dépend :**
+>   - Rendement des ventes (return on sales)
+>   - Ratio d’endettement
+
+### Diapo 18 — LE PLAN (CYCLE) DE RENTABILITE
+
+![[CSP_slide18.png]]
+
+![[CSP_formule_p18_1.png]]
+
+> [!abstract]- Graphiques et tableaux
+> | a | b |
+> | --- | --- |
+> | 1 | 2 |
+
+### Diapo 19 — LE PLAN (CYCLE) DE RENTABILITE
+
+**Return on Equity (ROE)**
+
+> [!success] Return on Equity (ROE)
+> $$\\text{ROE} = \\frac{\\text{Net Income}}{\\text{Sales}}$$
+> $$\\text{ROE} = 22.5\\%$$
+
+Texte après la formule.
+"""
+
+DOCUMENT = """---
+type: document
+---
+
+Avant-propos du document.
+
+# Introduction
+
+Texte d'introduction.
+
+## Méthode
+
+> [!success] Formule
+> ![[X_formule_p2_1.png]]
+
+> [!note]- Notes de l'orateur
+> rien
+
+## Conclusion
+
+> [!quote] Note manuscrite
+> à revoir
+"""
+
+VIDE = """### Diapo 1 — Titre
+
+Rien de spécial.
+"""
+
+ANCRE = re.compile(r"^\^(formule|notion)-\d+$")
+
+
+def corps_sans_ajouts(md):
+    """Texte de la leçon sans les parties du bas ni les lignes d'ancre (et la ligne vide posée avant)."""
+    md = md.split("%% smartexplorer:formules %%")[0]
+    lignes = md.split("\n")
+    garde = []
+    for i, l in enumerate(lignes):
+        if ANCRE.match(l):
+            if garde and garde[-1] == "":
+                garde.pop()
+            continue
+        garde.append(l)
+    return "\n".join(garde).rstrip("\n")
+
+
+# ───────────── sections ─────────────
+s = resumer.sections(DIAPOS)
+verif("sections diapositives : 3 sections", [x["source"] for x in s] == ["diapo 17", "diapo 18", "diapo 19"],
+      [x["source"] for x in s])
+verif("section diapo : numéro et titre", s[2]["numero"] == 19 and s[2]["titre"] == "LE PLAN (CYCLE) DE RENTABILITE", s[2])
+lignes_d = DIAPOS.split("\n")
+verif("section diapo : début sur le titre", lignes_d[s[0]["debut"]].startswith("### Diapo 17") and s[0]["fin"] == s[1]["debut"],
+      s[0])
+s = resumer.sections(DOCUMENT)
+verif("sections document", [x["source"] for x in s] ==
+      ["section « début du document »", "section « Introduction »", "section « Méthode »", "section « Conclusion »"],
+      [x["source"] for x in s])
+verif("section document : numéro absent", all(x["numero"] is None for x in s))
+
+# ───────────── encadrés ─────────────
+e = resumer.encadres(DIAPOS)
+verif("encadrés diapositives : notion puis formule", [(x["type"], x["nom"], x["source"]) for x in e] ==
+      [("notion", "ROE", "diapo 17"), ("formule", "Return on Equity (ROE)", "diapo 19")], e)
+verif("encadré formule : lignes LaTeX identiques", e[1]["lignes"] ==
+      ["> $$\\text{ROE} = \\frac{\\text{Net Income}}{\\text{Sales}}$$", "> $$\\text{ROE} = 22.5\\%$$"], e[1]["lignes"])
+verif("encadré : ligne du titre", lignes_d[e[1]["ligne"]] == "> [!success] Return on Equity (ROE)")
+e_doc = resumer.encadres(DOCUMENT)
+verif("encadrés document : seule la formule (capture), section Méthode",
+      [(x["type"], x["nom"], x["source"], x["lignes"]) for x in e_doc] ==
+      [("formule", "Formule", "section « Méthode »", ["> ![[X_formule_p2_1.png]]"])], e_doc)
+
+# ───────────── ancres ─────────────
+avec = resumer.poser_ancres(DIAPOS, e)
+verif("ancre de notion posée", "> [!info] ROE\n> **ROE = bénéfice net / fonds propres, dépend :**\n>   - Rendement des ventes "
+      "(return on sales)\n>   - Ratio d’endettement\n\n^notion-1\n\n### Diapo 18" in avec)
+verif("ancre de formule posée", "> $$\\text{ROE} = 22.5\\%$$\n\n^formule-1\n\nTexte après" in avec)
+verif("ancres posées une seule fois", avec.count("^formule-") == 1 and avec.count("^notion-") == 1)
+deux = resumer.poser_ancres(avec, resumer.encadres(avec))
+verif("idempotence des ancres", deux == avec)
+verif("corps inchangé hormis les ancres", corps_sans_ajouts(avec) == DIAPOS.rstrip("\n"))
+doc_anc = resumer.poser_ancres(DOCUMENT, e_doc)
+verif("ancre document", "> ![[X_formule_p2_1.png]]\n\n^formule-1\n\n> [!note]-" in doc_anc)
+
+# ───────────── parties ─────────────
+e2 = resumer.encadres(avec)
+pf = resumer.partie_formules(e2)
+attendu_f = ("%% smartexplorer:formules %%\n"
+             "## Formules\n"
+             "> [!success] Return on Equity (ROE) — diapo 19\n"
+             "> $$\\text{ROE} = \\frac{\\text{Net Income}}{\\text{Sales}}$$\n"
+             "> $$\\text{ROE} = 22.5\\%$$\n"
+             "> [[#^formule-1|→ dans la leçon]]")
+verif("partie Formules au format exact", pf == attendu_f, pf)
+pn = resumer.partie_notions(e2)
+attendu_n = ("%% smartexplorer:notions %%\n"
+             "## Notions\n"
+             "> [!info] ROE — diapo 17\n"
+             "> **ROE = bénéfice net / fonds propres, dépend :**\n"
+             ">   - Rendement des ventes (return on sales)\n"
+             ">   - Ratio d’endettement\n"
+             "> [[#^notion-1|→ dans la leçon]]")
+verif("partie Notions au format exact", pn == attendu_n, pn)
+pf_doc = resumer.partie_formules(resumer.encadres(doc_anc))
+verif("partie Formules document : capture recopiée",
+      pf_doc == "%% smartexplorer:formules %%\n## Formules\n> [!success] Formule — section « Méthode »\n"
+                "> ![[X_formule_p2_1.png]]\n> [[#^formule-1|→ dans la leçon]]", pf_doc)
+
+# plusieurs formules : séparées par une ligne vide, numérotées dans l'ordre
+DEUX_F = DIAPOS + "\n### Diapo 20 — Suite\n\n> [!success] Formule\n> $$a=b$$\n"
+e3 = resumer.encadres(DEUX_F)
+a3 = resumer.poser_ancres(DEUX_F, e3)
+pf3 = resumer.partie_formules(resumer.encadres(a3))
+verif("deux formules : numérotation et séparation",
+      "> [[#^formule-1|→ dans la leçon]]\n\n> [!success] Formule — diapo 20\n> $$a=b$$\n> [[#^formule-2|→ dans la leçon]]" in pf3,
+      pf3)
+verif("deux formules : ancre en fin de note", a3.endswith("> $$a=b$$\n\n^formule-2\n"), a3[-60:])
+
+# note sans encadré
+ev = resumer.encadres(VIDE)
+verif("note sans encadré : Formules",
+      resumer.partie_formules(ev) == "%% smartexplorer:formules %%\n## Formules\nAucune formule dans cette leçon.")
+verif("note sans encadré : Notions",
+      resumer.partie_notions(ev) == "%% smartexplorer:notions %%\n## Notions\nAucune notion définie dans cette leçon.")
+verif("note sans encadré : ancres inchangées", resumer.poser_ancres(VIDE, ev) == VIDE)
+
+# nom avec ] et |
+BIZARRE = "### Diapo 3 — Test\n\n> [!success] Coût [moyen] | pondéré\n> $$x$$\n"
+eb = resumer.encadres(BIZARRE)
+pb = resumer.partie_formules(resumer.encadres(resumer.poser_ancres(BIZARRE, eb)))
+lb = pb.split("\n")
+verif("nom avec ] et | : une seule ligne de titre, lien intact",
+      lb[2] == "> [!success] Coût [moyen] | pondéré — diapo 3" and lb[3] == "> $$x$$"
+      and lb[4] == "> [[#^formule-1|→ dans la leçon]]" and len(lb) == 5, pb)
+
+# notions ajoutées (Task 2 fournira ces entrées vérifiées)
+pa = resumer.partie_notions(e2, [{"nom": "Plan\nfinancier", "definition": "L’expression quantitative.\nSuite.",
+                                  "source": "diapo 4"}])
+verif("notion ajoutée : titre sur une ligne, définition citée",
+      pa.endswith("> [[#^notion-1|→ dans la leçon]]\n\n> [!info] Plan financier — diapo 4\n> L’expression quantitative.\n> Suite."),
+      pa)
+
+# ───────────── écriture des parties ─────────────
+resume = "%% smartexplorer:resume %%\n## Résumé\n> [!abstract] Résumé de la leçon\n> **Repères :** à compléter à l'envoi"
+note = resumer.ecrire_parties(avec, pf, pn, resume)
+verif("parties à la fin, dans l'ordre, séparées par une ligne vide",
+      note == avec.rstrip("\n") + "\n\n" + pf + "\n\n" + pn + "\n\n" + resume + "\n", note[-400:])
+verif("note : un seul saut de ligne final", note.endswith("\n") and not note.endswith("\n\n"))
+note2 = resumer.ecrire_parties(note, pf, pn, resume)
+verif("réécriture : parties remplacées, pas doublées", note2 == note and note2.count("%% smartexplorer:formules %%") == 1)
+verif("après écriture : encadrés des parties ignorés", len(resumer.encadres(note)) == 2)
+verif("après écriture : ancres toujours idempotentes", resumer.poser_ancres(note, resumer.encadres(note)) == note)
+verif("après écriture : corps de la leçon inchangé", corps_sans_ajouts(note) == DIAPOS.rstrip("\n"))
+verif("sections ignorent les parties du bas", [x["source"] for x in resumer.sections(note)] == ["diapo 17", "diapo 18", "diapo 19"])
+
+print(f"\nBilan : OK {sum(res)}/{len(res)}")
+sys.exit(0 if all(res) else 1)
