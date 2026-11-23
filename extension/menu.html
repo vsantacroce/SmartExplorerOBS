@@ -7,8 +7,8 @@
 </head>
 <body>
   <nav class="onglets">
-    <button class="onglet actif" data-vue="envoyer">Envoyer</button>
-    <button class="onglet" data-vue="plan" id="onglet-plan">Plan</button>
+    <button class="onglet actif" data-vue="envoyer">Envoyer une leçon</button>
+    <button class="onglet" data-vue="plan" id="onglet-plan">Plan de cours</button>
     <button class="onglet" data-vue="archive">Historique</button>
   </nav>
 
@@ -17,14 +17,6 @@
       <div class="ligne"><span class="pastille" id="page-type">…</span><span class="titre" id="page-titre"></span></div>
       <button class="principal" id="btn-convertir">Convertir cette page</button>
       <div class="statut" id="statut-envoi"></div>
-      <div id="bloc-plan" hidden>
-        <button id="btn-planifier">Planifier ce cours</button>
-        <div id="choix-cours" hidden>
-          <label>Cours du vault<select id="cours-plan"></select></label>
-          <button class="principal" id="btn-confirmer-cours">Confirmer le cours</button>
-        </div>
-        <div class="statut" id="statut-plan"></div>
-      </div>
     </div>
 
     <h2>Notes <span id="compte-actives"></span></h2>
@@ -37,6 +29,18 @@
   </section>
 
   <section id="vue-plan" hidden>
+    <div class="carte" id="bloc-plan">
+      <p class="petit" id="plan-hors-moodle">Ouvrez la page d'un cours Moodle pour le planifier.</p>
+      <div id="zone-planifier" hidden>
+        <div class="ligne"><span class="pastille">Cours Moodle</span><span class="titre" id="plan-page-titre"></span></div>
+        <button class="principal" id="btn-planifier">Planifier ce cours</button>
+        <div id="choix-cours" hidden>
+          <label>Cours du vault<select id="cours-plan"></select></label>
+          <button class="principal" id="btn-confirmer-cours">Confirmer le cours</button>
+        </div>
+        <div class="statut" id="statut-plan"></div>
+      </div>
+    </div>
     <div id="plan"><p class="vide">Chargement…</p></div>
   </section>
 

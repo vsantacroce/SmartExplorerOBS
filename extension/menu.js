@@ -3,6 +3,7 @@
 const HOTE = "com.envoyer_obsidian.relais";
 const $ = (s, r = document) => r.querySelector(s);
 let etat = { cours: [], actives: [], archive: [] };
+let pageMoodle = false;                    // l'onglet actif est une page de cours Moodle
 let planCours = [];
 let dernierPlanVu = null;
 const messagesPlan = {};                 // statut de chaque carte du Plan, par slug : survit au re-rendu
@@ -62,8 +63,10 @@ async function initPage() {
   let chemin = "";
   try { chemin = new URL((tab && tab.url) || "").pathname; } catch (e) { /* adresse illisible */ }
   if (chemin.includes("/course/view.php")) {
-    $("#page-type").textContent = "Cours Moodle";
-    $("#bloc-plan").hidden = false;
+    pageMoodle = true;
+    $("#plan-hors-moodle").hidden = true;
+    $("#zone-planifier").hidden = false;
+    $("#plan-page-titre").textContent = tab.title || "";
     $("#btn-planifier").onclick = () => {
       $("#btn-planifier").disabled = true;
       poserStatut($("#statut-plan"), "Lecture de la page Moodle…");
@@ -83,6 +86,7 @@ async function initPage() {
     poserStatut($("#statut-envoi"), "Capture en cours…");
     chrome.runtime.sendMessage({ cmd: "convertir", tabId: tab.id });
   };
+  if (pageMoodle) montrerVue("plan");      // sur une page de cours Moodle, le menu s'ouvre sur « Plan de cours »
 }
 
 async function afficherDernierEnvoi() {
@@ -95,7 +99,7 @@ async function afficherDernierEnvoi() {
 }
 
 async function afficherDernierPlan() {
-  if ($("#bloc-plan").hidden) return;
+  if (!pageMoodle) return;
   const { dernierPlan } = await chrome.storage.local.get("dernierPlan");
   dernierPlanVu = dernierPlan || null;
   const choix = $("#choix-cours");
@@ -447,11 +451,11 @@ function afficherPlan() {
   const zone = $("#plan");
   zone.textContent = "";
   const n = planCours.filter((c) => c.a_mettre_a_jour).length;
-  $("#onglet-plan").textContent = n ? `Plan (${n})` : "Plan";
+  $("#onglet-plan").textContent = n ? `Plan de cours (${n})` : "Plan de cours";
   if (!planCours.length) {
     const p = document.createElement("p");
     p.className = "vide";
-    p.textContent = "Ouvrez une page de cours Moodle et cliquez Planifier ce cours.";
+    p.textContent = "Aucun cours cartographié pour l'instant.";
     zone.appendChild(p);
     return;
   }
@@ -490,13 +494,14 @@ async function charger() {
   chrome.runtime.sendMessage({ cmd: "badge" });
 }
 
-document.querySelectorAll(".onglet").forEach((o) => (o.onclick = () => {
-  document.querySelectorAll(".onglet").forEach((x) => x.classList.toggle("actif", x === o));
-  $("#vue-envoyer").hidden = o.dataset.vue !== "envoyer";
-  $("#vue-archive").hidden = o.dataset.vue !== "archive";
-  $("#vue-plan").hidden = o.dataset.vue !== "plan";
-  if (o.dataset.vue === "plan") chargerPlan();
-}));
+function montrerVue(vue) {
+  document.querySelectorAll(".onglet").forEach((x) => x.classList.toggle("actif", x.dataset.vue === vue));
+  $("#vue-envoyer").hidden = vue !== "envoyer";
+  $("#vue-archive").hidden = vue !== "archive";
+  $("#vue-plan").hidden = vue !== "plan";
+  if (vue === "plan") chargerPlan();
+}
+document.querySelectorAll(".onglet").forEach((o) => (o.onclick = () => montrerVue(o.dataset.vue)));
 $("#recherche").oninput = afficherArchive;
 
 initPage().then(() => { afficherDernierEnvoi(); afficherDernierPlan(); });

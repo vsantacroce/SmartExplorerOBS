@@ -40,7 +40,7 @@ Si Claude Code n'a jamais été utilisé sur cet ordinateur, connectez-le une fo
 
 ### Planifier un cours Moodle
 
-1. Sur une page de cours Moodle, ouvrez le menu et cliquez **Planifier ce cours**. La première fois, confirmez à quel cours du vault cette page Moodle correspond.
+1. Sur une page de cours Moodle, ouvrez le menu : il s'ouvre sur l'onglet **Plan de cours**. Cliquez **Planifier ce cours**. La première fois, confirmez à quel cours du vault cette page Moodle correspond.
 2. Le relais lit la page sans IA et garde une carte du cours (`Documents\Obsidian-Arrivée\cours\<cours>\carte.json`, avec l'historique daté). Pour chaque ressource, il détermine si SmartExplorerOBS l'a reçue, si elle est placée dans le vault, ou si elle est déjà copiée dans votre partie du vault (propriété `source:` ou `moodle:` de la note).
 3. Onglet **Plan** : pour chaque cours, les changements depuis la dernière note, les ressources **à envoyer** (bouton **Ouvrir**, puis **Convertir** comme d'habitude : l'extension retient de quelle ressource Moodle vient le PDF, et Placer pose la propriété `moodle: <numéro de la ressource>` sur la note placée) et les ressemblances à rattacher à la main.
 4. **Mettre à jour** écrit la note `<vault>\SmartExplorer\Plan\Moodle — <cours>.md`.
