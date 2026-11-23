@@ -156,6 +156,28 @@ verif("Adv caractère combinant refusé", F(["rate = x̄"], "rate = x̄")[0] is 
 verif("Adv accents décomposés de l'original tolérés", F([r"\text{Écart} = 5"], "Écart = 5")[0] is True)
 verif("Adv valeur absolue et factorielle comptées", F(["rate = |a|"], "rate = a")[0] is False and F(["rate = n!"], "rate = n")[0] is False
       and F(["rate = |a| n!"], "rate = |a| n!")[0] is True and F([r"rate = a\!b"], "rate = a b")[0] is True)
+# ───────── Tâche 1, correctifs tour 5 : nom de l'encadré, liste blanche, tirets Pd de l'original ─────────
+O19 = ("Return on Equity (ROE)\nNet Income Sales Assets\nROE = -------------- * --------- * ----------------------------\n"
+       "Sales Assets Shareholders’ Equity\n640 10’120 3’996\nROE = -------------- * --------- * --------------- = 22.5%\n"
+       "10’120 3’996 2’886\nROE = Profitability * Asset * Financial Leverage\nratio Turnover ratio ratio")
+L19 = [L1, L2, r"ROE = \text{Profitability ratio} \times \text{Asset Turnover ratio} \times \text{Financial Leverage ratio}"]
+verif("G1 diapositive 19 acceptée avec le nom", F(L19, O19, "Return on Equity (ROE)") == (True, ""), F(L19, O19, "Return on Equity (ROE)")[1])
+verif("G1 diapositive 19 refusée sans le nom", F(L19, O19)[0] is False and "Return" in F(L19, O19)[1], F(L19, O19)[1])
+verif("G1 nom normalisé (casse, espaces, gras)", F(L19, O19, "**return on  equity (roe)**")[0] is True)
+verif("G1 nom par défaut n'excuse rien", F(L19, O19, "Formule")[0] is False and F(L19, O19, "Concept")[0] is False)
+e19, r19 = assemble.encadre_formule("Return on Equity (ROE)", {"lisible": True, "latex": "\n".join(L19), "affichage": "bloc"}, O19)
+verif("G1 encadré de la diapositive 19 : trois lignes", e19 == "> [!success] Return on Equity (ROE)\n" + "\n".join("> $$" + l + "$$" for l in L19) and r19 == "", r19)
+verif("G1 nom ≠ ligne : mot oublié toujours refusé", F([r"\text{Prix} = \text{Coût} \times \text{Coût}"], "Prix = Coût × Marge", "Marge")[0] is False)
+verif("G1 seule la ligne égale au nom est excusée", F([r"\text{Prix} = \text{Coût}"], "Marge\nPrix = Coût Marge", "Marge")[0] is False
+      and F([r"\text{Prix} = \text{Coût}"], "Marge\nPrix = Coût", "Marge")[0] is True)
+verif("G1 la ligne-titre reste comptée pour les nombres", F([r"\text{Prix} = 5"], "Marge 7\nPrix = 5", "Marge 7")[0] is False)
+verif("G2 symboles hors liste blanche refusés", all(F([f"rate = n {c} 5"], f"rate = n {c} 5")[0] is False
+      and F([f"rate = n {c} 5"], f"rate = n {c} 5")[1] == f"symbole non vérifiable dans le LaTeX : {c}" for c in "％﹪٪！⌊⌋⌈⌉†一ーˣ"))
+verif("G2 accents, €, ’ toujours acceptés", F([r"\text{Bénéfice net} = 5 €"], "Bénéfice net = 5 €")[0] is True
+      and F([r"\text{Shareholders’ Equity} = 5"], "Shareholders' Equity = 5")[0] is True)
+verif("G3 tirets Pd isolés de l'original = moins", F(["rate = a b"], "rate = a ‐ b")[0] is False and F(["rate = a b"], "rate = a ― b")[0] is False
+      and F(["rate = a b"], "rate = a ⸺ b")[0] is False and F(["rate = a - b"], "rate = a ‐ b")[0] is True)
+verif("G3 trait d'union U+2011 entre lettres ignoré", F([r"\text{Log normal return} = x 2"], "Log‑normal return = x 2")[0] is True)
 verif("Adv variation négative toujours acceptée", F([r"\text{Variation} = -3\ \%"], "Variation = -3 %")[0] is True)
 
 ok = sum(1 for _, c in res if c)

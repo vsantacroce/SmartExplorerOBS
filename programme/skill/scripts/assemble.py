@@ -253,8 +253,8 @@ _GLYPHES_COMPTES = set("≤≥≠≈≃±∓÷→⇒−×·–⁰¹²³⁴⁵⁶
 _GLYPHES_SYMBOLES = {"∑": "Σ∑", "∏": "Π∏", "∫": "∫", "√": "√", "∞": "∞", "∂": "∂"}
 _GREC_NOMS = {g: n for n, g in _GREC_MIN.items()} | {g: n for n, gs in _GREC_MAJ.items() for g in gs}
 _MOINS_TOUJOURS = "−－﹣‒⁻₋"                        # original : toujours un moins (hors suite de tirets)
-_MOINS_TRAIT = "-–—"                                # original : trait d'union s'il est entre deux lettres
 _POURCENTS = "%‰‱"
+_GLYPHES_PERMIS = _GLYPHES_COMPTES | set(_POURCENTS) | set("×·€£’‘“”«»…   ")
 
 
 def _jetons(texte, est_latex):
@@ -298,21 +298,22 @@ def _relations(texte, est_latex):
 
 def _signes(texte, est_latex):
     """((nb de +, nb de =), nb de signes moins, (nb de <, nb de >)). Original : lignes de traits, traits accolés,
-    traits d'union (`-` `–` `—`) entre deux lettres ignorés ; `−` et un tiret en début de ligne (puce ou moins renvoyé
+    traits d'union (tout tiret Pd hors `−` `－` `﹣` `‒`) entre deux lettres ignorés ; `−` et un tiret en début de ligne (puce ou moins renvoyé
     à la ligne) comptent. LaTeX : chaque `-` `−` `–` compte (les autres tirets y sont refusés par _glyphes_ok)."""
     t = "\n".join(l for l in texte.split("\n") if not re.fullmatch(r"[\s\-=_*—–−]{3,}", l))
-    tirets = _MOINS_TOUJOURS + _MOINS_TRAIT
+    def tiret(x):                                   # original : tout tiret Unicode (Pd) se lit comme `-`
+        return x in _MOINS_TOUJOURS or unicodedata.category(x) == "Pd"
     moins = 0
     for ligne in t.split("\n"):
         for i, c in enumerate(ligne):
             if est_latex:
                 moins += c in "-−–"
                 continue
-            if c not in tirets:
+            if not tiret(c):
                 continue
             av = ligne[i - 1] if i else " "
             ap = ligne[i + 1] if i + 1 < len(ligne) else " "
-            if av in tirets or ap in tirets or (c in _MOINS_TRAIT and av.isalpha() and ap.isalpha()):
+            if tiret(av) or tiret(ap) or (c not in _MOINS_TOUJOURS and av.isalpha() and ap.isalpha()):
                 continue
             moins += 1
     return (t.count("+"), t.count("=")), moins, (t.count("<"), t.count(">"))
@@ -347,8 +348,9 @@ def _commandes_ok(latex, texte, connus, bruts):
 
 
 def _glyphes_ok(latex, texte, bruts):
-    """Caractères non ASCII tapés dans le LaTeX : lettres, chiffres, ponctuation, monnaies et glyphes comptés ailleurs ;
-    ∑ ∏ ∫ √ ∞ ∂ et lettres grecques exigent leur glyphe (ou leur nom) dans l'original ; tout autre symbole est refusé."""
+    """Caractères non ASCII tapés dans le LaTeX (liste blanche) : lettres latines (accentuées, hors lettres modificatives),
+    × · € £ ‰ ‱, ponctuation typographique ’ ‘ “ ” « » …, espaces insécables et fines, glyphes comptés ailleurs ;
+    ∑ ∏ ∫ √ ∞ ∂ et lettres grecques exigent leur glyphe (ou leur nom) dans l'original ; tout le reste est refusé."""
     for ch in dict.fromkeys(latex):
         if ch.isascii() or ch in _GLYPHES_COMPTES:
             continue
@@ -362,17 +364,24 @@ def _glyphes_ok(latex, texte, bruts):
             if not any(g in texte for g in equiv) and not (nom and (nom in bruts or nom.upper() in bruts)):
                 return f"lettre grecque absente du document : {ch}"
             continue
-        cat = unicodedata.category(ch)
-        if cat[0] == "L" or cat in ("Nd", "Sc", "Zs", "Ps", "Pe", "Pi", "Pf", "Po", "Pc"):
+        if ch in _GLYPHES_PERMIS:
+            continue
+        if unicodedata.name(ch, "").startswith("LATIN") and unicodedata.category(ch) != "Lm":   # lettres accentuées
             continue
         return f"symbole non vérifiable dans le LaTeX : {ch}"
     return ""
 
 
-def latex_fidele(lignes, texte_origine):
+def _norm_nom(t):
+    """Normalisation de nom_verifie : gras retiré, minuscules, espaces multiples réduits."""
+    return " ".join((t or "").replace("**", "").lower().split())
+
+
+def latex_fidele(lignes, texte_origine, nom=None):
     """Fidélité du LaTeX au texte d'origine : commandes vérifiables, mots (≥ 2 lettres) du LaTeX présents dans l'origine,
-    nombres en multi-ensemble dans les deux sens (milliers ignorés), relations par genre, nombre de %, de +, de =,
-    de − et de < >. Retourne (True, "") ou (False, raison courte)."""
+    mots (≥ 3 lettres) de l'origine présents dans le LaTeX (hors lignes égales au `nom` de l'encadré), nombres en
+    multi-ensemble dans les deux sens (milliers ignorés), relations par genre, nombre de %, de +, de =, de − et de < >.
+    Retourne (True, "") ou (False, raison courte)."""
     latex = unicodedata.normalize("NFC", "\n".join(lignes))
     texte = unicodedata.normalize("NFC", texte_origine or "")
     mots_l, nb_l = _jetons(latex, True)
@@ -396,7 +405,12 @@ def latex_fidele(lignes, texte_origine):
     ecrits = {m.lower().replace("’", "'") for m in mots_l}       # mots du LaTeX, \log et noms grecs compris
     ecrits |= {_CMD_MOTS.get(n, n).lower() for n in _CMD.findall(latex) if n in _CMD_MOTS or n in _GREC_MIN or n in _GREC_MAJ}
     ecrits |= {_GREC_NOMS[c].lower() for c in latex if c in _GREC_NOMS}
-    for m in mots_o:                                              # mot de 3 lettres ou plus de l'original oublié
+    n = _norm_nom(unicodedata.normalize("NFC", nom or ""))
+    if n in ("", "formule", "concept"):                           # noms par défaut : rien n'est excusé
+        mots_titre = mots_o
+    else:                                                         # ligne-titre égale au nom de l'encadré : excusée
+        mots_titre = _jetons("\n".join(l for l in texte.split("\n") if _norm_nom(l) != n), False)[0]
+    for m in mots_titre:                                          # mot de 3 lettres ou plus de l'original oublié
         if len(m) >= 3 and m.lower().replace("’", "'") not in ecrits:
             return False, f"mot absent du LaTeX : {m}"
     cl, co = Counter(nb_l), Counter(nb_o)
@@ -446,7 +460,7 @@ def encadre_formule(nom, f, texte_origine, capture=None):
         raison = "LaTeX invalide"
     else:
         lignes = latex_lignes(f["latex"])
-        ok, raison = latex_fidele(lignes, texte_origine) if lignes else (False, "LaTeX vide")
+        ok, raison = latex_fidele(lignes, texte_origine, nom) if lignes else (False, "LaTeX vide")
         if ok:
             d = "$" if f.get("affichage") == "ligne" else "$$"
             return callout("success", nom, "\n".join(d + l + d for l in lignes)), ""
