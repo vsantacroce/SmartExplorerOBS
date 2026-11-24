@@ -56,7 +56,7 @@ def resume_fiche(f):
             "recu_le", "termine_le", "place_le", "erreur", "interrompue_le", "relances", "alertes", "a_verifier", "resume", "mesures",
             "chemin_vault", "remarques_placement", "signalements", "etape", "pages", "scan", "debut_conversion",
             "squelette", "moodle", "contenu", "contenu_etat", "contenu_erreur", "mesures_resume",
-            "contenu_apres_placement")
+            "contenu_apres_placement", "plan_reconciliation")
     return {k: f.get(k) for k in cles if f.get(k) is not None}
 
 
@@ -199,6 +199,26 @@ def lancer_conversion(cfg, ident, essai=None):
     raise RuntimeError("impossible de lancer la conversion")
 
 
+def lancer_reconciliation(cfg, ident):
+    """Processus détaché : la réconciliation du plan survit à la fermeture du relais (journal plan.log de la fiche)."""
+    journal_plan = open(commun.dossier(cfg, ident, "plan.log"), "ab")
+    args = [sys.executable, os.path.join(ICI, "reconcilier.py"), ident]
+    base = 0
+    if os.name == "nt":
+        base = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW
+    try:
+        for flags in ((base | 0x01000000), base):     # 0x01000000 = CREATE_BREAKAWAY_FROM_JOB
+            try:
+                subprocess.Popen(args, cwd=ICI, stdin=subprocess.DEVNULL, stdout=journal_plan, stderr=journal_plan,
+                                 creationflags=flags, close_fds=True)
+                return
+            except OSError:
+                continue
+    finally:
+        journal_plan.close()
+    raise RuntimeError("impossible de lancer la réconciliation du plan")
+
+
 def action_envoyer(cfg, msg):
     ident = commun.nouvel_id()
     src = commun.dossier(cfg, ident, "source")
@@ -287,6 +307,11 @@ def action_placer(cfg, msg):
                               etiquettes=etiquettes, sans_resume=bool(msg.get("sans_resume")))
     except placer.Refus as e:
         return {"ok": False, "refus": str(e)}
+    if fiche.get("cours") and fiche.get("contenu_etat") in ("pret", "en_cours"):
+        try:
+            lancer_reconciliation(cfg, fiche["id"])
+        except Exception:                                 # ne gêne jamais la réponse
+            commun.journal(cfg, "erreurs_relais", traceback.format_exc().replace("\n", " | "))
     lien = placer.lien_obsidian(cfg, fiche)
     if msg.get("ouvrir", True):
         try:
