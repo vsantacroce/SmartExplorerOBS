@@ -570,8 +570,9 @@ def valider(reponse_texte, md):
 
 
 def _sans_lien(t):
-    """Texte libre de l'IA : `[[` échappé, pour qu'il ne lie ni n'intègre (`![[…]]`) aucune note du vault."""
-    return t.replace("[[", "\\[\\[")
+    """Texte libre de l'IA : tout `[` voisin d'un autre `[` échappé (`[[[x]]]` compris), pour qu'il ne lie ni
+    n'intègre (`![[…]]`) aucune note du vault : aucune suite `[[` ne reste."""
+    return re.sub(r"\[(?=\[)|(?<=\[)\[", r"\\[", t)
 
 
 def _rubrique(nom, valeur):

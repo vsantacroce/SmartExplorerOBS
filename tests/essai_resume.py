@@ -1035,6 +1035,9 @@ if hasattr(placer_mod, "poser_liste"):
           and yaml.safe_load("\n".join(e))["sujets"] == ["n1", "multi ligne", "c\\d"], e)
     placer_mod.poser_liste(e, "sujets", [" "])
     verif("poser_liste : liste vide → propriété retirée", e == ["a: 1", "b: 2"], e)
+    e = []
+    placer_mod.poser_liste(e, "aliases", ["[[[x]]]", "a [[[[b]]]] c"])
+    verif("poser_liste : crochets triples réduits, aucun lien", e == ["aliases:", '  - "[x]"', '  - "a [b] c"'], e)
 else:
     verif("poser_liste : existe", False)
 
@@ -1216,6 +1219,9 @@ verif("M1 : citations des notions ajoutées et liens « → dans la leçon » in
       .endswith("> texte [[cité]] tel quel"))
 _pn = resumer.partie_notions([], [{"nom": "X [[Note]]", "definition": "une définition assez longue", "source": "diapo 2"}])
 verif("2C-1 : nom de notion ajoutée sans lien Obsidian", "X \\[\\[Note]]" in _pn and "X [[Note]]" not in _pn, _pn)
+_t3 = resumer._sans_lien("a [[[x]]] b ![[[[y]]")
+verif("_sans_lien : crochets triples ou plus, aucune suite [[ non échappée", "[[" not in _t3
+      and "[[x]]" not in _t3 and re.sub(r"\\\[", "", _t3) == "a x]]] b !y]]", _t3)
 _e1 = []
 placer_mod.poser_liste(_e1, "sujets", ["Voir [[Note]] ici"])
 verif("2C-1 : poser_liste remplace [[ ]] par [ ]", _e1 == ["sujets:", '  - "Voir [Note] ici"'], _e1)
