@@ -60,6 +60,9 @@ def faux_resume():
         if citation:
             c["notions"].append({"nom": "Notion de test", "definition": citation[0], "source": citation[1],
                                  "exemples": [{"texte": citation[0], "source": citation[1]}]})
+        if "SUJETS CONNUS\n" in consigne:      # reprend le premier sujet connu, en minuscules (casse ignorée par valider)
+            deb = consigne.index("SUJETS CONNUS\n") + len("SUJETS CONNUS\n")
+            c["sujets"] = [{"titre": consigne[deb:].split("\n")[0].lower(), "connu": False}]
         if "peu" in modes:
             c["points_cles"] = c["points_cles"][:1]
         if mode == "invente":
