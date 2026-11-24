@@ -193,7 +193,7 @@ def partie_notions(encadres_, ajoutees=()):
                for e in encadres_ if e["type"] == "notion"]
     for n in ajoutees:
         corps = [("> " + l) if l.strip() else ">" for l in str(n.get("definition", "")).strip().split("\n")]
-        entrees.append(_entree("info", n.get("nom", ""), n.get("source", ""), corps))
+        entrees.append(_entree("info", _sans_lien(str(n.get("nom", ""))), n.get("source", ""), corps))
     return _partie(MARQUE_NOTIONS, "## Notions", entrees, "Aucune notion définie dans cette leçon.")
 
 

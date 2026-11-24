@@ -68,10 +68,10 @@ def poser_propriete(entete, cle, valeur):
 def poser_liste(entete, cle, valeurs):
     """Propriété liste YAML (`cle:` puis `  - "valeur"`), à la place d'une éventuelle propriété existante
     (y compris ses lignes `  - …`). Valeurs aplaties sur une ligne, guillemets doubles remplacés par `'`,
-    barres obliques inverses doublées (chaîne YAML entre guillemets), caractères de contrôle retirés ;
+    barres obliques inverses doublées (chaîne YAML entre guillemets), `[[`/`]]` réduits à `[`/`]` (pas de lien), caractères de contrôle retirés ;
     valeurs vides écartées. Liste vide : la propriété est retirée."""
     propres = ["".join(c for c in " ".join(str(v or "").split()) if unicodedata.category(c) != "Cc")
-               .replace('"', "'").replace("\\", "\\\\").strip() for v in valeurs]
+               .replace('"', "'").replace("[[", "[").replace("]]", "]").replace("\\", "\\\\").strip() for v in valeurs]
     lignes = [f"{cle}:"] + [f'  - "{v}"' for v in propres if v]
     for i, ligne in enumerate(entete):
         if re.match(rf"{re.escape(cle)}\s*:", ligne):

@@ -1209,6 +1209,11 @@ verif("M1 : citations des notions ajoutées et liens « → dans la leçon » in
       "> [[#^formule-1|→ dans la leçon]]" in resumer.partie_formules(e2)
       and resumer.partie_notions([], [{"nom": "N", "definition": "texte [[cité]] tel quel", "source": "diapo 4"}])
       .endswith("> texte [[cité]] tel quel"))
+_pn = resumer.partie_notions([], [{"nom": "X [[Note]]", "definition": "une définition assez longue", "source": "diapo 2"}])
+verif("2C-1 : nom de notion ajoutée sans lien Obsidian", "X \\[\\[Note]]" in _pn and "X [[Note]]" not in _pn, _pn)
+_e1 = []
+placer_mod.poser_liste(_e1, "sujets", ["Voir [[Note]] ici"])
+verif("2C-1 : poser_liste remplace [[ ]] par [ ]", _e1 == ["sujets:", '  - "Voir [Note] ici"'], _e1)
 cm2, _ = resumer.valider(json.dumps({"sujets": [None, "Brut", {"titre": "  Plan\nfinancier ", "connu": True},
                                                 {"titre": ""}, {"titre": 3}, {"connu": False}, ["x"]]}), DIAPOS)
 verif("M2 : sujets normalisés en [{titre non vide, connu: false}]",
