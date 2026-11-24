@@ -307,11 +307,15 @@ def action_placer(cfg, msg):
                               etiquettes=etiquettes, sans_resume=bool(msg.get("sans_resume")))
     except placer.Refus as e:
         return {"ok": False, "refus": str(e)}
-    if fiche.get("cours") and fiche.get("contenu_etat") in ("pret", "en_cours"):
+    if (fiche.get("cours") and fiche.get("contenu_etat") in ("pret", "en_cours")
+            and os.environ.get("SMARTEXPLORER_SANS_RECONCILIATION") != "1"):
         try:
             lancer_reconciliation(cfg, fiche["id"])
         except Exception:                                 # ne gêne jamais la réponse
-            commun.journal(cfg, "erreurs_relais", traceback.format_exc().replace("\n", " | "))
+            try:
+                commun.journal(cfg, "erreurs_relais", traceback.format_exc().replace("\n", " | "))
+            except Exception:
+                pass
     lien = placer.lien_obsidian(cfg, fiche)
     if msg.get("ouvrir", True):
         try:

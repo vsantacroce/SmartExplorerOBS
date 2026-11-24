@@ -1,6 +1,8 @@
 """Essai du chantier 1 (carte Moodle) : analyse d'une page de cours, sur une page de test sans donnée personnelle."""
 import copy, json, os, re, shutil, sys
 
+os.environ["SMARTEXPLORER_SANS_RECONCILIATION"] = "1"     # les essais ne lancent pas de vraie réconciliation
+
 ICI = os.path.dirname(os.path.abspath(__file__))
 SRC = sys.argv[1]                                   # dossier SmartExplorerOBS
 BASE = os.path.join(ICI, "bac_plan")

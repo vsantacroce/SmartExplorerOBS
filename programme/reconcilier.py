@@ -9,6 +9,7 @@ Usage : python reconcilier.py <id>
 """
 import json
 import os
+import re
 import sys
 import time
 
@@ -24,14 +25,12 @@ DEBUT_RESUME, FIN_RESUME = "=====DEBUT_RESUME=====", "=====FIN_RESUME====="
 DEBUT_LECON, FIN_LECON = resumer.DEBUT_LECON, resumer.FIN_LECON
 LIMITE_LECON = 30000
 ESSAIS_VERROU, PAUSE_VERROU = 3, 5
-_MARQUES = (DEBUT_PLAN, FIN_PLAN, DEBUT_RESUME, FIN_RESUME, DEBUT_LECON, FIN_LECON)
+_MARQUE = re.compile(r"=+((?:DEBUT|FIN)_(?:PLAN|RESUME|LECON))=+")      # toute suite de « = » autour du nom
 
 
 def _neutraliser(texte):
     """Une marque de délimitation présente dans la donnée est altérée, pour qu'elle ne puisse pas fermer le bloc."""
-    for m in _MARQUES:
-        texte = texte.replace(m, m.replace("=====", "==="))
-    return texte
+    return _MARQUE.sub(r"===\1===", texte)
 
 
 def _json(v):
@@ -142,36 +141,43 @@ def _suivi(cfg, ident, rec):
 
 def reconcilier(cfg, ident, attente_max=2700, pas=5):
     """Attend le résumé, propose des opérations de plan et écrit `fiche["plan_reconciliation"]`. Ne lève jamais
-    d'exception ; renvoie ce champ ({"etat": None} si rien n'est à faire : pas de cours, ou leçon non placée)."""
+    d'exception ; renvoie ce champ ({"etat": None} si rien n'est à faire : pas de cours, ou leçon non placée).
+    Rien n'est écrit dans la fiche pendant l'attente du résumé (il y écrit lui-même) ; chaque écriture relit la fiche."""
+    cfg = {k: v for k, v in cfg.items() if k != "vault"}                # le vault n'est jamais utilisé ici
     rec = {"etat": "erreur"}
     try:
         fiche = commun.lire_fiche(cfg, ident)
         if not fiche.get("cours") or fiche.get("etat") != "placee":
             return {"etat": None}
-        rec = {"etat": "en_cours", "pid": os.getpid(), "debut": commun.maintenant()}
-        _ecrire_champ(cfg, ident, rec)
-        debut = rec["debut"]
+        debut = commun.maintenant()
         try:
-            rec = _reconcilier(cfg, ident, fiche, attente_max, pas)
+            fiche = _attendre_resume(cfg, ident, fiche, attente_max, pas)
+            _ecrire_champ(cfg, ident, {"etat": "en_cours", "pid": os.getpid(), "debut": debut})
+            rec = _reconcilier(cfg, ident, fiche)
         except Exception as e:  # noqa: BLE001 — jamais de « en_cours » sans fin
             rec = {"etat": "erreur", "raison": resumer._abrege(f"{e}", 200)}
         rec["debut"], rec["fin"] = debut, commun.maintenant()
-        _journal(cfg, "plans", f"{ident}\t{rec['etat']}\t{rec.get('raison', '')}\t"
-                               f"{rec.get('propositions', '')}\t{rec.get('rejets', '')}")
+        _journal(cfg, "plans", f"{ident}	{rec['etat']}	{rec.get('raison', '')}	"
+                               f"{rec.get('propositions', '')}	{rec.get('rejets', '')}")
         _ecrire_champ(cfg, ident, rec)
         _suivi(cfg, ident, rec)
     except Exception as e:  # noqa: BLE001
-        _journal(cfg, "plans", f"{ident}\téchec inattendu\t{resumer._abrege(f'{e}', 200)}")
+        _journal(cfg, "plans", f"{ident}	échec inattendu	{resumer._abrege(f'{e}', 200)}")
         rec = dict(rec, etat="erreur", raison=resumer._abrege(f"{e}", 200))
     return rec
 
 
-def _reconcilier(cfg, ident, fiche, attente_max, pas):
-    slug = commun.nettoyer_nom(fiche["cours"])
-    fin_attente = time.monotonic() + attente_max                       # 3. attendre le résumé
+def _attendre_resume(cfg, ident, fiche, attente_max, pas):
+    fin_attente = time.monotonic() + attente_max
     while fiche.get("contenu_etat") == "en_cours" and time.monotonic() < fin_attente:
         time.sleep(max(0.0, min(pas, fin_attente - time.monotonic())))
         fiche = commun.lire_fiche(cfg, ident)
+    return fiche
+
+
+def _reconcilier(cfg, ident, fiche):
+    cours = fiche["cours"]                                             # nom du cours dans le vault
+    slug = commun.nettoyer_nom(cours)                                  # dossier de travail
     contenu = fiche.get("contenu")
     if fiche.get("contenu_etat") != "pret" or not isinstance(contenu, dict):
         return {"etat": "saute", "raison": "résumé indisponible"}
@@ -198,13 +204,13 @@ def _reconcilier(cfg, ident, fiche, attente_max, pas):
         operations = resumer._extraire_json(sortie.get("result") or "").get("operations")
     except ValueError as e:
         return {"etat": "erreur", "mesures": mesures, "raison": resumer._abrege(f"{e}", 200)}
-    props, rejets = plan.valider(operations, plan_ or plan.vide(slug), ident, texte)    # 7. valider et ranger
+    props, rejets = plan.valider(operations, plan_ or plan.vide(cours), ident, texte)    # 7. valider et ranger
     for r in rejets:
         _journal(cfg, "plans", f"rejet\t{ident}\t{r}")
     n = None
     for essai in range(ESSAIS_VERROU):
         try:
-            n = plan.ajouter_propositions(cfg, slug, slug, props)
+            n = plan.ajouter_propositions(cfg, slug, cours, props)
             break
         except commun.Occupe:
             if essai < ESSAIS_VERROU - 1:
@@ -215,4 +221,4 @@ def _reconcilier(cfg, ident, fiche, attente_max, pas):
 
 
 if __name__ == "__main__":
-    reconcilier(commun.charger_config(), sys.argv[1])
+    reconcilier({k: v for k, v in commun.charger_config().items() if k != "vault"}, sys.argv[1])

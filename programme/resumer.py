@@ -332,11 +332,12 @@ def _liste_sources(sources):
     return "SOURCES AUTORISÉES\n" + "\n".join(f"- {s}" for s in sources) + "\nFIN DES SOURCES"
 
 
+_MARQUE = re.compile(r"=+((?:DEBUT|FIN)_(?:LECON|RESUMES))=+")      # toute suite de « = » autour du nom
+
+
 def _neutraliser(texte):
     """Une marque de délimitation présente dans la donnée est altérée, pour qu'elle ne puisse pas fermer le bloc."""
-    for m in (DEBUT_LECON, FIN_LECON, DEBUT_RESUMES, FIN_RESUMES):
-        texte = texte.replace(m, m.replace("=====", "==="))
-    return texte
+    return _MARQUE.sub(r"===\1===", texte)
 
 
 def consigne_resume(texte, sources):
