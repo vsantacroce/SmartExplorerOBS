@@ -561,8 +561,18 @@ function ligneNotionAReunir(p) {
     btns.forEach((b) => { b.disabled = true; });
     poserStatut(st, reunir ? "Réunion…" : "Enregistrement…");
     const rep = await relais({ action: "concepts_decider", a: p.a, b: p.b, reunir });
-    if (rep.ok) chargerPlan();
-    else { poserStatut(st, rep.refus || rep.erreur, "err"); btns.forEach((b) => { b.disabled = false; }); }
+    const remarques = Array.isArray(rep.remarques) ? rep.remarques.filter(Boolean) : [];
+    if (rep.ok && remarques.length) {
+      // Décision enregistrée, mais une note n'a pas pu être écrite : la ligne reste, avec la raison,
+      // jusqu'au prochain chargement du plan.
+      poserStatut(st, remarques.join(" ; "), "err");
+    } else if (rep.ok) {
+      chargerPlan();
+    } else {
+      poserStatut(st, rep.refus || rep.erreur, "err");
+      if (String(rep.refus || "").includes("inconnue ou déjà traitée")) chargerPlan();
+      else btns.forEach((b) => { b.disabled = false; });
+    }
   };
   const btns = [];
   for (const [libelle, reunir] of [["Réunir", true], ["Garder séparées", false]]) {
