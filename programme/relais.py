@@ -26,6 +26,7 @@ import traceback
 
 import carte
 import commun
+import concepts
 import placer
 import plan_relais
 import squelette
@@ -353,11 +354,21 @@ def action_ouvrir(cfg, msg):
     return {"ok": True}
 
 
+def action_concepts_decider(cfg, msg):
+    a, b, reunir = msg.get("a"), msg.get("b"), msg.get("reunir")
+    if not (isinstance(a, str) and isinstance(b, str) and isinstance(reunir, bool)):
+        return {"ok": False, "refus": "décision invalide"}
+    try:
+        return concepts.decider(cfg, a, b, reunir)
+    except placer.Refus as e:
+        return {"ok": False, "refus": str(e)}
+
+
 ACTIONS = {"etat": action_etat, "envoyer": action_envoyer, "placer": action_placer, "ecarter": action_ecarter,
            "relancer": action_relancer,
            "placer_squelette": action_placer_squelette,
            "signaler": action_signaler, "ouvrir": action_ouvrir,
-           "cartographier": plan_relais.cartographier, "plan_etat": plan_relais.plan_etat,
+           "cartographier": plan_relais.cartographier, "plan_etat": plan_relais.plan_etat, "concepts_decider": action_concepts_decider,
            "rattacher": plan_relais.rattacher, "mettre_a_jour": plan_relais.mettre_a_jour,
            "dossier_fichiers": plan_relais.dossier_fichiers, "ping": lambda c, m: {"ok": True, "pong": True}}
 

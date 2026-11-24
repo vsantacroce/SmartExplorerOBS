@@ -449,6 +449,89 @@ verif("2C valider : synonymes_proposes gardés et nettoyés",
       cv["synonymes_proposes"] == [{"nom": "WACC", "meme_que": "Coût du capital", "indice": "diapo 12"}], cv["synonymes_proposes"])
 verif("2C valider : synonymes écartés notés", sum("synonyme" in r for r in rj) == 6, rj)
 
+# ───────────── Tâche 5 : décision sur les synonymes proposés ─────────────
+import relais
+shutil.rmtree(CV4, ignore_errors=True)
+if os.path.exists(INDEX4):
+    os.remove(INDEX4)
+LECON_SYN = [{"nom": "WACC", "meme_que": "Coût du capital", "indice": "diapo 12"}]
+AUCUN = concepts.decider(CFG4, "x", "y", True)
+verif("2C décider : paire inconnue", AUCUN.get("ok") is False and AUCUN.get("refus") == "proposition inconnue ou déjà traitée", AUCUN)
+
+# refus : la paire n'est plus jamais reproposée
+g1 = placer4(lecon("WACC", "Coût du capital"), "Leçon G1", contenu_etat="pret", contenu={"synonymes_proposes": LECON_SYN})
+verif("2C décider : proposition lisible", concepts.propositions(CFG4) == [
+    {"a": "wacc", "b": "coût du capital", "nom_a": "WACC", "nom_b": "Coût du capital", "indice": "diapo 12"}], concepts.propositions(CFG4))
+r = concepts.decider(CFG4, "coût du capital", "wacc", False)            # ordre inversé : même paire
+verif("2C décider : refus accepté", r == {"ok": True, "remarques": []}, r)
+verif("2C décider : refus → plus de proposition, paire en refus", concepts.propositions(CFG4) == []
+      and [concepts._paire(x) for x in concepts.lire_index(CFG4)["refus"]] == [frozenset(("wacc", "coût du capital"))])
+placer4(lecon("WACC", "Coût du capital"), "Leçon G2", contenu_etat="pret", contenu={"synonymes_proposes": LECON_SYN})
+verif("2C décider : refus → jamais reproposée", concepts.propositions(CFG4) == [], concepts.propositions(CFG4))
+verif("2C décider : refus → rien n'est réuni", all(not e["renvoi"] for e in concepts.lire_index(CFG4)["notions"].values()))
+r = concepts.decider(CFG4, "wacc", "coût du capital", False)
+verif("2C décider : déjà traitée", r.get("ok") is False, r)
+
+# réunion : WACC 1 source, Coût du capital 2 sources
+shutil.rmtree(CV4, ignore_errors=True)
+os.remove(INDEX4)
+placer4(lecon("Gamma", "Coût du capital"), "Leçon H0", contenu_etat="pret", contenu={})
+placer4(lecon("Levier", "Coût du capital"), "Leçon H2", contenu_etat="pret", contenu={})
+placer4(lecon("WACC", "Delta"), "Leçon H1", contenu_etat="pret", contenu={"synonymes_proposes": LECON_SYN})
+verif("2C décider : départ 1 + 2 sources", len(concepts.lire_index(CFG4)["notions"]["wacc"]["sources"]) == 1
+      and len(concepts.lire_index(CFG4)["notions"]["coût du capital"]["sources"]) == 2)
+r = concepts.decider(CFG4, "wacc", "coût du capital", True)
+verif("2C décider : réunion acceptée", r == {"ok": True, "remarques": []}, r)
+cc = lire4(NOT4, "Coût du capital.md")
+verif("2C décider : cible = celle qui a le plus de sources, WACC en alias, trois blocs",
+      "type: notion-smartexplorer" in cc and "aliases:" in cc and "WACC" in cc.split("---")[1] and cc.count("\n## ") == 3, cc)
+wn = lire4(NOT4, "WACC.md")
+verif("2C décider : WACC.md est une note de renvoi", "type: notion-smartexplorer" in wn and wn.count("\n## ") == 0
+      and "[[SmartExplorer/Conceptual Vault/Notions/Coût du capital|Coût du capital]]" in wn, wn)
+ix = concepts.lire_index(CFG4)
+verif("2C décider : index après réunion", ix["propositions"] == [] and ix["refus"] == []
+      and ix["notions"]["wacc"]["sources"] == [] and ix["notions"]["wacc"]["renvoi"] == "coût du capital"
+      and len(ix["notions"]["coût du capital"]["sources"]) == 3
+      and ix["notions"]["coût du capital"]["alias"] == ["WACC"], ix["notions"])
+dates = [s["ajoute_le"] or "" for s in ix["notions"]["coût du capital"]["sources"]]
+verif("2C décider : sources triées par ajoute_le décroissant", dates == sorted(dates, reverse=True), dates)
+placer4(lecon("WACC", "Bêta"), "Leçon H3", contenu_etat="pret", contenu={})
+ix = concepts.lire_index(CFG4)
+verif("2C décider : leçon suivante sur « WACC » → source ajoutée à Coût du capital",
+      len(ix["notions"]["coût du capital"]["sources"]) == 4 and ix["notions"]["wacc"]["sources"] == [], ix["notions"]["wacc"])
+verif("2C décider : WACC.md reste une note de renvoi", lire4(NOT4, "WACC.md").count("\n## ") == 0
+      and lire4(NOT4, "Coût du capital.md").count("\n## ") == 4)
+
+# égalité : la cible est b ; doublon de conversion gardé une fois ; leçon rejouée après la réunion
+def ent(nom, convs):
+    return {"nom": nom, "fichier": nom, "alias": ["Ancien " + nom], "renvoi": None,
+            "sources": [dict(src(c, 1, "d", "01.11.2026", "C/L.md", ["x"]), ajoute_le=f"2026-11-0{n}T10:00:00") for n, c in convs]}
+ixe = {"notions": {"un": ent("Un", [(1, "c1"), (2, "c2")]), "deux": ent("Deux", [(3, "c2"), (4, "c4")])},
+       "formules": {}, "propositions": [{"genre": "notions", "a": "un", "b": "deux", "nom_a": "Un", "nom_b": "Deux", "indice": ""}],
+       "refus": []}
+concepts.ecrire_index(CFG4, ixe)
+r = concepts.decider(CFG4, "un", "deux", True)
+ixe = concepts.lire_index(CFG4)
+ds = [s["ajoute_le"] for s in ixe["notions"]["deux"]["sources"]]
+verif("2C décider : égalité → b est la cible, doublon de conversion gardé une fois", r["ok"]
+      and ixe["notions"]["un"]["renvoi"] == "deux" and ixe["notions"]["un"]["sources"] == []
+      and sorted(s["conversion"] for s in ixe["notions"]["deux"]["sources"]) == ["c1", "c2", "c4"]
+      and ds == sorted(ds, reverse=True), ixe["notions"])
+verif("2C décider : alias de l'absorbée repris, sans doublon", ixe["notions"]["deux"]["alias"] == ["Ancien Deux", "Un", "Ancien Un"], ixe["notions"]["deux"]["alias"])
+concepts.enregistrer_lecon(ixe, {"id": "c1", "chemin_vault": "C/L.md"},
+                           {"notions": [{"nom": "Un", "source": "s", "lignes": ["z"]}], "formules": []}, None, "2026-11-09T10:00:00", {})
+verif("2C décider : leçon rejouée → la source reste sur la cible", ixe["notions"]["un"]["sources"] == []
+      and len(ixe["notions"]["deux"]["sources"]) == 3 and ixe["notions"]["deux"]["sources"][0]["lignes"] == ["z"])
+
+# relais
+verif("2C relais : action concepts_decider", "concepts_decider" in relais.ACTIONS)
+verif("2C relais : plan_etat porte notions_a_reunir", relais.ACTIONS["plan_etat"](CFG4, {}).get("notions_a_reunir") == [])
+for mauvais in ({"a": 1, "b": "x", "reunir": True}, {"a": "x", "b": "y", "reunir": "oui"}, {"a": "x"}):
+    rr = relais.ACTIONS["concepts_decider"](CFG4, dict(mauvais, action="concepts_decider"))
+    verif("2C relais : message invalide " + str(mauvais), rr.get("ok") is False and rr.get("refus"), rr)
+rr = relais.ACTIONS["concepts_decider"](CFG4, {"action": "concepts_decider", "a": "x", "b": "y", "reunir": False})
+verif("2C relais : paire inconnue → refus", rr.get("ok") is False and "inconnue" in rr.get("refus", ""), rr)
+
 n = sum(1 for _, c in res if c)
 print(f"\n{'OK' if n == len(res) else 'ÉCHEC'} {n}/{len(res)}")
 sys.exit(0 if n == len(res) else 1)

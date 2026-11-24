@@ -66,3 +66,7 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 4px
 .resume-bloc .champs-resume { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; }
 .resume-bloc .champs-resume .large { grid-column: 1 / -1; }
 .resume-bloc .err { color: #b3261e; }
+.carte.notions-a-reunir h3 { font-size: 12px; margin: 0 0 4px; color: var(--doux); font-weight: 600; }
+.notion-a-reunir { margin: 6px 0; font-size: 12px; }
+.notion-a-reunir .boutons-notion { display: flex; gap: 6px; margin-top: 3px; }
+.notion-a-reunir button { padding: 2px 8px; font-size: 12px; }

@@ -370,6 +370,88 @@ def ecrire_notes(cfg, index, touches):
     return remarques
 
 
+# ───────────── Décision de l'utilisateur sur les synonymes ─────────────
+
+UNE_PROPOSITION_INCONNUE = "proposition inconnue ou déjà traitée"
+
+
+def propositions(cfg):
+    """Synonymes proposés, en attente de décision : [{"a", "b", "nom_a", "nom_b", "indice"}]."""
+    out = []
+    for p in lire_index(cfg)["propositions"]:
+        if isinstance(p, dict) and _paire(p) and p.get("genre", "notions") == "notions":
+            out.append({"a": p["a"], "b": p["b"], "nom_a": str(p.get("nom_a") or p["a"]),
+                        "nom_b": str(p.get("nom_b") or p["b"]), "indice": str(p.get("indice") or "")})
+    return out
+
+
+def _reunir(index, ka, kb):
+    """Réunit deux notions de l'index (la cible : le plus de sources, égalité → kb) ; retourne (cible, absorbée)."""
+    ea, eb = index["notions"][ka], index["notions"][kb]
+    cible, absorbee = (ka, kb) if len(ea["sources"]) > len(eb["sources"]) else (kb, ka)
+    t, o = index["notions"][cible], index["notions"][absorbee]
+    deja = {s.get("conversion") for s in t["sources"] if isinstance(s, dict)}
+    t["sources"] = t["sources"] + [s for s in o["sources"] if isinstance(s, dict) and s.get("conversion") not in deja]
+    t["sources"].sort(key=lambda s: str(s.get("ajoute_le") or ""), reverse=True)
+    vus = {cle(t.get("nom"))} | {cle(a) for a in t.get("alias", [])}
+    for nom in [o.get("nom")] + list(o.get("alias") or []):
+        if nom and cle(nom) not in vus:
+            vus.add(cle(nom))
+            t.setdefault("alias", []).append(" ".join(str(nom).split()))
+    o["sources"], o["alias"], o["renvoi"] = [], [], cible
+    # les autres propositions et refus qui nommaient l'absorbée visent désormais la cible
+    paires = []
+    for lst, est_prop in ((index["propositions"], True), (index["refus"], False)):
+        neuf = []
+        for p in lst:
+            if isinstance(p, dict) and _paire(p) and absorbee in (p["a"], p["b"]):
+                p = dict(p, a=cible if p["a"] == absorbee else p["a"], b=cible if p["b"] == absorbee else p["b"])
+                if est_prop:
+                    p["nom_a"] = index["notions"][p["a"]]["nom"]
+                    p["nom_b"] = index["notions"][p["b"]]["nom"]
+            neuf.append(p)
+        lst[:] = neuf
+    for lst in (index["propositions"], index["refus"]):
+        vus_p, neuf = set(), []
+        for p in lst:
+            q = _paire(p)
+            if isinstance(p, dict) and q and p["a"] == p["b"]:
+                continue                                     # la paire s'est réduite à une seule notion
+            if q is not None and q in vus_p:
+                continue
+            vus_p.add(q)
+            neuf.append(p)
+        lst[:] = neuf
+    refusees = {_paire(x) for x in index["refus"]}
+    index["propositions"] = [p for p in index["propositions"] if _paire(p) not in refusees]
+    return cible, absorbee
+
+
+def decider(cfg, a, b, reunir):
+    """Décision de l'utilisateur sur une proposition de synonymes (paire non ordonnée de clés `a`, `b`).
+    reunir=False : la paire est refusée, jamais reproposée. reunir=True : les deux notions sont réunies
+    (l'absorbée devient une note de renvoi, rien n'est supprimé). Retourne {"ok": True, "remarques": [...]}
+    ou {"ok": False, "refus": "…"}. Lève placer.Refus si une note ne peut pas être écrite dans le dépôt."""
+    index = lire_index(cfg)
+    paire = frozenset((a, b))
+    trouvees = [p for p in index["propositions"] if _paire(p) == paire]
+    if not trouvees:
+        return {"ok": False, "refus": UNE_PROPOSITION_INCONNUE}
+    ka, kb = trouvees[0]["a"], trouvees[0]["b"]
+    index["propositions"] = [p for p in index["propositions"] if _paire(p) != paire]
+    if not reunir:
+        index["refus"].append({"a": ka, "b": kb})
+        ecrire_index(cfg, index)
+        return {"ok": True, "remarques": []}
+    entrees = index["notions"]
+    if not all(isinstance(entrees.get(k), dict) and not entrees[k].get("renvoi") for k in (ka, kb)):
+        ecrire_index(cfg, index)                             # proposition périmée : retirée, rien n'est réuni
+        return {"ok": False, "refus": "une des deux notions n'existe plus ou est déjà réunie"}
+    cible, absorbee = _reunir(index, ka, kb)
+    ecrire_index(cfg, index)
+    return {"ok": True, "remarques": ecrire_notes(cfg, index, {("notions", cible), ("notions", absorbee)})}
+
+
 # ───────────── Placement d'une leçon (appelé par Placer) ─────────────
 
 def _paire(p):
