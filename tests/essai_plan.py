@@ -1,6 +1,8 @@
 """Essai du chantier 1 (carte Moodle) : analyse d'une page de cours, sur une page de test sans donnée personnelle."""
 import copy, json, os, re, shutil, sys
 
+os.environ["SMARTEXPLORER_SANS_RECONCILIATION"] = "1"     # les essais ne lancent pas de vraie réconciliation
+
 ICI = os.path.dirname(os.path.abspath(__file__))
 SRC = sys.argv[1]                                   # dossier SmartExplorerOBS
 BASE = os.path.join(ICI, "bac_plan")
@@ -168,8 +170,8 @@ verif("dossier : fichiers reçu / non reçu", "reçue, pas encore placée\n  - [
 import placer
 nom = "Moodle — MAS1_IA.md"
 chem = placer.placer_genere(CFG, "MAS1_IA", {nom: md})
-dest = os.path.join(VAULT, "SmartExplorer", "Plan", nom)
-verif("note générée écrite", chem == ["SmartExplorer\\Plan\\" + nom] and open(dest, encoding="utf-8").read() == md, chem)
+dest = os.path.join(VAULT, "SmartExplorer", "Plan", "MAS1_IA", nom)
+verif("note générée écrite", chem == ["SmartExplorer\\Plan\\MAS1_IA\\" + nom] and open(dest, encoding="utf-8").read() == md, chem)
 md2 = md.replace("**1 à envoyer**", "**0 à envoyer**")
 placer.placer_genere(CFG, "MAS1_IA", {nom: md2})
 verif("remplacement de la note générée", "**0 à envoyer**" in open(dest, encoding="utf-8").read())
@@ -179,14 +181,15 @@ for cas, args in {"cours inconnu": ("Inventé", {nom: md}), "nom non autorisé":
                   "contenu sans type": ("MAS1_IA", {nom: "# bonjour"}), "rien à placer": ("MAS1_IA", {})}.items():
     try: placer.placer_genere(CFG, *args); verif("refus : " + cas, False)
     except placer.Refus: verif("refus : " + cas, True)
-etranger = os.path.join(VAULT, "SmartExplorer", "Plan", "Moodle — MAS1_Séminaire de restructuration.md")
+etranger = os.path.join(VAULT, "SmartExplorer", "Plan", "MAS1_Séminaire de restructuration", "Moodle — MAS1_Séminaire de restructuration.md")
+os.makedirs(os.path.dirname(etranger), exist_ok=True)
 open(etranger, "w", encoding="utf-8").write("# Mes notes à moi\n")
 try: placer.placer_genere(CFG, "MAS1_Séminaire de restructuration", {os.path.basename(etranger): md.replace("MAS1_IA", "MAS1_Séminaire de restructuration")}); verif("refus : fichier étranger", False)
 except placer.Refus: verif("refus : fichier étranger", open(etranger, encoding="utf-8").read() == "# Mes notes à moi\n")
 # type différent : une carte ne remplace pas un plan, et rien n'est écrit si un fichier est refusé
 plan = md.replace("type: carte-moodle", "type: plan-cours")
 nom_plan = "Plan — MAS1_IA.md"
-dest_plan = os.path.join(VAULT, "SmartExplorer", "Plan", nom_plan)
+dest_plan = os.path.join(VAULT, "SmartExplorer", "Plan", "MAS1_IA", nom_plan)
 open(dest_plan, "w", encoding="utf-8").write(plan)
 try: placer.placer_genere(CFG, "MAS1_IA", {nom_plan: md}); verif("refus : type différent", False)
 except placer.Refus: verif("refus : type différent", open(dest_plan, encoding="utf-8").read() == plan)
@@ -348,7 +351,7 @@ verif("relais : fichiers du dossier", r.get("ok") and r.get("nombre") == 1, r)
 r = appel({"action": "dossier_fichiers", "moodle_id": "4242", "cmid": "106", "fichiers": [{"nom": "a.pdf", "url": "https://moodle.test/pluginfile.php/1/a.pdf"}, {"nom": "b", "url": "javascript:alert(1)"}]})
 verif("relais : fichiers du dossier sans doublon ni adresse douteuse", r.get("ok") and r.get("nombre") == 1, r)
 r = appel({"action": "mettre_a_jour", "slug": "MAS1_IA"})
-dest2 = os.path.join(VAULT2, "SmartExplorer", "Plan", "Moodle — MAS1_IA.md")
+dest2 = os.path.join(VAULT2, "SmartExplorer", "Plan", "MAS1_IA", "Moodle — MAS1_IA.md")
 verif("relais : note écrite par Mettre à jour", r.get("ok") and os.path.isfile(dest2) and r.get("lien", "").startswith("obsidian://"), r)
 verif("relais : note avec fichier de dossier", "  - [ ] a.pdf" in open(dest2, encoding="utf-8").read() if os.path.isfile(dest2) else False)
 e = appel({"action": "plan_etat"})

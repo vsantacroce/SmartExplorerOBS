@@ -60,6 +60,9 @@ def faux_resume():
         if citation:
             c["notions"].append({"nom": "Notion de test", "definition": citation[0], "source": citation[1],
                                  "exemples": [{"texte": citation[0], "source": citation[1]}]})
+        if "SUJETS CONNUS\n" in consigne:      # reprend le premier sujet connu, en minuscules (casse ignorée par valider)
+            deb = consigne.index("SUJETS CONNUS\n") + len("SUJETS CONNUS\n")
+            c["sujets"] = [{"titre": consigne[deb:].split("\n")[0].lower(), "connu": False}]
         if "peu" in modes:
             c["points_cles"] = c["points_cles"][:1]
         if mode == "invente":
@@ -73,6 +76,57 @@ def faux_resume():
                                 "cache_creation_input_tokens": 0}}, ensure_ascii=False))
     sys.exit(0)
 
+
+def faux_plan():
+    """Appel de réconciliation (consigne avec « RÉCONCILIATION DU PLAN »). FAUX_PLAN : vide ou normal → quatre
+    opérations ; divergence → une divergence sur le premier id du plan ; invente → extrait absent de la leçon ;
+    erreur → code 1 ; attente → marquer_fait et rattacher_ressource sur la première partie proposée du plan. Les arguments sont notés dans faux_plan_args.txt."""
+    mode = os.environ.get("FAUX_PLAN", "") or "normal"
+    with open(os.path.join(travail, "faux_plan_args.txt"), "a", encoding="utf-8") as f:
+        f.write(" ".join(repr(a) if a == "" else a for a in sys.argv[1:]) + "\n")
+    if mode == "erreur":
+        print("panne simulée", file=sys.stderr)
+        sys.exit(1)
+    texte = consigne[consigne.index("=====DEBUT_LECON=====\n") + 22:consigne.rindex("\n=====FIN_LECON=====")]
+    extrait = next((re.sub(r"^#+\s*", "", l.strip()) for l in texte.split("\n")
+                    if len(re.sub(r"^#+\s*", "", l.strip()).split()) >= 3), "")
+    if mode == "invente":
+        extrait = "phrase qui ne figure nulle part dans la leçon"
+    if mode == "divergence":
+        bloc = consigne[consigne.index("=====DEBUT_PLAN=====\n") + 21:consigne.index("\n=====FIN_PLAN=====")]
+        ident = json.loads(bloc)["parties"][0]["id"]
+        ops = [{"op": "divergence", "justification": "La leçon diffère du plan", "extrait": extrait,
+                "args": {"id": ident, "constat": "Ordre différent", "lecture_proposee": "repousse",
+                         "lectures": [{"type": "sous_point", "detail": ident}, {"type": "repousse", "detail": "séance 9"},
+                                      {"type": "autre", "detail": ""}]}}]
+    elif mode == "attente":          # séance sur une partie proposée, pas encore acceptée (id new: du plan)
+        bloc = consigne[consigne.index("=====DEBUT_PLAN=====\n") + 21:consigne.index("\n=====FIN_PLAN=====")]
+        ident = json.loads(bloc)["parties_proposees"][0]["id"]
+        j = "Traité en séance"
+        ops = [{"op": "marquer_fait", "justification": j, "extrait": extrait,
+                "args": {"id": ident, "seance": 2, "termine": False}},
+               {"op": "rattacher_ressource", "justification": j, "extrait": extrait,
+                "args": {"id": ident, "role": "lecture", "note": ""}}]
+    else:
+        j = "Annoncé dans la leçon"
+        ops = [{"op": "ajouter_partie", "ref": "n1", "justification": j, "extrait": extrait,
+                "args": {"titre": "Principes", "ordre": 1, "parent": None, "prevu": [1]}},
+               {"op": "rattacher_ressource", "justification": j, "extrait": extrait,
+                "args": {"id": "n1", "role": "support", "note": ""}},
+               {"op": "ajouter_seance", "justification": j, "extrait": extrait,
+                "args": {"numero": 1, "date": "", "titre": "Séance 1"}},
+               {"op": "marquer_fait", "justification": j, "extrait": extrait,
+                "args": {"id": "n1", "seance": 1, "termine": True}}]
+    print(json.dumps({"type": "result", "subtype": "success", "is_error": False, "duration_ms": 3000, "num_turns": 1,
+                      "result": "```json\n" + json.dumps({"operations": ops}, ensure_ascii=False) + "\n```",
+                      "session_id": "plan", "total_cost_usd": 0.0456,
+                      "usage": {"input_tokens": 2000, "output_tokens": 300, "cache_read_input_tokens": 0,
+                                "cache_creation_input_tokens": 0}}, ensure_ascii=False))
+    sys.exit(0)
+
+
+if "RÉCONCILIATION DU PLAN" in consigne:
+    faux_plan()
 
 if "RÉSUMÉ DE CONTENU" in consigne:
     faux_resume()

@@ -1,6 +1,8 @@
 """Essai de bout en bout du relais, de la conversion (faux Claude) et de Placer, sur un vault de test."""
 import base64, json, os, shutil, struct, subprocess, sys, time
 
+os.environ["SMARTEXPLORER_SANS_RECONCILIATION"] = "1"     # les essais ne lancent pas de vraie réconciliation
+
 ICI = os.path.dirname(os.path.abspath(__file__))
 SRC = sys.argv[1]                                   # dossier SmartExplorerOBS
 BASE = os.path.join(ICI, "bac")

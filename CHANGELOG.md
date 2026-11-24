@@ -36,9 +36,35 @@ Vos documents, `Documents\Obsidian-Arrivée` et le vault ne sont jamais effacés
 
 ---
 
+## v0.6.0 — Plan du cours (chantier 3) · 24.11.2026
+
+**Ce qu'elle apporte :**
+- **Plan de chaque cours tenu hors du vault :** il est dans `Documents\Obsidian-Arrivée\cours\<cours>\plan.json`, avec une copie datée à chaque changement. L'IA ne réécrit jamais ce plan : elle ne fait que des propositions.
+- **Réconciliation après chaque Envoyer :** pour une leçon qui a un cours et un résumé, un processus en arrière-plan attend le résumé, compare la leçon au plan et propose des opérations : ajouter, renommer ou déplacer une partie, la marquer comme faite, rattacher la leçon, ajouter une séance, signaler une divergence. Chaque proposition porte une justification et un extrait de la leçon, et un script vérifie que l'extrait y figure mot pour mot.
+- **Leçons envoyées avant vos décisions :** elles se rattachent aux parties encore en attente, par exemple un syllabus puis la séance 1 avant que vous ayez ouvert le menu.
+- **Décisions dans l'onglet Plan de cours :** une carte par proposition, avec les boutons Accepter et Refuser. Une divergence propose trois lectures (sous-point, repoussée, supprimée) et « Ignorer pour l'instant ». Une proposition refusée ne revient jamais, et les propositions qui dépendaient d'une partie refusée deviennent « sans objet ».
+- **Note « Plan — <cours> » :** elle contient les parties dans l'ordre, avec leur statut (✅ faite, ⏳ en cours, ↪ repoussée, ✖ supprimée), les séances prévues et faites, les liens vers les leçons (retrouvées par la propriété `conversion:`), un tableau des séances et l'historique des changements de structure.
+- **Un dossier par cours :** les notes générées sont maintenant dans `SmartExplorer\Plan\<cours>\` (note Moodle et note du plan). « Mettre à jour » régénère les deux.
+- **Sujets du résumé :** ils reprennent les titres du plan du cours quand il existe.
+- **Coût :** chaque réconciliation est notée dans `suivi_plans.csv`, et l'Historique affiche « Plan : X USD ».
+
+**Ce qu'il faut :**
+- Rechargez l'extension. Aucune nouvelle permission n'est demandée.
+- Supprimez à la main l'ancienne note `SmartExplorer\Plan\Moodle — <cours>.md`, placée à la racine de `Plan\`. Le menu la signale.
+- Réglage facultatif : `modele_plan` dans `config.json`. Sans lui, c'est `modele` qui est utilisé, puis le modèle par défaut de Claude Code.
+
+**Limites connues :**
+- Le plan démarre seulement avec une leçon qui annonce la structure du cours (syllabus ou première séance). Avant, le menu affiche « Plan : en attente d'un syllabus ou d'une première séance ».
+- Un dossier de cours dont le nom contient un caractère interdit (`# ^ [ ]`…) n'a pas de plan : renommez le dossier.
+- Sur un document très long, l'IA ne lit que les 30'000 premiers caractères de la leçon.
+
+**Tests :** essai 32, convertisseur 226, plan 132, reprise 54, résumé 191, squelette 15, progression OK, concepts 147, plan du cours 271.
+
+---
+
 ## v0.5.0 — Conceptual Vault (chantier 2C) · 24.11.2026
 
-Branche `chantier2c-conceptual-vault`. Elle n'est pas encore fusionnée dans `main`. Elle est installée et en cours d'essai.
+Fusionnée dans `main`.
 
 **Ce qu'elle apporte :**
 - **Une note par notion et par formule nommée**, tous cours confondus. Les notes sont dans `SmartExplorer\Conceptual Vault\Notions\` et `\Formules\`, et la source la plus récente est en haut. Chaque source porte le cours, la séance, la diapositive ou la section, la date, la définition recopiée telle quelle (ou la formule en LaTeX) et un lien vers la leçon. Ce lien suit les renommages, grâce à la propriété `conversion:`.
@@ -134,5 +160,4 @@ Commit `5b4682e` sur `main`.
 
 ## À venir
 
-- **Chantier 3 :** le plan du cours, avec une note par cours, les thèmes en titres et les leçons dessous.
 - **Tests de faisabilité F1 à F15 :** voir `docs/Feuille_de_route.md`.

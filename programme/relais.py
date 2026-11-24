@@ -10,7 +10,7 @@ Actions :
   ecarter    → met une note de côté (rien n'est supprimé)
   relancer   → relance une conversion interrompue ou en erreur (essais précédents gardés dans essais/)
   signaler   → enregistre un défaut constaté sur un document
-  ouvrir     → ouvre la note dans Obsidian, la source ou le dossier du document, ou la note « Moodle — » d'un cours
+  ouvrir     → ouvre la note dans Obsidian, la source ou le dossier du document, ou la note « Plan — » (à défaut « Moodle — ») d'un cours
   cartographier, plan_etat, rattacher, mettre_a_jour, dossier_fichiers
              → onglet Plan (carte Moodle d'un cours), voir plan_relais.py
 """
@@ -28,6 +28,7 @@ import carte
 import commun
 import concepts
 import placer
+import plan
 import plan_relais
 import squelette
 
@@ -56,8 +57,11 @@ def resume_fiche(f):
             "recu_le", "termine_le", "place_le", "erreur", "interrompue_le", "relances", "alertes", "a_verifier", "resume", "mesures",
             "chemin_vault", "remarques_placement", "signalements", "etape", "pages", "scan", "debut_conversion",
             "squelette", "moodle", "contenu", "contenu_etat", "contenu_erreur", "mesures_resume",
-            "contenu_apres_placement")
-    return {k: f.get(k) for k in cles if f.get(k) is not None}
+            "contenu_apres_placement", "plan_reconciliation")
+    r = {k: f.get(k) for k in cles if f.get(k) is not None}
+    if plan_relais.reconciliation_interrompue(r.get("plan_reconciliation")):   # affichage seulement : fiche intacte
+        r["plan_reconciliation"] = dict(r["plan_reconciliation"], etat="interrompue")
+    return r
 
 
 def decrire_pdf(chemin):
@@ -199,6 +203,26 @@ def lancer_conversion(cfg, ident, essai=None):
     raise RuntimeError("impossible de lancer la conversion")
 
 
+def lancer_reconciliation(cfg, ident):
+    """Processus détaché : la réconciliation du plan survit à la fermeture du relais (journal plan.log de la fiche)."""
+    journal_plan = open(commun.dossier(cfg, ident, "plan.log"), "ab")
+    args = [sys.executable, os.path.join(ICI, "reconcilier.py"), ident]
+    base = 0
+    if os.name == "nt":
+        base = subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW
+    try:
+        for flags in ((base | 0x01000000), base):     # 0x01000000 = CREATE_BREAKAWAY_FROM_JOB
+            try:
+                subprocess.Popen(args, cwd=ICI, stdin=subprocess.DEVNULL, stdout=journal_plan, stderr=journal_plan,
+                                 creationflags=flags, close_fds=True)
+                return
+            except OSError:
+                continue
+    finally:
+        journal_plan.close()
+    raise RuntimeError("impossible de lancer la réconciliation du plan")
+
+
 def action_envoyer(cfg, msg):
     ident = commun.nouvel_id()
     src = commun.dossier(cfg, ident, "source")
@@ -287,6 +311,15 @@ def action_placer(cfg, msg):
                               etiquettes=etiquettes, sans_resume=bool(msg.get("sans_resume")))
     except placer.Refus as e:
         return {"ok": False, "refus": str(e)}
+    if (fiche.get("cours") and fiche.get("contenu_etat") in ("pret", "en_cours")
+            and os.environ.get("SMARTEXPLORER_SANS_RECONCILIATION") != "1"):
+        try:
+            lancer_reconciliation(cfg, fiche["id"])
+        except Exception:                                 # ne gêne jamais la réponse
+            try:
+                commun.journal(cfg, "erreurs_relais", traceback.format_exc().replace("\n", " | "))
+            except Exception:
+                pass
     lien = placer.lien_obsidian(cfg, fiche)
     if msg.get("ouvrir", True):
         try:
@@ -323,12 +356,9 @@ def action_signaler(cfg, msg):
 
 def action_ouvrir(cfg, msg):
     if msg.get("quoi") == "plan":
-        c, refus = plan_relais.carte_du_cours(cfg, msg.get("slug"))
+        rel, refus = plan_relais.note_a_ouvrir(cfg, msg.get("slug"))     # note Plan, sinon note Moodle
         if refus:
             return {"ok": False, "refus": refus}
-        rel = os.path.join(cfg["dossier_depot"], "Plan", carte.nom_note(c))
-        if not os.path.isfile(os.path.join(cfg["vault"], rel)):
-            return {"ok": False, "refus": "note pas encore écrite : cliquez Mettre à jour"}
         os.startfile(placer.lien_obsidian(cfg, {"chemin_vault": rel}))
         return {"ok": True}
     fiche = commun.lire_fiche(cfg, msg["id"])
@@ -364,11 +394,22 @@ def action_concepts_decider(cfg, msg):
         return {"ok": False, "refus": str(e)}
 
 
+def action_plan_decider(cfg, msg):
+    slug, pid, choix = msg.get("slug"), msg.get("pid"), msg.get("choix")
+    if not (isinstance(slug, str) and isinstance(pid, str) and isinstance(choix, str)):
+        return {"ok": False, "refus": "décision invalide"}
+    try:
+        return plan.decider(cfg, slug, pid, choix)
+    except commun.Occupe:
+        return {"ok": False, "refus": plan.OCCUPE}
+
+
 ACTIONS = {"etat": action_etat, "envoyer": action_envoyer, "placer": action_placer, "ecarter": action_ecarter,
            "relancer": action_relancer,
            "placer_squelette": action_placer_squelette,
            "signaler": action_signaler, "ouvrir": action_ouvrir,
            "cartographier": plan_relais.cartographier, "plan_etat": plan_relais.plan_etat, "concepts_decider": action_concepts_decider,
+           "plan_decider": action_plan_decider,
            "rattacher": plan_relais.rattacher, "mettre_a_jour": plan_relais.mettre_a_jour,
            "dossier_fichiers": plan_relais.dossier_fichiers, "ping": lambda c, m: {"ok": True, "pong": True}}
 

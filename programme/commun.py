@@ -10,12 +10,14 @@ Organisation du dossier d'arrivée (hors du vault) :
     <arrivee>/suivi_resumes.csv    une ligne par résumé terminé (état, durée, coût, tokens, appels)
 Un document placé reste dans son dossier : c'est l'archive.
 """
+import contextlib
 import csv
 import datetime as dt
 import json
 import os
 import re
 import secrets
+import time
 import unicodedata
 
 ICI = os.path.dirname(os.path.abspath(__file__))
@@ -61,7 +63,17 @@ def ecrire_fiche(cfg, fiche):
     tmp = chemin + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(fiche, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, chemin)
+    # Windows refuse de remplacer un fichier ouvert ailleurs (menu, réconciliation, résumé qui relisent la fiche) :
+    # nouvel essai pendant 5 secondes au plus, au lieu de perdre l'écriture.
+    fin = time.monotonic() + 5
+    while True:
+        try:
+            os.replace(tmp, chemin)
+            return
+        except PermissionError:
+            if time.monotonic() >= fin:
+                raise
+            time.sleep(0.05)
 
 
 def toutes_les_fiches(cfg):
@@ -120,6 +132,67 @@ def ajouter_suivi_resume(cfg, fiche):
         if neuf:
             w.writeheader()
         w.writerow(ligne)
+
+
+def ajouter_suivi_plan(cfg, fiche):
+    """Une ligne par réconciliation terminée dans <arrivee>/suivi_plans.csv (`;`, BOM à la création),
+    depuis fiche["plan_reconciliation"]."""
+    chemin = os.path.join(cfg["arrivee"], "suivi_plans.csv")
+    r = fiche.get("plan_reconciliation") or {}
+    ligne = {"id": fiche["id"], "date": maintenant(), "etat": r.get("etat"), "duree_s": r.get("duree_s"),
+             "cout_usd": r.get("cout_usd"), "tokens_entree": r.get("tokens_entree"),
+             "tokens_sortie": r.get("tokens_sortie"), "propositions": r.get("propositions"),
+             "rejets": r.get("rejets")}
+    neuf = not os.path.isfile(chemin)
+    with open(chemin, "a", encoding="utf-8-sig" if neuf else "utf-8", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=list(ligne), delimiter=";")
+        if neuf:
+            w.writeheader()
+        w.writerow(ligne)
+
+
+# ── Verrou de fichier partagé ───────────────────────────────────
+
+class Occupe(Exception):
+    """Un verrou de fichier est tenu par un autre placement, une autre décision ou une autre réconciliation."""
+
+
+@contextlib.contextmanager
+def verrou(chemin, message, attente=10.0, perime=120.0):
+    """Verrou exclusif par fichier (O_EXCL) autour de lecture → modification → écriture. Nouvel essai toutes les
+    0,05 s jusqu'à `attente` secondes, puis Occupe(message). Un verrou de plus de `perime` secondes
+    (programme arrêté en route) est retiré."""
+    os.makedirs(os.path.dirname(chemin), exist_ok=True)
+    fin = time.monotonic() + attente
+    while True:
+        try:
+            fd = os.open(chemin, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            break
+        except (FileExistsError, PermissionError):     # PermissionError : verrou en cours de retrait (Windows)
+            if os.path.isdir(chemin):
+                raise
+            try:
+                if time.time() - os.path.getmtime(chemin) > perime:
+                    os.remove(chemin)
+                    continue
+            except FileNotFoundError:
+                continue
+            except OSError:
+                pass
+            if time.monotonic() >= fin:
+                raise Occupe(message) from None
+            time.sleep(0.05)
+    try:
+        try:
+            os.write(fd, f"{os.getpid()} {maintenant()}".encode("utf-8"))
+        finally:
+            os.close(fd)
+        yield
+    finally:
+        try:
+            os.remove(chemin)
+        except OSError:
+            pass
 
 
 # ── Conversions interrompues ────────────────────────────────────

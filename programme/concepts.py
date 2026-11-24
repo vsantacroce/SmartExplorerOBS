@@ -4,7 +4,7 @@ Source de vérité : <arrivee>\\concepts\\index.json. Les notes du vault sont r�
 Entrée : {"nom", "fichier", "alias": [], "sources": [...], "renvoi": None}, sous "notions" ou "formules",
 clé = cle(nom). Source : {"conversion", "cours", "seance", "source", "date", "ajoute_le", "lecon", "lignes", "exemples"}.
 """
-import contextlib, json, os, re, secrets, time
+import json, os, re, secrets
 
 import commun
 import placer  # noqa: F401  (R2 : concepts importe placer en tête ; placer importe concepts dans ses fonctions)
@@ -99,46 +99,14 @@ _ATTENTE_VERROU = 10.0          # secondes d'essais avant d'abandonner
 _VERROU_PERIME = 120.0          # un verrou plus vieux (programme arrêté en route) est retiré
 
 
-class Occupe(Exception):
-    """Le verrou de l'index est tenu par un autre placement ou une autre décision."""
+Occupe = commun.Occupe        # alias : « except concepts.Occupe » continue de fonctionner
 
 
-@contextlib.contextmanager
 def _verrou(cfg):
-    """Verrou exclusif <arrivee>\\concepts\\index.lock autour de lecture → modification → écriture de l'index
+    """Verrou exclusif <arrivee>/concepts/index.lock autour de lecture → modification → écriture de l'index
     (et des notes qui en découlent). Nouvel essai court jusqu'à _ATTENTE_VERROU secondes, puis Occupe."""
     chemin = os.path.join(cfg["arrivee"], "concepts", "index.lock")
-    os.makedirs(os.path.dirname(chemin), exist_ok=True)
-    fin = time.monotonic() + _ATTENTE_VERROU
-    while True:
-        try:
-            fd = os.open(chemin, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            break
-        except (FileExistsError, PermissionError):     # PermissionError : verrou en cours de retrait (Windows)
-            if os.path.isdir(chemin):
-                raise
-            try:
-                if time.time() - os.path.getmtime(chemin) > _VERROU_PERIME:
-                    os.remove(chemin)
-                    continue
-            except FileNotFoundError:
-                continue
-            except OSError:
-                pass
-            if time.monotonic() >= fin:
-                raise Occupe(OCCUPE) from None
-            time.sleep(0.05)
-    try:
-        try:
-            os.write(fd, f"{os.getpid()} {commun.maintenant()}".encode("utf-8"))
-        finally:
-            os.close(fd)
-        yield
-    finally:
-        try:
-            os.remove(chemin)
-        except OSError:
-            pass
+    return commun.verrou(chemin, OCCUPE, _ATTENTE_VERROU, _VERROU_PERIME)
 
 
 # ───────────── Lecture des parties du bas d'une leçon ─────────────
