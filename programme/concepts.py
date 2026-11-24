@@ -368,3 +368,60 @@ def ecrire_notes(cfg, index, touches):
     if n:
         commun.journal(cfg, "places", f"concepts\t{n} note(s)")
     return remarques
+
+
+# ───────────── Placement d'une leçon (appelé par Placer) ─────────────
+
+def _paire(p):
+    """Paire non ordonnée d'une proposition ou d'un refus ({"a", "b"} ou [a, b]), sinon None."""
+    if isinstance(p, dict):
+        p = (p.get("a"), p.get("b"))
+    if isinstance(p, (list, tuple)) and len(p) == 2 and all(isinstance(x, str) for x in p):
+        return frozenset(p)
+    return None
+
+
+def proposer_synonymes(index, proposes):
+    """Ajoute à index["propositions"] chaque synonyme proposé par l'IA dont les deux noms existent dans l'index
+    (clé ou alias), désignent deux entrées finales différentes, et dont la paire (non ordonnée) n'est ni refusée
+    ni déjà proposée. `a` / `b` : clés des entrées finales (`a` pour « nom », `b` pour « meme_que »)."""
+    for p in proposes if isinstance(proposes, list) else []:
+        if not isinstance(p, dict):
+            continue
+        a, b = _final(index, "notions", p.get("nom")), _final(index, "notions", p.get("meme_que"))
+        if not a or not b or a == b:
+            continue
+        paires = {frozenset((a, b)), frozenset((cle(p.get("nom")), cle(p.get("meme_que"))))}
+        if any(_paire(x) in paires for x in index["refus"] + index["propositions"]):
+            continue
+        index["propositions"].append({"genre": "notions", "a": a, "b": b, "nom_a": index["notions"][a]["nom"],
+                                      "nom_b": index["notions"][b]["nom"],
+                                      "indice": " ".join(str(p.get("indice") or "").split())})
+
+
+def _verifier_lisible(cfg):
+    """Index présent mais impossible à ouvrir (dossier, fichier verrouillé) : erreur, plutôt que de le croire
+    corrompu et de le mettre de côté. Absent : rien. JSON invalide : traité par lire_index / ecrire_index."""
+    try:
+        with open(_chemin(cfg), "rb"):
+            pass
+    except FileNotFoundError:
+        pass
+    except OSError as e:
+        raise OSError("index des notions illisible (" + (e.strerror or e.__class__.__name__) + ")") from e
+
+
+def alimenter(cfg, fiche, octets, reperes):
+    """Leçon placée → index puis notes du Conceptual Vault. `octets` : la leçon telle que copiée dans le vault ;
+    `reperes` : {"cours", "seance", "date_seance"} retenus par Placer. Retourne les remarques ;
+    lève une exception si l'index ne peut être lu ou écrit (Placer la transforme en remarque)."""
+    _verifier_lisible(cfg)
+    index = lire_index(cfg)
+    texte = octets.decode("utf-8").replace("\r\n", "\n") if isinstance(octets, bytes) else str(octets or "")
+    contenu = fiche.get("contenu") if fiche.get("contenu_etat") == "pret" else None
+    contenu = contenu if isinstance(contenu, dict) else None
+    touches = enregistrer_lecon(index, fiche, elements_du_bas(texte), contenu, fiche.get("place_le"), reperes)
+    if contenu is not None:
+        proposer_synonymes(index, contenu.get("synonymes_proposes"))
+    ecrire_index(cfg, index)
+    return ecrire_notes(cfg, index, touches)

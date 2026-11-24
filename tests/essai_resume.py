@@ -1004,6 +1004,11 @@ fiche_prete(ie, md_e, contenu_etat="erreur", contenu_erreur="panne")
 r = appel({"action": "placer", "id": ie, "nom": "Leçon erreur", "cours": "MAS1_IA", "ouvrir": False, "sans_resume": True})
 _, corps5 = entete_yaml(placee("Leçon erreur")) if r.get("ok") else ({}, "")
 _, attendu5 = entete_yaml(md_e.encode())
+# 2C : Placer ajoute sous chaque encadré du bas un lien vers la fiche du concept ; comparé sans ces lignes.
+verif("Placer sans résumé, parties existantes : liens vers les fiches des concepts",
+      "> [[SmartExplorer/Conceptual Vault/Notions/ROE|→ fiche de la notion]]\n" in corps5
+      and "> [[SmartExplorer/Conceptual Vault/Formules/Return on Equity (ROE)|→ fiche de la formule]]\n" in corps5, corps5[-700:])
+corps5 = re.sub(r"(?m)^> \[\[SmartExplorer/Conceptual Vault/[^\n]*\|→ fiche de la (?:notion|formule)\]\]\n", "", corps5)
 verif("Placer sans résumé, parties existantes : corps identique hormis la partie Résumé", r.get("ok")
       and resumer.MARQUE_RESUME in corps5
       and corps5[:corps5.find(resumer.MARQUE_RESUME)] == attendu5[:attendu5.index(resumer.MARQUE_RESUME)]

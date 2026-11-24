@@ -1,5 +1,5 @@
 """Essai du chantier 2C, tâche 2 : index des notions et formules (programme/concepts.py), hors vault."""
-import json, os, shutil, sys
+import json, os, re, shutil, sys
 
 ICI = os.path.dirname(os.path.abspath(__file__))
 SRC = sys.argv[1]                                   # dossier SmartExplorerOBS
@@ -260,6 +260,184 @@ os.remove(os.path.join(VAULT, "Ailleurs", "Sous", "Leçon déplacée.md"))
 open(os.path.join(VAULT, "Neuve.md"), "w", encoding="utf-8").write('---\nconversion: c10\n---\n')
 ch = concepts.chemins_conversions(CFG)
 verif("conversions : mise à jour", "c9" not in ch and ch.get("c10") == "Neuve", ch)
+
+# ───────────── Tâche 4 : Placer alimente le Conceptual Vault ─────────────
+import resumer
+VAULT4 = os.path.join(BASE, "vault4")
+ARR4 = os.path.join(BASE, "arrivee4")
+os.makedirs(os.path.join(VAULT4, "MAS1_Test"))
+os.makedirs(ARR4)
+CFG4 = dict(CFG, vault=VAULT4, arrivee=ARR4)
+DEPOT4 = os.path.join(VAULT4, "SmartExplorer")
+CV4 = os.path.join(DEPOT4, "Conceptual Vault")
+NOT4, FOR4 = os.path.join(CV4, "Notions"), os.path.join(CV4, "Formules")
+INDEX4 = os.path.join(ARR4, "concepts", "index.json")
+LIEN_WACC = "> [[SmartExplorer/Conceptual Vault/Notions/WACC|→ fiche de la notion]]"
+
+LECON = """---
+type: document
+---
+
+### Diapo 1 — Introduction
+
+> [!info] @N1@
+> Le coût moyen pondéré du capital.
+
+### Diapo 2 — Suite
+
+> [!info] @N2@
+> Le rendement exigé par les investisseurs.
+
+> [!success] Formule
+> $$a+b$$
+
+> [!success] CAPM
+> $$r = r_f + \\beta (r_m - r_f)$$
+"""
+
+
+def lecon(n1="WACC", n2="Coût du capital", parties=True):
+    md = LECON.replace("@N1@", n1).replace("@N2@", n2)
+    if parties:
+        md = resumer.poser_ancres(md, resumer.encadres(md))
+        enc = resumer.encadres(md)
+        md = resumer.ecrire_parties(md, resumer.partie_formules(enc), resumer.partie_notions(enc),
+                                    resumer.partie_resume({}, "pret"))
+    return md
+
+
+_n4 = [0]
+def fiche4(md, **champs):
+    _n4[0] += 1
+    ident = f"20261124-{100000 + _n4[0]:06d}-0001"
+    os.makedirs(os.path.join(ARR4, ident, "livraison"))
+    with open(os.path.join(ARR4, ident, "livraison", "Leçon.md"), "w", encoding="utf-8", newline="") as fh:
+        fh.write(md)
+    commun.ecrire_fiche(CFG4, dict({"id": ident, "etat": "prete", "type": "pdf", "nom_fichier": "x.pdf", "essai": "e"}, **champs))
+    return ident
+
+
+def placee4(nom):
+    with open(os.path.join(DEPOT4, nom + ".md"), encoding="utf-8") as fh:
+        return fh.read()
+
+
+def lire4(*chemin):
+    if not os.path.isfile(os.path.join(*chemin)):
+        return ""
+    with open(os.path.join(*chemin), encoding="utf-8") as fh:
+        return fh.read()
+
+
+def placer4(md, nom, **champs):
+    sans = champs.pop("sans_resume", False)
+    ident = fiche4(md, **champs)
+    try:
+        return placer.placer(CFG4, ident, nom, "MAS1_Test", sans_resume=sans)
+    except Exception as e:  # noqa: BLE001
+        return {"exception": repr(e)}
+
+
+def non_mis_a_jour(f):
+    return any("Conceptual Vault non mis à jour" in r for r in f.get("remarques_placement") or [])
+
+
+# fiche sans contenu_etat (note d'avant 2B) : rien sous Conceptual Vault, aucun lien
+f0 = placer4(lecon(), "Leçon ancienne")
+verif("2C placer : sans contenu_etat → placée", f0.get("etat") == "placee", f0)
+verif("2C placer : sans contenu_etat → rien sous Conceptual Vault", not os.path.exists(CV4)
+      and not os.path.exists(INDEX4), os.listdir(DEPOT4))
+verif("2C placer : sans contenu_etat → aucun lien vers une fiche", "→ fiche de la" not in placee4("Leçon ancienne"))
+
+# leçon avec résumé prêt : notes, liens, proposition de synonymes
+SYN = [{"nom": "WACC", "meme_que": "Coût du capital", "indice": "diapo 12"}]
+f1 = placer4(lecon(), "Leçon A", contenu_etat="pret",
+             contenu={"reperes": {"seance": "3"}, "synonymes_proposes": SYN})
+verif("2C placer : leçon placée", f1.get("etat") == "placee" and not non_mis_a_jour(f1), f1)
+verif("2C placer : notes des notions", os.path.isfile(os.path.join(NOT4, "WACC.md"))
+      and os.path.isfile(os.path.join(NOT4, "Coût du capital.md")), os.listdir(NOT4) if os.path.isdir(NOT4) else None)
+verif("2C placer : note de formule nommée seulement", os.path.isdir(FOR4) and os.listdir(FOR4) == ["CAPM.md"],
+      os.listdir(FOR4) if os.path.isdir(FOR4) else None)
+pA = placee4("Leçon A")
+basA = pA[pA.index(resumer.MARQUE_FORMULES):]
+verif("2C placer : lien vers la fiche de la notion", "\n" + LIEN_WACC + "\n" in pA, basA)
+verif("2C placer : lien vers la fiche de la formule",
+      "\n> [[SmartExplorer/Conceptual Vault/Formules/CAPM|→ fiche de la formule]]\n" in pA, basA)
+verif("2C placer : trois liens, tous dans les parties du bas, aucun pour « Formule »",
+      pA.count("→ fiche de la") == 3 and basA.count("→ fiche de la") == 3, basA)
+verif("2C placer : lien après la ligne « → dans la leçon »",
+      re.search(r"\|→ dans la leçon\]\]\n" + re.escape(LIEN_WACC) + "\n", pA) is not None, basA)
+wA = lire4(NOT4, "WACC.md") if os.path.isfile(os.path.join(NOT4, "WACC.md")) else ""
+verif("2C placer : note de notion (séance retenue, lien vers la leçon)",
+      "## MAS1_Test — Séance 3, diapo 1 · " in wA and "Leçon : [[SmartExplorer/Leçon A|Leçon A]]" in wA, wA)
+idx4 = concepts.lire_index(CFG4)
+verif("2C placer : une proposition de synonymes", idx4["propositions"] == [
+    {"genre": "notions", "a": "wacc", "b": "coût du capital", "nom_a": "WACC", "nom_b": "Coût du capital", "indice": "diapo 12"}],
+    idx4["propositions"])
+verif("2C placer : fiche relue = fiche rendue", commun.lire_fiche(CFG4, f1["id"]) == f1 if "id" in f1 else False)
+
+# seconde leçon : même notion (casse différente), même proposition, propositions écartées
+idx4["refus"] = [{"genre": "notions", "a": "levier", "b": "coût du capital"}]
+concepts.ecrire_index(CFG4, idx4)
+SYN2 = SYN + [{"nom": "Coût du capital", "meme_que": "WACC", "indice": "diapo 3"},      # même paire, inversée
+              {"nom": "Coût du capital", "meme_que": "Levier", "indice": "diapo 4"},   # paire refusée
+              {"nom": "Levier", "meme_que": "Inconnu", "indice": "diapo 5"}]           # nom absent de l'index
+f2 = placer4(lecon("wacc", "Levier"), "Leçon B", contenu_etat="pret", contenu={"synonymes_proposes": SYN2})
+w2 = lire4(NOT4, "WACC.md")
+verif("2C placer : seconde leçon → deux blocs, le sien en premier", f2.get("etat") == "placee" and w2.count("\n## ") == 2
+      and 0 <= w2.find("[[SmartExplorer/Leçon B|") < w2.find("[[SmartExplorer/Leçon A|"), w2)
+verif("2C placer : seconde leçon → lien vers la même fiche", "\n" + LIEN_WACC + "\n" in placee4("Leçon B"))
+verif("2C placer : propositions sans doublon ni refusée ni inconnue", len(concepts.lire_index(CFG4)["propositions"]) == 1,
+      concepts.lire_index(CFG4)["propositions"])
+
+# WACC.md étranger : leçon placée, note non remplacée
+open(os.path.join(NOT4, "WACC.md"), "wb").write("---\ntype: perso\n---\nà moi\n".encode("utf-8"))
+f3 = placer4(lecon("WACC", "Bêta"), "Leçon C", contenu_etat="pret", contenu={})
+verif("2C placer : WACC.md étranger → leçon placée, remarque « non remplacée »", f3.get("etat") == "placee"
+      and any("non remplacée" in r for r in f3.get("remarques_placement") or [])
+      and commun.lire_fiche(CFG4, f3["id"]).get("remarques_placement") == f3.get("remarques_placement"), f3)
+verif("2C placer : WACC.md étranger intact, les autres écrites", open(os.path.join(NOT4, "WACC.md"), "rb").read()
+      == "---\ntype: perso\n---\nà moi\n".encode("utf-8") and os.path.isfile(os.path.join(NOT4, "Bêta.md")))
+
+# index illisible pendant le placement (remplacé par un dossier)
+sauve = open(INDEX4, "rb").read()
+os.remove(INDEX4)
+os.makedirs(os.path.join(INDEX4, "x"))
+f4 = placer4(lecon("Delta", "Gamma"), "Leçon D", contenu_etat="pret", contenu={})
+verif("2C placer : index illisible → leçon placée, remarque", f4.get("etat") == "placee" and non_mis_a_jour(f4)
+      and non_mis_a_jour(commun.lire_fiche(CFG4, f4["id"])), f4)
+verif("2C placer : index illisible → journal erreurs_concepts",
+      os.path.isfile(os.path.join(ARR4, "journal", "erreurs_concepts.log"))
+      and f4.get("id", "?") in lire4(ARR4, "journal", "erreurs_concepts.log"))
+verif("2C placer : index illisible → dossier intact, aucune note", os.path.isdir(os.path.join(INDEX4, "x"))
+      and not os.path.exists(os.path.join(NOT4, "Delta.md")))
+shutil.rmtree(INDEX4)
+open(INDEX4, "wb").write(sauve)
+
+# Envoyer sans résumé (résumé en cours, note sans parties du bas) : les encadrés alimentent quand même
+f5 = placer4(lecon("Epsilon", "Zêta", parties=False), "Leçon E", contenu_etat="en_cours", sans_resume=True)
+verif("2C placer : sans résumé → notes écrites", f5.get("etat") == "placee" and os.path.isfile(os.path.join(NOT4, "Epsilon.md"))
+      and os.path.isfile(os.path.join(NOT4, "Zêta.md")), f5)
+verif("2C placer : sans résumé → liens", "> [[SmartExplorer/Conceptual Vault/Notions/Epsilon|→ fiche de la notion]]"
+      in placee4("Leçon E"))
+
+# liens : pas de second lien ; nom de fichier attribué comme l'index (collision dans la même leçon)
+t6 = lecon("A/B", "A-B").replace("\r\n", "\n")
+l6 = placer._liens_concepts(CFG4, t6)
+verif("2C liens : collision dans la même leçon", "Notions/A-B|→" in l6 and "Notions/A-B (2)|→" in l6, l6[l6.index("%%"):])
+verif("2C liens : idempotent", placer._liens_concepts(CFG4, l6) == l6)
+verif("2C liens : corps de la leçon intact", l6[:l6.index(resumer.MARQUE_FORMULES)] == t6[:t6.index(resumer.MARQUE_FORMULES)])
+
+# valider : synonymes_proposes
+MD_V = "### Diapo 1 — X\n\nUn texte de la leçon assez long.\n"
+rep = {"nature": "cours", "synonymes_proposes": [
+    {"nom": "  WACC ", "meme_que": "Coût du\ncapital", "indice": "diapo 12", "autre": 1},
+    {"nom": "A", "meme_que": " a ", "indice": "x"}, {"nom": "A", "meme_que": "B", "indice": ""},
+    {"nom": "A", "meme_que": "B"}, {"nom": 3, "meme_que": "B", "indice": "x"}, "texte", {"nom": "", "meme_que": "B", "indice": "x"}]}
+cv, rj = resumer.valider(json.dumps(rep), MD_V)
+verif("2C valider : synonymes_proposes gardés et nettoyés",
+      cv["synonymes_proposes"] == [{"nom": "WACC", "meme_que": "Coût du capital", "indice": "diapo 12"}], cv["synonymes_proposes"])
+verif("2C valider : synonymes écartés notés", sum("synonyme" in r for r in rj) == 6, rj)
 
 n = sum(1 for _, c in res if c)
 print(f"\n{'OK' if n == len(res) else 'ÉCHEC'} {n}/{len(res)}")

@@ -553,6 +553,19 @@ def valider(reponse_texte, md):
         noms.add(nom.casefold())
         notions.append({"nom": nom, "definition": definition, "source": source, "exemples": exemples})
     c["notions"] = notions
+
+    # Synonymes proposés (2C) : trois chaînes d'une ligne, non vides ; deux noms différents (casse et espaces).
+    synonymes = []
+    for s in c["synonymes_proposes"]:
+        champs = [_une_ligne(s.get(k)) if isinstance(s, dict) and isinstance(s.get(k), str) else ""
+                  for k in ("nom", "meme_que", "indice")]
+        if not all(champs):
+            rejets.append(f"synonyme proposé incomplet\t{_abrege(s)}")
+        elif champs[0].casefold() == champs[1].casefold():
+            rejets.append(f"synonyme proposé : deux fois le même nom\t{champs[0]}")
+        else:
+            synonymes.append(dict(zip(("nom", "meme_que", "indice"), champs)))
+    c["synonymes_proposes"] = synonymes
     return c, rejets
 
 
