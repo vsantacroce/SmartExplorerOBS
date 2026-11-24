@@ -49,7 +49,7 @@ def empreinte(md):
 
 def chemin_note(cfg, slug, nom):
     """Chemin complet d'une note générée : <vault>\\<dépôt>\\Plan\\<cours>\\<nom>."""
-    return os.path.join(cfg["vault"], cfg["dossier_depot"], "Plan", slug, nom)
+    return os.path.join(cfg["vault"], placer.dossier_plan(cfg, slug), nom)
 
 
 def _etats(c):
@@ -235,8 +235,8 @@ def _resume_plan(cfg, slug, c, p, fiches, moodle_en_retard):
     if parties:
         en_retard = (en_retard or not os.path.isfile(chemin_note(cfg, slug, plan.nom_note(p)))
                      or p.get("empreinte_note") != plan.empreinte(plan.rendre(cfg, p)))
-    message = ("Plan : en attente d'un syllabus ou d'une première séance" if not parties
-               else carte._plur(len(props), "proposition") + " en attente")
+    message = (carte._plur(len(props), "proposition") + " en attente" if parties or props
+               else "Plan : en attente d'un syllabus ou d'une première séance")
     reconciliations = sum(1 for f in fiches if f.get("cours") == slug
                           and isinstance(f.get("plan_reconciliation"), dict)
                           and f["plan_reconciliation"].get("etat") == "en_cours")
@@ -250,6 +250,9 @@ def plan_etat(cfg, msg):
     cours = [_resume_cours(cfg, c, fiches) for c in carte.toutes(cfg)]
     en_retard = {r["slug"]: r["a_mettre_a_jour"] for r in cours}
     plans = [_resume_plan(cfg, slug, c, p, fiches, en_retard.get(slug)) for slug, c, p in _cours_du_plan(cfg)]
+    retard_plan = {x["slug"]: x["a_mettre_a_jour"] for x in plans}
+    for r in cours:                                  # le bouton et le badge de la carte couvrent aussi la note Plan
+        r["a_mettre_a_jour"] = bool(r["a_mettre_a_jour"] or retard_plan.get(r["slug"]))
     return {"ok": True, "cours": cours, "plans": plans, "notions_a_reunir": concepts.propositions(cfg)}
 
 

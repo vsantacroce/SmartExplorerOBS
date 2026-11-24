@@ -689,11 +689,11 @@ def rendre(cfg, plan_):
         f = fiche(ident) or {}
         return carte._plat(f.get("nom") or f.get("titre") or f.get("nom_fichier") or ident)
 
-    def lien(ident):
-        """Lien vers la leçon, ou « nom (non placée) »."""
+    def lien(ident, cellule=False):
+        """Lien vers la leçon, ou « nom (non placée) ». Dans une cellule de tableau, la barre de l'alias est échappée."""
         chemin = chemins.get(ident)
         if chemin and not re.search(r"[\[\]|]", chemin):
-            return "[[" + chemin + "|" + re.sub(r"[\[\]|]", "", nom_fiche(ident)) + "]]"
+            return "[[" + chemin + ("\\|" if cellule else "|") + re.sub(r"[\[\]|]", "", nom_fiche(ident)) + "]]"
         return carte._md(nom_fiche(ident)) + " (non placée)"
 
     def ident_de(ref):
@@ -760,7 +760,7 @@ def rendre(cfg, plan_):
         L += ["| N° | Date | Titre | Support | Parties traitées |", "|---|---|---|---|---|"]
         for s in sorted(seances, key=lambda s: s.get("numero", 0)):
             traitees = [numeros[p["id"]] for _, p, _ in arbre if s.get("numero") in (p.get("fait") or [])]
-            support = lien(s["fiche"]) if s.get("fiche") else ""
+            support = lien(s["fiche"], True) if s.get("fiche") else ""
             L.append(f"| {carte._md(s.get('numero'))} | {carte._md(s.get('date'))} | {carte._md(s.get('titre'))} "
                      f"| {support} | {', '.join(traitees)} |")
     else:

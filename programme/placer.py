@@ -590,6 +590,11 @@ def _type_genere(texte):
     return None
 
 
+def dossier_plan(cfg, slug):
+    """Dossier des notes générées d'un cours, relatif au vault : <dépôt>/Plan/<cours>."""
+    return os.path.join(cfg["dossier_depot"], "Plan", slug)
+
+
 def placer_genere(cfg, slug, textes):
     """Place (ou remplace) les notes générées d'un cours dans <vault>/<dossier_depot>/Plan/<cours>.
 
@@ -604,7 +609,7 @@ def placer_genere(cfg, slug, textes):
     vault = os.path.realpath(cfg["vault"])
     depot = os.path.join(vault, cfg["dossier_depot"])
     racine_plan = os.path.join(depot, "Plan")
-    dossier = os.path.join(racine_plan, slug)
+    dossier = os.path.join(vault, dossier_plan(cfg, slug))
     if not _dans(dossier, racine_plan) or not _dans(dossier, depot):      # Plan\ en jonction vers ailleurs : refusé
         raise Refus("destination hors du dossier " + os.path.join(cfg["dossier_depot"], "Plan"))
     prevus = []

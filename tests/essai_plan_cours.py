@@ -716,7 +716,10 @@ verif("rendu_reference : lecture non placée, avec sa note", "> **Lectures :** C
 verif("rendu_reference : résumé sans lien", "> **Résumé :** Le principe de légalité \\[\\[X]] gouverne l'impôt.\n" in md and "[[X" not in md)
 verif("rendu_reference : tableau des séances",
       "| N° | Date | Titre | Support | Parties traitées |\n|---|---|---|---|---|\n"
-      "| 1 | 15.09.2026 | Introduction | [[MAS1_Test/S01|S01]] | 1 |" in md)
+      "| 1 | 15.09.2026 | Introduction | [[MAS1_Test/S01\\|S01]] | 1 |" in md)
+lignes_table = [l for l in md.split("\n") if l.startswith("| ")]
+verif("rendu_reference : chaque ligne du tableau a exactement 6 séparateurs de cellule",
+      lignes_table and all(len(re.findall(r"(?<!\\)\|", l)) == 6 for l in lignes_table), lignes_table)
 verif("rendu_reference : changement accepté",
       "- 15.11.2026 — « TVA » passe de la séance 6 à la séance 9 ([[MAS1_Test/S01|S01]]). Acceptée.\n" in md)
 verif("rendu_reference : pas de ligne de détail vide", "> \n" not in md and "**Résumé :** \n" not in md)
@@ -784,14 +787,18 @@ verif("mettre_a_jour_deux_notes : derniere_note et empreinte_note écrites dans 
 verif("mettre_a_jour_deux_notes : a_mettre_a_jour False", entree().get("a_mettre_a_jour") is False, entree())
 verif("mettre_a_jour_deux_notes : la carte Moodle aussi est à jour",
       not next(x for x in plan_relais.plan_etat(CFG, {})["cours"] if x["slug"] == SLUG)["a_mettre_a_jour"])
+def cours_en_retard():
+    return next(x for x in plan_relais.plan_etat(CFG, {})["cours"] if x["slug"] == SLUG)["a_mettre_a_jour"]
 rep = plan.decider(CFG, SLUG, "op-1", "accepter")
 verif("mettre_a_jour_deux_notes : acceptation → de nouveau à mettre à jour", rep["ok"] and entree()["a_mettre_a_jour"] is True, rep)
+verif("cours[].a_mettre_a_jour : note Moodle à jour mais plan en retard → True", cours_en_retard() is True)
 os.remove(NOTE_P)
 verif("mettre_a_jour_deux_notes : fichier Plan manquant → à mettre à jour", entree()["a_mettre_a_jour"] is True)
 r = plan_relais.mettre_a_jour(CFG, {"slug": SLUG})
 verif("mettre_a_jour_deux_notes : après régénération, à jour, partie ajoutée",
       r["ok"] and entree()["a_mettre_a_jour"] is False and "Droit de timbre" in lit(NOTE_P), r)
 verif("mettre_a_jour_deux_notes : la décision est dans la note", "Acceptée." in lit(NOTE_P))
+verif("cours[].a_mettre_a_jour : après mettre_a_jour → False", cours_en_retard() is False)
 verif("mettre_a_jour : nom de cours invalide", not plan_relais.mettre_a_jour(CFG, {"slug": "../x"})["ok"])
 
 # reconciliations_en_cours
@@ -837,6 +844,14 @@ verif("attente_syllabus : la liste « cours » reste celle des cartes",
 RIEN = "MAS3_Rien"
 plan.ecrire(CFG, RIEN, plan.vide(RIEN))
 verif("attente_syllabus : plan vide sans carte → statut attente", entree(RIEN).get("statut") == "attente")
+verif("attente_syllabus : plan vide sans proposition → message d'attente",
+      entree(RIEN).get("message") == "Plan : en attente d'un syllabus ou d'une première séance", entree(RIEN))
+pr = plan.vide(RIEN)
+pr["propositions"] = [prop_ajout("op-1", "n1", "Première partie")]
+plan.ecrire(CFG, RIEN, pr)
+verif("plans[].message : une proposition, aucune partie → « 1 proposition en attente », statut attente",
+      entree(RIEN).get("message") == "1 proposition en attente" and entree(RIEN).get("statut") == "attente", entree(RIEN))
+plan.ecrire(CFG, RIEN, plan.vide(RIEN))
 r = plan_relais.mettre_a_jour(CFG, {"slug": RIEN})
 verif("mettre_a_jour : rien à mettre à jour", not r["ok"] and r["refus"] == "rien à mettre à jour pour ce cours", r)
 verif("mettre_a_jour : cours sans carte ni plan", plan_relais.mettre_a_jour(CFG, {"slug": "MAS9_Inconnu"})["refus"]
