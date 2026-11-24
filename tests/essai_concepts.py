@@ -198,11 +198,13 @@ verif("chemin_note", concepts.chemin_note(CFG, "notions", E2) == os.path.join(NO
 
 # ecrire_notes
 idx = {"notions": {"wacc": E2, "vieux": R}, "formules": {"capm": F}, "propositions": [], "refus": []}
-E2["sources"][0]["exemples"] = []
+E2["sources"][0]["exemples"] = [{"texte": "voir [[X]]\net suite", "source": "diapo [[Y]]"}]
 rem = concepts.ecrire_notes(CFG, idx, {("notions", "wacc"), ("formules", "capm"), ("notions", "vieux")})
 verif("écriture : notion", os.path.isfile(os.path.join(NOT, "WACC.md")) and rem == [], rem)
 verif("écriture : formule", os.path.isfile(os.path.join(FOR, "CAPM.md")))
 verif("écriture : renvoi", "Notion réunie avec [[SmartExplorer/Conceptual Vault/Notions/WACC|WACC]]." in open(os.path.join(NOT, "Vieux.md"), encoding="utf-8").read())
+_w = open(os.path.join(NOT, "WACC.md"), encoding="utf-8").read()
+verif("exemple : écrit, sans lien, sur une ligne", "\n- voir \\[\\[X]] et suite (diapo \\[\\[Y]])\n" in _w and "[[X]]" not in _w.replace("\\[\\[X]]", ""), _w)
 verif("écriture : journal", "concepts\t3 note(s)" in open(os.path.join(ARRIVEE, "journal", "places.log"), encoding="utf-8").read())
 att = os.path.join(ARRIVEE, "concepts", "_a_placer")
 verif("écriture : pas de provisoire", not os.path.isdir(att) or os.listdir(att) == [])

@@ -257,7 +257,7 @@ def chemins_conversions(cfg):
 
 
 def _sans_lien(texte):
-    return str(texte or "").replace("[[", "[").replace("]]", "]")
+    return resumer._sans_lien(" ".join(str(texte or "").split()))
 
 
 def _chemin_lecon(source, conversions):
@@ -276,7 +276,7 @@ def _bloc(genre, source, conversions):
     exemples = [e for e in source.get("exemples") or [] if isinstance(e, dict)]
     if exemples:
         lignes += ["", "**Exemples :**"]
-        lignes += [f"- {e.get('texte', '')} ({e.get('source', '')})" for e in exemples]
+        lignes += [f"- {_sans_lien(e.get('texte', ''))} ({_sans_lien(e.get('source', ''))})" for e in exemples]
     chemin = _chemin_lecon(source, conversions)
     lignes += ["", f"Leçon : [[{chemin}|{chemin.rsplit('/', 1)[-1]}]]"]
     return "\n".join(lignes)
