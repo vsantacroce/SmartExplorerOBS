@@ -9,7 +9,7 @@ Règles fixes :
      Si un nom existe déjà, Placer s'arrête et le dit.
      Deux exceptions, bornées :
        a. Notes générées du Plan (placer_genere) : « Moodle — <cours>.md » et « Plan — <cours>.md »
-          dans <vault>/<dossier_depot>/Plan, remplaçables seulement si le fichier existant porte
+          dans <vault>/<dossier_depot>/Plan/<cours>/, remplaçables seulement si le fichier existant porte
           la même propriété `type:` dans son en-tête YAML (carte-moodle ou plan-cours).
        b. Notes du Conceptual Vault (concepts.ecrire_notes, au clic Envoyer et au clic « Réunir ») :
           seulement sous <vault>/<dossier_depot>/Conceptual Vault/Notions et …/Formules, remplaçables

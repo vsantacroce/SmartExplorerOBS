@@ -71,8 +71,10 @@ Documents\Obsidian-Arrivée\                    (hors du vault)
 ├── prêts\<id>\           note + Attachments + fiche.json + rapports + ZIP
 ├── archive\<id>\         tout ce qui précède, une fois placé (voir § 9)
 ├── erreurs\<id>\         conversions en échec, avec journal
+├── cours\<cours>\        carte.json (§ 6 bis), plan.json et historique\ (§ 6 quater)
 ├── archive.csv           index : une ligne par document
 ├── suivi.csv             mesures : une ligne par document
+├── suivi_plans.csv       une ligne par réconciliation du plan (§ 6 quater)
 └── journal\              envois.log, conversions.log, placés.log, signalements.log
 
 Programme (dépôt Git, ex. Documents\convertisseur-obsidian\)
@@ -148,7 +150,7 @@ Boutons **Envoyer**, **Aperçu** et **Écarter**. La carte n'est pas reconstruit
 
 ## 6 bis. Planifier un cours Moodle
 
-Depuis une page de cours Moodle, **Planifier ce cours** envoie la page au relais, qui l'analyse sans IA (`moodle.py`) et tient une carte par cours (`carte.py`) dans `Documents\Obsidian-Arrivée\cours\<cours>\` : `carte.json`, `historique\` (copies datées), `journal.log` ; la page d'un cours pas encore relié attend dans `cours\_attente\`. Un `carte.json` illisible est mis de côté (`carte.json.illisible-<date>`) et noté au journal. La première fois, Vincent confirme le cours du vault. Pour chaque ressource, le relais calcule un état : reçue par SmartExplorerOBS, placée dans le vault, ou déjà copiée dans la partie personnelle du vault (propriété `source:` ou `moodle:`). L'onglet **Plan de cours** du menu (où se trouve aussi le bouton Planifier) liste les changements, les ressources à envoyer, les ressemblances à rattacher à la main. **Mettre à jour** écrit `SmartExplorer\Plan\Moodle — <cours>.md` : seules ces notes, reconnues à la propriété `type: carte-moodle` de leur en-tête (et `Plan — <cours>.md` à `type: plan-cours`, réservé au plan du cours à venir), peuvent être remplacées par Placer.
+Depuis une page de cours Moodle, **Planifier ce cours** envoie la page au relais, qui l'analyse sans IA (`moodle.py`) et tient une carte par cours (`carte.py`) dans `Documents\Obsidian-Arrivée\cours\<cours>\` : `carte.json`, `historique\` (copies datées), `journal.log` ; la page d'un cours pas encore relié attend dans `cours\_attente\`. Un `carte.json` illisible est mis de côté (`carte.json.illisible-<date>`) et noté au journal. La première fois, Vincent confirme le cours du vault. Pour chaque ressource, le relais calcule un état : reçue par SmartExplorerOBS, placée dans le vault, ou déjà copiée dans la partie personnelle du vault (propriété `source:` ou `moodle:`). L'onglet **Plan de cours** du menu (où se trouve aussi le bouton Planifier) liste les changements, les ressources à envoyer, les ressemblances à rattacher à la main. **Mettre à jour** écrit `SmartExplorer\Plan\<cours>\Moodle — <cours>.md` : seules ces notes, reconnues à la propriété `type: carte-moodle` de leur en-tête (et `Plan — <cours>.md` à `type: plan-cours`, réservé au plan du cours à venir), peuvent être remplacées par Placer.
 
 ```
 Page Moodle ──« Planifier ce cours »──▶ relais (moodle.py, sans IA)
@@ -162,7 +164,7 @@ Page Moodle ──« Planifier ce cours »──▶ relais (moodle.py, sans IA)
                           │                                    │
               « Ouvrir » ▶ « Convertir » (flux § 5)     « Mettre à jour »
               (la ressource Moodle est mémorisée)                ▼
-                                              Placer ▶ SmartExplorer\Plan\Moodle — <cours>.md
+                                              Placer ▶ SmartExplorer\Plan\<cours>\Moodle — <cours>.md
 ```
 
 Limites : dates lues dans les titres de section ; fichiers d'un dossier Moodle connus à sa première ouverture dans Brave (permission `webNavigation`).
@@ -180,7 +182,7 @@ Le Conceptual Vault rassemble, par notion et par formule, ce que vos leçons en 
 
 **Quand.** Placer écrit ces notes au clic « Envoyer », après avoir placé la leçon ; le bouton « Réunir » (ci-dessous) les écrit aussi. Un échec du Conceptual Vault n'empêche jamais le placement : la leçon reste placée, la remarque « Conceptual Vault non mis à jour : <raison> » apparaît dans la carte et l'historique, et l'erreur va au journal `erreurs_concepts`. Dans la leçon, chaque encadré de notion ou de formule nommée reçoit une ligne « → fiche de la notion » ou « → fiche de la formule » qui mène à la note.
 
-**Notes en lecture seule pour vous.** C'est la seconde exception, bornée, à la règle « ajout seulement » (la première : les notes générées du Plan, § 6 bis), limitée à `Conceptual Vault\Notions\` et `Conceptual Vault\Formules\`. Ces notes sont régénérées à partir de l'index : toute modification à la main serait perdue. Placer ne remplace une note que si son en-tête porte `type: notion-smartexplorer` (notions) ou `type: formule-smartexplorer` (formules). Une note personnelle du même nom, sans cette propriété, n'est jamais remplacée (remarque « non remplacée »). Vos propres réflexions vont dans vos notes, qui pointent vers celles-ci.
+**Notes en lecture seule pour vous.** C'est la seconde exception, bornée, à la règle « ajout seulement » (la première : les notes générées du Plan, § 6 bis et § 6 quater), limitée à `Conceptual Vault\Notions\` et `Conceptual Vault\Formules\`. Ces notes sont régénérées à partir de l'index : toute modification à la main serait perdue. Placer ne remplace une note que si son en-tête porte `type: notion-smartexplorer` (notions) ou `type: formule-smartexplorer` (formules). Une note personnelle du même nom, sans cette propriété, n'est jamais remplacée (remarque « non remplacée »). Vos propres réflexions vont dans vos notes, qui pointent vers celles-ci.
 
 **Source de vérité.** `Documents\Obsidian-Arrivée\concepts\index.json`, hors du vault : notions, formules, sources, synonymes proposés et refusés. Un index illisible est mis de côté (`index.json.illisible-<horodatage>`) et un index neuf est commencé. Les notes du vault ne sont pas effacées sur-le-champ, mais une note touchée ensuite (nouvelle leçon, « Réunir ») est régénérée avec les seules sources du nouvel index : ses passages antérieurs ne restent que dans l'index mis de côté. Un index présent mais impossible à ouvrir pour l'instant (fichier verrouillé) n'est jamais mis de côté : rien n'est écrit et la remarque « Conceptual Vault non mis à jour » le signale. Deux placements simultanés, ou un placement et un « Réunir », s'attendent (verrou `concepts\index.lock`) ; après une dizaine de secondes : « Conceptual Vault occupé : réessayez ».
 
@@ -197,6 +199,53 @@ Envoyer ──▶ Placer place la leçon (liens « → fiche de … »)
                             └─▶ Conceptual Vault\Formules\<formule>.md
               │
    synonymes proposés ──▶ Plan de cours : « Réunir » · « Garder séparées »
+```
+
+## 6 quater. Plan du cours (chantier 3)
+
+Le plan du cours est la structure du cours (parties, séances, ressources) tenue à jour à chaque leçon envoyée. L'IA propose, vous décidez : rien n'est appliqué sans un clic.
+
+**Quand la réconciliation part.** Après **Envoyer**, si la leçon a un cours et un résumé prêt ou en cours, le relais lance en tâche détachée `reconcilier.py` (elle survit à la fermeture du relais ; journal `plan.log` de la fiche). Elle attend d'abord le résumé (45 minutes au plus), puis interroge Claude Code sans outils, avec le modèle `modele_plan` de `config.json` (à défaut `modele`). Sans résumé utilisable, elle est sautée (« résumé indisponible »). Sans plan et sans structure annoncée par la leçon, elle est sautée aussi : le menu affiche « Plan : en attente d'un syllabus ou d'une première séance » et l'Historique reprend la raison. Un plan se constitue donc à partir d'un syllabus ou d'une première séance qui annonce la structure du cours. Une erreur ne bloque jamais le placement : elle figure dans la fiche (`plan_reconciliation`), le journal `plans` et l'Historique.
+
+**Les sept opérations proposées**, chacune avec une justification et un extrait de la leçon :
+
+- **Ajouter une partie** (titre, place, parent, séances prévues).
+- **Renommer une partie.**
+- **Déplacer une partie** (nouvelle place ou nouveau parent).
+- **Marquer fait** : une partie traitée à une séance, terminée ou seulement commencée.
+- **Rattacher une ressource** : la leçon devient support, lecture, complément ou exercice d'une partie.
+- **Ajouter une séance** (numéro, date JJ.MM.AAAA, titre).
+- **Divergence** : la leçon contredit le plan ; une à trois lectures sont offertes (sous-point d'une partie, repoussée, supprimée, autre).
+
+**Vérification par script.** L'extrait doit figurer mot pour mot dans la leçon (au moins 3 mots), les identifiants doivent exister, au plus 30 opérations par leçon. Une opération qui échoue est rejetée (journal `plans`) et n'atteint jamais le menu. Une proposition déjà en attente ou déjà refusée n'est pas redéposée.
+
+**Décisions** (bloc « Plan du cours — <cours> » de l'onglet Plan de cours) : **Accepter** ou **Refuser** ; pour une divergence, un bouton par lecture et **Ignorer pour l'instant** (rien n'est mémorisé : la divergence pourra revenir). Un refus est mémorisé et la proposition ne revient jamais. Refuser une partie à ajouter écarte aussi les propositions qui en dépendent, notées « sans objet » dans le journal des changements ; de même une proposition dont la partie n'existe plus. Une partie ajoutée doit être acceptée avant les propositions qui s'y rattachent.
+
+**Stockage.** `Documents\Obsidian-Arrivée\cours\<cours>\plan.json` : parties, séances, propositions en attente, refus, journal des changements. Chaque écriture garde une copie datée dans `historique\plan-AAAAMMJJ-HHMMSS.json`. Les modifications passent par un verrou (`plan.lock`) : si le plan est pris plus de 10 secondes, « Plan du cours occupé : réessayez ». Un `plan.json` illisible est mis de côté (`plan.json.illisible-<date>`) et noté au journal du cours.
+
+**Coût.** Chaque réconciliation ajoute une ligne à `Documents\Obsidian-Arrivée\suivi_plans.csv` (id ; date ; état ; durée ; coût USD ; tokens ; propositions ; rejets) et l'Historique affiche « Plan : X USD » (ou « Plan : en cours », ou la raison d'un saut ou d'un échec). Les sujets du résumé d'une leçon reprennent le vocabulaire des parties du plan.
+
+**Notes générées.** **Mettre à jour** écrit deux notes dans `SmartExplorer\Plan\<cours>\` : `Moodle — <cours>.md` (§ 6 bis) et `Plan — <cours>.md`. Seules les notes dont l'en-tête porte `type: carte-moodle` ou `type: plan-cours` peuvent être remplacées ; toute autre note du même nom n'est jamais touchée. Les notes du chantier 1, posées directement dans `Plan\`, ne sont plus mises à jour : le menu signale « Ancienne note à supprimer » ; supprimez-la à la main dans Obsidian. Le menu indique aussi quand une note est en retard sur le plan.
+
+La note « Plan — <cours> » contient :
+
+- un en-tête (`type: plan-cours`, `cours`, `mise_a_jour`) et une ligne de bilan (parties, faites, en cours, repoussées, propositions en attente) ;
+- les parties numérotées (1, 1.1…), chacune avec son statut : ✅ faite, ⏳ en cours, ↪ repoussée (avec l'échéance), ✖ supprimée ; puis séances prévues et faites, ressources par rôle (liens vers les leçons placées) et l'idée centrale du support ;
+- le tableau **Séances** : N°, date, titre, support, parties traitées ;
+- **Changements de structure** : une ligne par décision (date, texte, leçon d'origine, acceptée, refusée, ignorée ou sans objet).
+
+```
+Envoyer ──▶ Placer place la leçon
+              │  (cours + résumé prêt ou en cours)
+              ▼
+   reconcilier.py (détaché) : attend le résumé ──▶ Claude Code sans outils
+              │                                        │
+              │            valider : extrait mot pour mot, ids, max. 30
+              ▼
+   plan.json (propositions) ──▶ onglet Plan de cours : Accepter · Refuser · Ignorer
+              │                                          │
+   suivi_plans.csv · Historique « Plan : X USD »         ▼ Mettre à jour
+                                          Plan\<cours>\Moodle — … et Plan — …
 ```
 
 ## 7. Améliorations de la conversion

@@ -48,7 +48,14 @@ Si Claude Code n'a jamais été utilisé sur cet ordinateur, connectez-le une fo
 1. Sur une page de cours Moodle, ouvrez le menu : il s'ouvre sur l'onglet **Plan de cours**. Cliquez **Planifier ce cours**. La première fois, confirmez à quel cours du vault cette page Moodle correspond.
 2. Le relais lit la page sans IA et garde une carte du cours (`Documents\Obsidian-Arrivée\cours\<cours>\carte.json`, avec l'historique daté). Pour chaque ressource, il détermine si SmartExplorerOBS l'a reçue, si elle est placée dans le vault, ou si elle est déjà copiée dans votre partie du vault (propriété `source:` ou `moodle:` de la note).
 3. Onglet **Plan de cours** : pour chaque cours, les changements depuis la dernière note, les ressources **à envoyer** (bouton **Ouvrir**, puis **Convertir** comme d'habitude : l'extension retient de quelle ressource Moodle vient le PDF, et Placer pose la propriété `moodle: <numéro de la ressource>` sur la note placée) et les ressemblances à rattacher à la main.
-4. **Mettre à jour** écrit la note `<vault>\SmartExplorer\Plan\Moodle — <cours>.md`.
+4. **Mettre à jour** écrit les notes `<vault>\SmartExplorer\Plan\<cours>\Moodle — <cours>.md` et `Plan — <cours>.md`. Une ancienne note `Plan\Moodle — <cours>.md` posée directement dans `Plan\` est signalée dans le menu : supprimez-la à la main.
+
+### Plan du cours
+
+1. Après **Envoyer**, si la leçon a un cours et un résumé, le programme compare la leçon au plan du cours en arrière-plan (il attend le résumé). Tant qu'il n'existe ni plan ni structure annoncée (syllabus, première séance), le menu affiche « Plan : en attente d'un syllabus ou d'une première séance ».
+2. Il propose des changements : ajouter, renommer ou déplacer une partie, marquer une partie faite, rattacher la leçon à une partie, ajouter une séance, signaler une divergence. Chaque proposition cite un extrait de la leçon, vérifié mot pour mot.
+3. Dans le bloc **Plan du cours** de l'onglet Plan de cours : **Accepter** ou **Refuser**. Rien n'est appliqué sans clic ; une proposition refusée ne revient jamais. Pour une divergence, choisissez une lecture ou **Ignorer pour l'instant**.
+4. **Mettre à jour** écrit la note `Plan — <cours>.md` (parties avec ✅ ⏳ ↪ ✖, séances, changements de structure). Le coût de chaque réconciliation figure dans l'Historique (« Plan : X USD ») et dans `suivi_plans.csv`.
 
 L'extension demande la permission `webNavigation` (version 0.2.0).
 
@@ -58,8 +65,9 @@ L'extension demande la permission `webNavigation` (version 0.2.0).
 |---|---|
 | Conversion (Claude Code) | `Documents\Obsidian-Arrivée\<id>\` seulement ; elle ne connaît pas le chemin du vault |
 | Placer (sans IA, sur votre clic) | `<vault>\SmartExplorer\` seulement ; ajoute, ne remplace jamais |
-| Placer (Mettre à jour) | `<vault>\SmartExplorer\Plan\` seulement ; remplace uniquement les notes générées, reconnues à la propriété `type: carte-moodle` (ou `type: plan-cours`, réservée au plan du cours à venir) de leur en-tête |
+| Placer (Mettre à jour) | `<vault>\SmartExplorer\Plan\<cours>\` seulement ; remplace uniquement les notes générées, reconnues à la propriété `type: carte-moodle` (ou `type: plan-cours`, réservée au plan du cours à venir) de leur en-tête |
 | Résumé (`resumer.py`, après chaque conversion) | `Documents\Obsidian-Arrivée\<id>\` seulement (note et ZIP de la livraison, `travail\`, `fiche.json`) ; n'écrit jamais dans le vault |
+| Réconciliation (`reconcilier.py`, après Envoyer) | `Documents\Obsidian-Arrivée\cours\<cours>\` (`plan.json`, `historique\`), la fiche du document et `suivi_plans.csv` ; n'écrit jamais dans le vault ; appelle Claude Code sans outils |
 | Relais (Planifier) | `Documents\Obsidian-Arrivée\cours\<cours>\` (`carte.json`, `historique\`, `journal.log`) et `cours\_attente\` (page Moodle en attente du choix du cours) ; lit le vault sans l'écrire |
 
 Chaque document garde son dossier `Documents\Obsidian-Arrivée\<id>\` : source, travail, livraison, `fiche.json` (état, durée, coût, défauts signalés). `suivi.csv` liste durée et coût de chaque conversion ; `suivi_resumes.csv` (id ; date ; etat ; duree_s ; cout_usd ; tokens_entree ; tokens_sortie ; appels) fait de même pour chaque résumé ; `journal\` garde envois, conversions, placements et signalements.
@@ -72,6 +80,7 @@ Chaque document garde son dossier `Documents\Obsidian-Arrivée\<id>\` : source, 
 - La conversion tourne avec le modèle par défaut de Claude Code ; `modele` dans `config.json` permet d'en imposer un.
 - Résumé : un résumé qui arrive après l'envoi de la note n'est pas ajouté à la note du vault (le vault reste en ajout seulement) ; l'historique indique « résumé arrivé après l'envoi ». Un résumé interrompu (programme arrêté) est marqué en erreur ; la note est placée avec Formules, Notions et « Résumé indisponible ».
 - Le résumé utilise le modèle `modele_resume` de `config.json` (`"sonnet"` par défaut ; `"haiku"` si le coût par leçon dépasse 0.15 USD). L'installateur l'ajoute s'il manque et ne remplace jamais une valeur existante.
+- Plan du cours : la réconciliation ne démarre qu'à partir d'un syllabus ou d'une première séance qui annonce la structure ; ses propositions dépendent de la qualité du résumé. Elle utilise le modèle `modele_plan` de `config.json` (à défaut `modele`). Un plan pris par une autre décision affiche « Plan du cours occupé : réessayez ». Les notes du chantier 1 à la racine de `Plan\` ne sont plus mises à jour et sont à supprimer à la main.
 - Tests de fiabilité F1 à F15 : voir `docs\Feuille_de_route.md` (prévus après le MVP).
 
 ## Désinstaller
