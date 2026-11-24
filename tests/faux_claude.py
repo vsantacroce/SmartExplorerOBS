@@ -99,6 +99,15 @@ def faux_plan():
                 "args": {"id": ident, "constat": "Ordre différent", "lecture_proposee": "repousse",
                          "lectures": [{"type": "sous_point", "detail": ident}, {"type": "repousse", "detail": "séance 9"},
                                       {"type": "autre", "detail": ""}]}}]
+    elif mode == "morceaux":         # leçon longue : une partie par morceau, toujours la ref n1, texte noté
+        with open(os.path.join(travail, "faux_plan_lecons.txt"), "a", encoding="utf-8") as f:
+            f.write(texte + "\n=====MORCEAU=====\n")
+        k = re.search(r"partie ([0-9]+) sur ([0-9]+)", consigne)
+        j = "Annoncé dans la leçon"
+        ops = [{"op": "ajouter_partie", "ref": "n1", "justification": j, "extrait": extrait,
+                "args": {"titre": "Morceau " + (k.group(1) if k else "1"), "ordre": 1, "parent": None, "prevu": [1]}},
+               {"op": "rattacher_ressource", "justification": j, "extrait": extrait,
+                "args": {"id": "n1", "role": "support", "note": ""}}]
     elif mode == "attente":          # séance sur une partie proposée, pas encore acceptée (id new: du plan)
         bloc = consigne[consigne.index("=====DEBUT_PLAN=====\n") + 21:consigne.index("\n=====FIN_PLAN=====")]
         ident = json.loads(bloc)["parties_proposees"][0]["id"]

@@ -1,4 +1,4 @@
-# SmartExplorerOBS — version 0.6.0
+# SmartExplorerOBS — version 0.6.1
 
 Extension Brave + relais local (Windows) qui envoie un PDF ou une page web au convertisseur Obsidian (skill `convertisseur-obsidian`, exécuté par Claude Code), puis place la note dans le vault sur un clic.
 

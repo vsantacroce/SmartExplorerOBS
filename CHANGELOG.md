@@ -36,6 +36,16 @@ Vos documents, `Documents\Obsidian-Arrivée` et le vault ne sont jamais effacés
 
 ---
 
+## v0.6.1 — Plan du cours : leçon lue en entier · 24.11.2026
+
+**Correction :** la comparaison d'une leçon avec le plan du cours lit maintenant tout le document. Une leçon longue est découpée en morceaux de 60'000 caractères au plus, aux titres de section, comme pour le résumé. Chaque morceau voit les parties déjà proposées par les morceaux précédents et ne les répète pas. Le coût affiché additionne tous les appels.
+
+**Correction :** une fiche ouverte par un autre programme au moment de son écriture (Windows refuse alors le remplacement) est réécrite après un nouvel essai de 5 secondes au plus. La fin d'un résumé n'est plus perdue.
+
+**Ce qu'il faut :** rien, sauf recharger l'extension si elle est ouverte.
+
+---
+
 ## v0.6.0 — Plan du cours (chantier 3) · 24.11.2026
 
 **Ce qu'elle apporte :**
@@ -56,7 +66,6 @@ Vos documents, `Documents\Obsidian-Arrivée` et le vault ne sont jamais effacés
 **Limites connues :**
 - Le plan démarre seulement avec une leçon qui annonce la structure du cours (syllabus ou première séance). Avant, le menu affiche « Plan : en attente d'un syllabus ou d'une première séance ».
 - Un dossier de cours dont le nom contient un caractère interdit (`# ^ [ ]`…) n'a pas de plan : renommez le dossier.
-- Sur un document très long, l'IA ne lit que les 30'000 premiers caractères de la leçon.
 
 **Tests :** essai 32, convertisseur 226, plan 132, reprise 54, résumé 191, squelette 15, progression OK, concepts 147, plan du cours 271.
 
