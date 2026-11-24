@@ -1,4 +1,4 @@
-# SmartExplorerOBS — MVP 0.1
+# SmartExplorerOBS — version 0.5.0
 
 Extension Brave + relais local (Windows) qui envoie un PDF ou une page web au convertisseur Obsidian (skill `convertisseur-obsidian`, exécuté par Claude Code), puis place la note dans le vault sur un clic.
 
@@ -16,6 +16,7 @@ Brave (extension) ──native messaging──▶ relais.py ──▶ convertir.
 | `programme/` | Relais native messaging, conversion, Placer, squelette de prise de notes, skill du convertisseur |
 | `tests/` | Essais de bout en bout avec un faux Claude Code et un vault de test : `python tests/essai.py .` |
 | `docs/` | Workflow théorique et feuille de route (tests de faisabilité F1–F15) |
+| `CHANGELOG.md` | Journal des versions : contenu, prérequis et limites de chaque version |
 
 Envoie le PDF ou la page web ouverte dans Brave au convertisseur Obsidian (Claude Code), puis place la note dans le dossier `SmartExplorer` du vault, sur un clic.
 
