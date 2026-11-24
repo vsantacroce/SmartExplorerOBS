@@ -856,6 +856,30 @@ r = plan_relais.mettre_a_jour(CFG, {"slug": RIEN})
 verif("mettre_a_jour : rien à mettre à jour", not r["ok"] and r["refus"] == "rien à mettre à jour pour ce cours", r)
 verif("mettre_a_jour : cours sans carte ni plan", plan_relais.mettre_a_jour(CFG, {"slug": "MAS9_Inconnu"})["refus"]
       == "rien à mettre à jour pour ce cours")
+
+# action relais plan_decider
+import relais
+qq = plan.lire(CFG, SLUG)
+qq["propositions"] = [prop_ajout("op-r1", "nr1", "Partie relais")]
+plan.ecrire(CFG, SLUG, qq)
+verif("relais_plan_decider : l'action est déclarée", "plan_decider" in relais.ACTIONS)
+r = relais.ACTIONS["plan_decider"](CFG, {"slug": SLUG, "pid": "op-r1", "choix": "accepter"})
+verif("relais_plan_decider : accepte une proposition du bac", r.get("ok") is True and r.get("texte"), r)
+r = relais.ACTIONS["plan_decider"](CFG, {"slug": SLUG, "pid": "op-r1", "choix": "accepter"})
+verif("relais_plan_decider : même pid → refus", r.get("ok") is False and "déjà traitée" in r.get("refus", ""), r)
+r = relais.ACTIONS["plan_decider"](CFG, {"slug": 3})
+verif("relais_plan_decider : champ non chaîne → décision invalide",
+      r == {"ok": False, "refus": "décision invalide"}, r)
+r = relais.ACTIONS["plan_decider"](CFG, {"slug": SLUG, "pid": "op-r1", "choix": None})
+verif("relais_plan_decider : choix absent → décision invalide", r == {"ok": False, "refus": "décision invalide"}, r)
+_dec = plan.decider
+def _occupe(*a, **k): raise commun.Occupe("x")
+plan.decider = _occupe
+try:
+    r = relais.ACTIONS["plan_decider"](CFG, {"slug": SLUG, "pid": "a", "choix": "accepter"})
+finally:
+    plan.decider = _dec
+verif("relais_plan_decider : Occupe → refus lisible", r == {"ok": False, "refus": "Plan du cours occupé : réessayez"}, r)
 os.environ.pop("SMARTEXPLORER_SANS_RECONCILIATION", None)
 
 

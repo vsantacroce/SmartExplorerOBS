@@ -6,7 +6,9 @@ let etat = { cours: [], actives: [], archive: [] };
 let pageMoodle = false;                    // l'onglet actif est une page de cours Moodle
 let planCours = [];
 let notionsAReunir = [];
+let plansCours = [];                      // plan_etat().plans : propositions de l'IA par cours
 let dernierPlanVu = null;
+const messagesDecision = {};              // dernier retour de décision, par slug : survit au re-rendu
 const messagesPlan = {};                 // statut de chaque carte du Plan, par slug : survit au re-rendu
 const DUREE_MESSAGE_PLAN = 2 * 60 * 1000;
 const TYPES_RESSOURCE = { resource: "Fichier", url: "Lien", folder: "Dossier", page: "Page", book: "Livre" };
@@ -423,6 +425,10 @@ function afficherArchive() {
       `Placée le ${dateCourte(f.place_le)} · ${texteMesures(f.mesures)}${n ? ` · ${n} défaut(s) signalé(s)` : ""}`, []);
     const mr = f.mesures_resume;
     if (mr && mr.cout_usd != null) $(".petit", d).textContent += " · Résumé : " + Number(mr.cout_usd).toFixed(2) + " USD";
+    const pr = f.plan_reconciliation;
+    if (pr && pr.mesures && pr.mesures.cout_usd != null) $(".petit", d).textContent += " · Plan : " + Number(pr.mesures.cout_usd).toFixed(2) + " USD";
+    else if (pr && pr.etat === "en_cours") $(".petit", d).textContent += " · Plan : en cours";
+    else if (pr && (pr.etat === "saute" || pr.etat === "erreur") && pr.raison) $(".petit", d).textContent += " · Plan : " + pr.raison;
     if (f.contenu_apres_placement) $(".petit", d).textContent += " · résumé arrivé après l'envoi";
     const b = $(".boutons", d);
     for (const [lib, quoi] of [["Ouvrir", "note"], ["Source", "source"]]) {
@@ -586,10 +592,103 @@ function ligneNotionAReunir(p) {
   return li;
 }
 
+// Bloc « Plan du cours » : état du plan, propositions de l'IA à accepter ou refuser, et mise à jour si le cours n'a pas de carte.
+function blocPlanCours(p, aCarte) {
+  const d = document.createElement("div");
+  d.className = "carte bloc-plan-cours";
+  d.appendChild(titreH3("Plan du cours — " + p.cours_vault));
+  const msg = document.createElement("div");
+  msg.className = "petit";
+  msg.textContent = p.message || "";
+  d.appendChild(msg);
+  if (p.reconciliations_en_cours > 0) {
+    const r = document.createElement("div");
+    r.className = "petit";
+    r.textContent = "Réconciliation en cours…";
+    d.appendChild(r);
+  }
+  if (p.ancienne_note) {
+    const a = document.createElement("div");
+    a.className = "petit";
+    a.textContent = "Ancienne note à supprimer : " + p.ancienne_note;
+    d.appendChild(a);
+  }
+  const st = document.createElement("div");
+  st.className = "statut";
+  const garde = messagesDecision[p.slug];
+  if (garde && Date.now() - garde.le < DUREE_MESSAGE_PLAN) poserStatut(st, garde.texte, garde.type);
+  const dire = (texte, type) => { messagesDecision[p.slug] = { texte, type, le: Date.now() }; poserStatut(st, texte, type); };
+  for (const pr of p.propositions || []) {
+    const c = document.createElement("div");
+    c.className = "proposition-plan";
+    const t = document.createElement("div");
+    const fort = document.createElement("strong");
+    fort.textContent = pr.texte;
+    t.appendChild(fort);
+    c.appendChild(t);
+    if (pr.justification) {
+      const j = document.createElement("div");
+      j.textContent = pr.justification;
+      c.appendChild(j);
+    }
+    if (pr.extrait) {
+      const e = document.createElement("div");
+      e.className = "petit";
+      e.textContent = "« " + pr.extrait + " »";
+      c.appendChild(e);
+    }
+    const boutons = document.createElement("div");
+    boutons.className = "boutons";
+    const btns = [];
+    (pr.choix || []).forEach((ch, i) => {
+      const b = document.createElement("button");
+      b.textContent = ch.libelle;
+      if (i === 0) b.className = "principal";
+      b.onclick = async () => {
+        btns.forEach((x) => { x.disabled = true; });
+        dire("Enregistrement…");
+        const rep = await relais({ action: "plan_decider", slug: p.slug, pid: pr.pid, choix: ch.valeur });
+        if (rep.ok) { dire(rep.texte || "Décision enregistrée.", "ok"); chargerPlan(); }
+        else {
+          dire(rep.refus || rep.erreur, "err");
+          if (String(rep.refus || "").includes("inconnue ou déjà traitée")) chargerPlan();
+          else btns.forEach((x) => { x.disabled = false; });
+        }
+      };
+      btns.push(b);
+      boutons.appendChild(b);
+    });
+    c.appendChild(boutons);
+    d.appendChild(c);
+  }
+  if (!aCarte && p.a_mettre_a_jour) {
+    const mj = document.createElement("button");
+    mj.className = "principal";
+    mj.textContent = "Mettre à jour";
+    mj.onclick = async () => {
+      mj.disabled = true;
+      dire("Mise à jour…");
+      const rep = await relais({ action: "mettre_a_jour", slug: p.slug });
+      if (rep.ok) {
+        dire("Note mise à jour dans " + ((rep.chemins || [])[0] || "le vault"), "ok");
+        relais({ action: "ouvrir", quoi: "plan", slug: p.slug });
+        setTimeout(chargerPlan, 2500);
+      } else { dire(rep.refus || rep.erreur, "err"); mj.disabled = false; }
+    };
+    const bs = document.createElement("div");
+    bs.className = "boutons";
+    bs.appendChild(mj);
+    d.appendChild(bs);
+  }
+  d.appendChild(st);
+  return d;
+}
+
 function afficherPlan() {
   const zone = $("#plan");
   zone.textContent = "";
-  const n = planCours.filter((c) => c.a_mettre_a_jour).length + notionsAReunir.length;
+  const nProps = plansCours.reduce((t, p) => t + (p.propositions || []).length, 0);
+  const n = planCours.filter((c) => c.a_mettre_a_jour).length + notionsAReunir.length + nProps;
   $("#onglet-plan").textContent = n ? `Plan de cours (${n})` : "Plan de cours";
   if (notionsAReunir.length) {
     const bloc = document.createElement("div");
@@ -598,14 +697,19 @@ function afficherPlan() {
     for (const p of notionsAReunir) bloc.appendChild(ligneNotionAReunir(p));
     zone.appendChild(bloc);
   }
-  if (!planCours.length) {
+  if (!planCours.length && !plansCours.length) {
     const p = document.createElement("p");
     p.className = "vide";
     p.textContent = "Aucun cours cartographié pour l'instant.";
     zone.appendChild(p);
     return;
   }
-  for (const c of planCours) zone.appendChild(carteCoursPlan(c));
+  for (const c of planCours) {
+    zone.appendChild(carteCoursPlan(c));
+    const p = plansCours.find((x) => x.slug === c.slug);
+    if (p) zone.appendChild(blocPlanCours(p, true));
+  }
+  for (const p of plansCours) if (!planCours.some((c) => c.slug === p.slug)) zone.appendChild(blocPlanCours(p, false));
 }
 
 async function chargerPlan() {
@@ -617,6 +721,7 @@ async function chargerPlan() {
     return;
   }
   planCours = rep.cours || [];
+  plansCours = Array.isArray(rep.plans) ? rep.plans : [];
   notionsAReunir = Array.isArray(rep.notions_a_reunir) ? rep.notions_a_reunir : [];
   afficherPlan();
 }

@@ -28,6 +28,7 @@ import carte
 import commun
 import concepts
 import placer
+import plan
 import plan_relais
 import squelette
 
@@ -393,11 +394,22 @@ def action_concepts_decider(cfg, msg):
         return {"ok": False, "refus": str(e)}
 
 
+def action_plan_decider(cfg, msg):
+    slug, pid, choix = msg.get("slug"), msg.get("pid"), msg.get("choix")
+    if not (isinstance(slug, str) and isinstance(pid, str) and isinstance(choix, str)):
+        return {"ok": False, "refus": "décision invalide"}
+    try:
+        return plan.decider(cfg, slug, pid, choix)
+    except commun.Occupe:
+        return {"ok": False, "refus": plan.OCCUPE}
+
+
 ACTIONS = {"etat": action_etat, "envoyer": action_envoyer, "placer": action_placer, "ecarter": action_ecarter,
            "relancer": action_relancer,
            "placer_squelette": action_placer_squelette,
            "signaler": action_signaler, "ouvrir": action_ouvrir,
            "cartographier": plan_relais.cartographier, "plan_etat": plan_relais.plan_etat, "concepts_decider": action_concepts_decider,
+           "plan_decider": action_plan_decider,
            "rattacher": plan_relais.rattacher, "mettre_a_jour": plan_relais.mettre_a_jour,
            "dossier_fichiers": plan_relais.dossier_fichiers, "ping": lambda c, m: {"ok": True, "pong": True}}
 
