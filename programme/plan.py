@@ -336,3 +336,273 @@ def ajouter_propositions(cfg, slug, cours_vault, props, _attente=None):
         if ajoutees:
             ecrire(cfg, slug, p)
         return ajoutees
+
+
+# ───────────── Décision de Vincent sur une proposition (spec 8.3) ─────────────
+
+_SANS_OBJET = "sans objet"
+_CYCLE = "déplacement impossible : la partie deviendrait sa propre sous-partie"
+
+
+def _aujourdhui():
+    return dt.date.today().strftime("%d.%m.%Y")
+
+
+def _partie(plan_, ident):
+    for p in plan_.get("parties", []):
+        if p.get("id") == ident:
+            return p
+    return None
+
+
+def _ajout_en_attente(plan_, ident):
+    """Proposition ajouter_partie en attente désignée par « new:<fiche>:<ref> », ou None."""
+    m = _NEW.fullmatch(ident) if isinstance(ident, str) else None
+    if not m:
+        return None
+    for p in plan_.get("propositions", []):
+        if p.get("op") == "ajouter_partie" and p.get("fiche") == m.group(1) and p.get("ref") == m.group(2):
+            return p
+    return None
+
+
+def _titre(plan_, ident):
+    """Titre d'une partie (existante, alias, ou ajout en attente) ; l'id brut si inconnu."""
+    reel = (plan_.get("alias") or {}).get(ident, ident)
+    p = _partie(plan_, reel)
+    if p:
+        return p.get("titre", "")
+    a = _ajout_en_attente(plan_, ident)
+    if a:
+        return a.get("args", {}).get("titre", ident)
+    return "" if ident is None else str(ident)
+
+
+def libelle(prop, plan_):
+    """Phrase en clair (texte brut) d'une proposition."""
+    a, op = prop.get("args") or {}, prop.get("op")
+    t = lambda i: f"« {_titre(plan_, i)} »"
+    if op == "ajouter_partie":
+        return f"Ajouter la partie « {a.get('titre')} » (ordre {a.get('ordre')})"
+    if op == "renommer_partie":
+        return f"Renommer {t(a.get('id'))} en « {a.get('titre')} »"
+    if op == "deplacer_partie":
+        cible = f"sous {t(a['parent'])}" if a.get("parent") else "à la racine"
+        return f"Déplacer {t(a.get('id'))} {cible} (ordre {a.get('ordre')})"
+    if op == "marquer_fait":
+        etat = "faite" if a.get("termine", True) else "commencée"
+        return f"Marquer {t(a.get('id'))} comme {etat} en séance {a.get('seance')}"
+    if op == "rattacher_ressource":
+        return f"Rattacher cette leçon à la partie {t(a.get('id'))} ({a.get('role')})"
+    if op == "ajouter_seance":
+        return f"Ajouter la séance {a.get('numero')} : {a.get('titre')}"
+    if op == "divergence":
+        return f"Divergence sur {t(a.get('id'))} : {a.get('constat')}"
+    return str(op)
+
+
+def choix_possibles(prop, plan_=None):
+    """Choix offerts pour une proposition. Pour une divergence : une entrée par lecture (la proposée d'abord),
+    puis « ignorer ». `plan_` (facultatif) sert à nommer le parent d'un sous-point."""
+    if prop.get("op") != "divergence":
+        return [{"valeur": "accepter", "libelle": "Accepter"}, {"valeur": "refuser", "libelle": "Refuser"}]
+    a = prop.get("args") or {}
+    lectures = sorted(a.get("lectures", []), key=lambda l: l.get("type") != a.get("lecture_proposee"))
+    sortie = []
+    for l in lectures:
+        typ, detail = l.get("type"), l.get("detail", "")
+        if typ == "sous_point":
+            nom = f"Sous-point de « {_titre(plan_, detail) if plan_ is not None else detail} »"
+        elif typ == "repousse":
+            nom = "Repoussée"
+        elif typ == "supprime":
+            nom = "Supprimée"
+        else:
+            nom = f"Autre : {detail}"
+        sortie.append({"valeur": typ, "libelle": nom})
+    sortie.append({"valeur": "ignorer", "libelle": "Ignorer pour l'instant"})
+    return sortie
+
+
+def _ids_utilises(prop, choix):
+    """Ids de parties dont l'application de la proposition dépend."""
+    a, op = prop.get("args") or {}, prop.get("op")
+    if op in ("ajouter_partie",):
+        return [a.get("parent")]
+    if op == "deplacer_partie":
+        return [a.get("id"), a.get("parent")]
+    if op == "divergence":
+        ids = [a.get("id")]
+        if choix == "sous_point":
+            ids += [l.get("detail") for l in a.get("lectures", []) if l.get("type") == "sous_point"][:1]
+        return ids
+    if op in ("renommer_partie", "marquer_fait", "rattacher_ressource"):
+        return [a.get("id")]
+    return []
+
+
+def _mentionne(prop, ident):
+    def vu(v):
+        if isinstance(v, str):
+            return v == ident
+        if isinstance(v, dict):
+            return any(vu(x) for x in v.values())
+        if isinstance(v, list):
+            return any(vu(x) for x in v)
+        return False
+    return vu(prop.get("args"))
+
+
+def _freres(plan_, parent):
+    return sorted((p for p in plan_["parties"] if p.get("parent") == parent), key=lambda p: p.get("ordre", 0))
+
+
+def _renumeroter(plan_, parent):
+    for i, p in enumerate(_freres(plan_, parent), 1):
+        p["ordre"] = i
+
+
+def _descend_de(plan_, ident, ancetre):
+    """Vrai si `ident` est `ancetre` ou l'un de ses descendants."""
+    vus = set()
+    while ident is not None and ident not in vus:
+        if ident == ancetre:
+            return True
+        vus.add(ident)
+        p = _partie(plan_, ident)
+        ident = p.get("parent") if p else None
+    return False
+
+
+def _placer(plan_, p, parent, ordre):
+    """Place la partie `p` sous `parent` à `ordre` (frères suivants décalés), ordres 1..n recontigus."""
+    ancien = p.get("parent")
+    p["parent"] = "<détachée>"                      # hors de toute fratrie le temps de renuméroter
+    _renumeroter(plan_, ancien)
+    p["parent"] = parent
+    for s in _freres(plan_, parent):
+        if s is not p and s.get("ordre", 0) >= ordre:
+            s["ordre"] += 1
+    p["ordre"] = ordre
+    _renumeroter(plan_, parent)
+
+
+def _id_libre(plan_):
+    pris = {p.get("id") for p in plan_["parties"]}
+    n = 1
+    while f"p{n}" in pris:
+        n += 1
+    return f"p{n}"
+
+
+def _deplacer(plan_, ident, parent, ordre):
+    if parent is not None and _descend_de(plan_, parent, ident):
+        return _CYCLE
+    _placer(plan_, _partie(plan_, ident), parent, ordre)
+    return None
+
+
+def _appliquer(plan_, prop, choix, rv):
+    """Modifie les parties selon la proposition acceptée. Renvoie un refus (texte) ou None.
+    `rv(id)` résout un id par les alias."""
+    a, op = prop.get("args") or {}, prop.get("op")
+    if op == "ajouter_partie":
+        parent = rv(a.get("parent")) if a.get("parent") else None
+        p = {"id": _id_libre(plan_), "ordre": 0, "titre": a.get("titre", ""), "parent": parent,
+             "prevu": list(a.get("prevu", [])), "fait": [], "statut": "prevu", "ressources": [],
+             "source_annonce": prop.get("fiche") or "", "repousse_a": ""}
+        plan_["parties"].append(p)
+        _placer(plan_, p, parent, a.get("ordre", 1))
+        if prop.get("ref"):
+            plan_["alias"][f"new:{prop.get('fiche')}:{prop['ref']}"] = p["id"]
+    elif op == "renommer_partie":
+        _partie(plan_, rv(a["id"]))["titre"] = a.get("titre", "")
+    elif op == "deplacer_partie":
+        return _deplacer(plan_, rv(a["id"]), rv(a["parent"]) if a.get("parent") else None, a.get("ordre", 1))
+    elif op == "marquer_fait":
+        p = _partie(plan_, rv(a["id"]))
+        p["fait"] = sorted(set(p.get("fait", [])) | {a.get("seance")})
+        p["statut"] = "fait" if a.get("termine", True) else "en_cours"
+    elif op == "rattacher_ressource":
+        p = _partie(plan_, rv(a["id"]))
+        res = {"ref": a.get("ref"), "role": a.get("role"), "note": a.get("note", "")}
+        p["ressources"] = [r for r in p.get("ressources", []) if r.get("ref") != res["ref"]] + [res]
+    elif op == "ajouter_seance":
+        s = {"numero": a.get("numero"), "date": a.get("date", ""), "titre": a.get("titre", ""),
+             "fiche": a.get("fiche", prop.get("fiche"))}
+        plan_["seances"] = sorted([x for x in plan_["seances"] if x.get("numero") != s["numero"]] + [s],
+                                  key=lambda x: x["numero"])
+    elif op == "divergence":
+        lecture = next((l for l in a.get("lectures", []) if l.get("type") == choix), {})
+        p = _partie(plan_, rv(a["id"]))
+        if choix == "sous_point":
+            parent = rv(lecture.get("detail"))
+            return _deplacer(plan_, p["id"], parent, len(_freres(plan_, parent)) + 1)
+        if choix == "repousse":
+            p["statut"], p["repousse_a"] = "repousse", lecture.get("detail", "")
+        elif choix == "supprime":
+            p["statut"] = "supprime"
+    return None
+
+
+def decider(cfg, slug, pid, choix, _attente=None):
+    """Applique la décision de Vincent sur la proposition `pid`, sous verrou, après relecture du plan.
+    Renvoie {"ok": True, "texte"} ou {"ok": False, "refus"}. Rien n'est écrit en cas de refus."""
+    try:
+        with verrou(cfg, slug, _attente):
+            plan_ = lire(cfg, slug)
+            prop = next((p for p in (plan_ or {}).get("propositions", []) if p.get("pid") == pid), None)
+            if prop is None:
+                return {"ok": False, "refus": "proposition inconnue ou déjà traitée"}
+            if choix not in {c["valeur"] for c in choix_possibles(prop)}:
+                return {"ok": False, "refus": "choix invalide"}
+            source = "fiche:" + str(prop.get("fiche"))
+
+            def journal(texte, decision):
+                plan_["journal"].append({"date": _aujourdhui(), "texte": texte, "source": source,
+                                         "decision": decision})
+
+            def retirer(p):
+                plan_["propositions"] = [q for q in plan_["propositions"] if q is not p]
+
+            texte = libelle(prop, plan_)
+            if choix == "ignorer":
+                retirer(prop)
+                journal(texte, "ignorée")
+                msg = "Ignorée pour l'instant : " + texte
+            elif choix == "refuser":
+                plan_["refus"].append({"cle": cle(prop["op"], prop["args"], plan_), "date": commun.maintenant()})
+                retirer(prop)
+                journal(texte, "refusée")
+                if prop["op"] == "ajouter_partie" and prop.get("ref"):
+                    a_retirer = [f"new:{prop.get('fiche')}:{prop['ref']}"]
+                    while a_retirer:                     # cascade : les propositions qui en dépendent
+                        nid = a_retirer.pop()
+                        for q in [q for q in plan_["propositions"] if _mentionne(q, nid)]:
+                            journal(libelle(q, plan_), _SANS_OBJET)
+                            retirer(q)
+                            if q["op"] == "ajouter_partie" and q.get("ref"):
+                                a_retirer.append(f"new:{q.get('fiche')}:{q['ref']}")
+                msg = "Refusée : " + texte
+            else:
+                alias = plan_.get("alias") or {}
+                ids = [i for i in _ids_utilises(prop, choix) if i]
+                for i in ids:
+                    if i.startswith("new:") and i not in alias and _ajout_en_attente(plan_, i):
+                        return {"ok": False, "refus": f"acceptez d'abord la partie « {_titre(plan_, i)} »"}
+                rv = lambda i: alias.get(i, i)
+                if any(_partie(plan_, rv(i)) is None for i in ids):
+                    retirer(prop)
+                    journal(texte, _SANS_OBJET)
+                    msg = "Sans objet : une partie concernée n'existe plus"
+                else:
+                    refus = _appliquer(plan_, prop, choix, rv)
+                    if refus:
+                        return {"ok": False, "refus": refus}
+                    retirer(prop)
+                    journal(texte, "acceptée")
+                    msg = "Acceptée : " + texte
+            ecrire(cfg, slug, plan_)
+            return {"ok": True, "texte": msg}
+    except commun.Occupe:
+        return {"ok": False, "refus": OCCUPE}

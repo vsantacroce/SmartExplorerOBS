@@ -229,6 +229,184 @@ c = lignes[1].split(";")
 verif("suivi_plans.csv : une ligne", len(c) == 9 and c[0] == IDENT and c[2] == "ok" and c[7] == "2", lignes[1])
 verif("suivi_plans.csv : BOM, point-virgule, 2 lignes", brut.startswith(b"\xef\xbb\xbf") and brut.count(b"\n") == 3 and b";" in brut, brut[:200])
 
+# ───────────── Tâche 2 : décisions ─────────────
+import datetime as _dt
+def partie(i, titre, ordre, parent=None, **kw):
+    return {"id": i, "ordre": ordre, "titre": titre, "parent": parent, "prevu": [1], "fait": [], "statut": "prevu",
+            "ressources": [], "source_annonce": "", "repousse_a": "", **kw}
+def prop(pid, op, args, **kw):
+    return {"pid": pid, "op": op, "args": args, "justification": "j", "extrait": EXTRAIT, "fiche": IDENT,
+            "cree_le": commun.maintenant(), **kw}
+def plan_deux(props=()):
+    q = plan.vide(SLUG)
+    q["parties"] = [partie("p1", "Principes", 1), partie("p2", "TVA", 2)]
+    q["propositions"] = list(props)
+    q["compteur"] = len(q["propositions"])
+    plan.ecrire(CFG, SLUG, q)
+def part(q, i):
+    return next(x for x in q["parties"] if x["id"] == i)
+def ordre_racine(q):
+    return [x["id"] for x in sorted((x for x in q["parties"] if x["parent"] is None), key=lambda x: x["ordre"])]
+
+# application_de_chaque_type
+plan_deux([
+    prop("a1", "ajouter_partie", {"titre": "Impôt sur le revenu", "ordre": 2, "parent": None, "prevu": [2]}, ref="n1"),
+    prop("a2", "renommer_partie", {"id": "p2", "titre": "TVA et droits"}),
+    prop("a3", "deplacer_partie", {"id": "p2", "ordre": 1, "parent": "p1"}),
+    prop("a4", "marquer_fait", {"id": "p1", "seance": 2, "termine": False}),
+    prop("a5", "rattacher_ressource", {"id": "p1", "ref": "fiche:" + IDENT, "role": "support", "note": ""}),
+    prop("a6", "ajouter_seance", {"numero": 2, "date": "", "titre": "Deuxième séance", "fiche": IDENT}),
+])
+r = plan.decider(CFG, SLUG, "a1", "accepter")
+q = plan.lire(CFG, SLUG)
+verif("application : ajouter_partie", r["ok"] and part(q, "p3")["titre"] == "Impôt sur le revenu"
+      and part(q, "p3")["statut"] == "prevu" and q["alias"].get(f"new:{IDENT}:n1") == "p3", (r, q["parties"]))
+verif("application : ordre p1, p3, p2", ordre_racine(q) == ["p1", "p3", "p2"], ordre_racine(q))
+verif("application : texte de retour non vide", isinstance(r["texte"], str) and "Impôt sur le revenu" in r["texte"], r)
+r = plan.decider(CFG, SLUG, "a2", "accepter"); q = plan.lire(CFG, SLUG)
+verif("application : renommer", r["ok"] and part(q, "p2")["titre"] == "TVA et droits", r)
+r = plan.decider(CFG, SLUG, "a3", "accepter"); q = plan.lire(CFG, SLUG)
+verif("application : deplacer, p2.parent == p1", r["ok"] and part(q, "p2")["parent"] == "p1", r)
+verif("application : deplacer, ordres racine contigus", [part(q, i)["ordre"] for i in ordre_racine(q)] == [1, 2], q["parties"])
+r = plan.decider(CFG, SLUG, "a4", "accepter"); q = plan.lire(CFG, SLUG)
+verif("application : marquer_fait termine=false", r["ok"] and part(q, "p1")["statut"] == "en_cours" and part(q, "p1")["fait"] == [2], part(q, "p1"))
+r = plan.decider(CFG, SLUG, "a5", "accepter"); q = plan.lire(CFG, SLUG)
+verif("application : rattacher", r["ok"] and [x["ref"] for x in part(q, "p1")["ressources"]] == ["fiche:" + IDENT]
+      and part(q, "p1")["ressources"][0]["role"] == "support", part(q, "p1"))
+r = plan.decider(CFG, SLUG, "a6", "accepter"); q = plan.lire(CFG, SLUG)
+verif("application : ajouter_seance", r["ok"] and q["seances"][0]["numero"] == 2, q["seances"])
+aujourd = _dt.date.today().strftime("%d.%m.%Y")
+verif("application : 6 lignes de journal acceptée", len(q["journal"]) == 6 and all(j["decision"] == "acceptée" for j in q["journal"])
+      and all(j["source"] == "fiche:" + IDENT and j["date"] == aujourd and j["texte"] for j in q["journal"]), q["journal"])
+verif("application : propositions retirées, refus vide", q["propositions"] == [] and q["refus"] == [])
+# marquer_fait : sans doublon, trié ; remplacement de ressource et de séance
+plan_deux([prop("b1", "marquer_fait", {"id": "p1", "seance": 3, "termine": True}),
+           prop("b2", "marquer_fait", {"id": "p1", "seance": 1, "termine": True}),
+           prop("b3", "marquer_fait", {"id": "p1", "seance": 3, "termine": True}),
+           prop("b4", "rattacher_ressource", {"id": "p1", "ref": "fiche:x", "role": "lecture", "note": ""}),
+           prop("b5", "rattacher_ressource", {"id": "p1", "ref": "fiche:x", "role": "exercice", "note": ""}),
+           prop("b6", "ajouter_seance", {"numero": 5, "date": "", "titre": "Cinq", "fiche": IDENT}),
+           prop("b7", "ajouter_seance", {"numero": 3, "date": "", "titre": "Trois", "fiche": IDENT}),
+           prop("b8", "ajouter_seance", {"numero": 5, "date": "", "titre": "Cinq bis", "fiche": IDENT})])
+for pid in ("b1", "b2", "b3", "b4", "b5", "b6", "b7", "b8"):
+    plan.decider(CFG, SLUG, pid, "accepter")
+q = plan.lire(CFG, SLUG)
+verif("application : fait trié sans doublon, statut fait", part(q, "p1")["fait"] == [1, 3] and part(q, "p1")["statut"] == "fait", part(q, "p1"))
+verif("application : ressource de même ref remplacée", len(part(q, "p1")["ressources"]) == 1 and part(q, "p1")["ressources"][0]["role"] == "exercice")
+verif("application : séances triées, numéro identique remplacé", [(x["numero"], x["titre"]) for x in q["seances"]] == [(3, "Trois"), (5, "Cinq bis")], q["seances"])
+# ajouter_partie : plus petit id libre, renumérotation contiguë
+plan_deux([prop("c1", "ajouter_partie", {"titre": "Zéro", "ordre": 1, "parent": None, "prevu": []}, ref="n1")])
+q = plan.lire(CFG, SLUG); q["parties"] = [partie("p1", "A", 1), partie("p3", "C", 2)]; plan.ecrire(CFG, SLUG, q)
+plan.decider(CFG, SLUG, "c1", "accepter"); q = plan.lire(CFG, SLUG)
+verif("application : plus petit id libre (p2), ordres 1..3", part(q, "p2")["titre"] == "Zéro" and ordre_racine(q) == ["p2", "p1", "p3"]
+      and [part(q, i)["ordre"] for i in ordre_racine(q)] == [1, 2, 3], q["parties"])
+
+# libelle
+plan_deux()
+q = plan.lire(CFG, SLUG)
+verif("libelle : ajouter", plan.libelle(prop("x", "ajouter_partie", {"titre": "TVA", "ordre": 3, "parent": None, "prevu": []}, ref="n1"), q)
+      == "Ajouter la partie « TVA » (ordre 3)")
+verif("libelle : rattacher", plan.libelle(prop("x", "rattacher_ressource", {"id": "p1", "ref": "fiche:x", "role": "support"}), q)
+      == "Rattacher cette leçon à la partie « Principes » (support)")
+verif("libelle : marquer_fait", plan.libelle(prop("x", "marquer_fait", {"id": "p1", "seance": 2, "termine": True}), q)
+      == "Marquer « Principes » comme faite en séance 2")
+verif("libelle : divergence", plan.libelle(prop("x", "divergence", {"id": "p2", "constat": "Déplacé", "lectures": [], "lecture_proposee": "autre"}), q)
+      == "Divergence sur « TVA » : Déplacé")
+verif("libelle : id inconnu → id brut", "« p9 »" in plan.libelle(prop("x", "renommer_partie", {"id": "p9", "titre": "T"}), q))
+verif("libelle : id new: via proposition en attente", "« Nouvelle »" in plan.libelle(
+    prop("x", "rattacher_ressource", {"id": f"new:{IDENT}:n1", "ref": "r", "role": "support"}),
+    {**q, "propositions": [prop("y", "ajouter_partie", {"titre": "Nouvelle", "ordre": 1, "parent": None, "prevu": []}, ref="n1")]}))
+
+# cycle_refuse
+q = plan.vide(SLUG)
+q["parties"] = [partie("p1", "A", 1), partie("p2", "B", 1, "p1")]
+q["propositions"] = [prop("d1", "deplacer_partie", {"id": "p1", "ordre": 1, "parent": "p2"})]
+plan.ecrire(CFG, SLUG, q)
+avant = lit(CHEMIN)
+r = plan.decider(CFG, SLUG, "d1", "accepter")
+verif("cycle_refuse", not r["ok"] and "déplacement impossible : la partie deviendrait sa propre sous-partie" in r["refus"], r)
+verif("cycle_refuse : plan inchangé", lit(CHEMIN) == avant)
+
+# dépendances
+IDN = f"new:{IDENT}:n1"
+q = plan.vide(SLUG)
+q["propositions"] = [prop("e1", "ajouter_partie", {"titre": "Impôt sur le revenu", "ordre": 1, "parent": None, "prevu": []}, ref="n1"),
+                     prop("e2", "rattacher_ressource", {"id": IDN, "ref": "fiche:" + IDENT, "role": "support", "note": ""})]
+plan.ecrire(CFG, SLUG, q)
+avant = lit(CHEMIN)
+r = plan.decider(CFG, SLUG, "e2", "accepter")
+verif("dependances : rattachement d'abord refusé", not r["ok"] and r["refus"] == "acceptez d'abord la partie « Impôt sur le revenu »", r)
+verif("dependances : plan inchangé", lit(CHEMIN) == avant)
+r = plan.decider(CFG, SLUG, "e1", "refuser"); q = plan.lire(CFG, SLUG)
+verif("dependances : refus de la partie", r["ok"] and q["propositions"] == [] and len(q["refus"]) == 1, q)
+verif("dependances : journal refusée + sans objet", [j["decision"] for j in q["journal"]] == ["refusée", "sans objet"], q["journal"])
+pr, rj = plan.valider([op_partie("impôt SUR le revenu", "n1")], q, IDENT, LECON)
+verif("dependances : même partie, autre casse → déjà refusée", not pr and rj and rj[0].startswith("déjà refusée"), (pr, rj))
+# refus en cascade (partie fille d'une partie nouvelle)
+q = plan.vide(SLUG)
+q["propositions"] = [prop("f1", "ajouter_partie", {"titre": "Mère", "ordre": 1, "parent": None, "prevu": []}, ref="n1"),
+                     prop("f2", "ajouter_partie", {"titre": "Fille", "ordre": 1, "parent": IDN, "prevu": []}, ref="n2"),
+                     prop("f3", "rattacher_ressource", {"id": f"new:{IDENT}:n2", "ref": "r", "role": "support"})]
+plan.ecrire(CFG, SLUG, q)
+plan.decider(CFG, SLUG, "f1", "refuser"); q = plan.lire(CFG, SLUG)
+verif("dependances : cascade jusqu'aux petites-filles", q["propositions"] == [] and len(q["refus"]) == 1
+      and [j["decision"] for j in q["journal"]].count("sans objet") == 2, q)
+
+# partie disparue → sans objet ; pid inconnu ; choix ; verrou occupé
+plan_deux([prop("g1", "renommer_partie", {"id": "p9", "titre": "T"})])
+r = plan.decider(CFG, SLUG, "g1", "accepter"); q = plan.lire(CFG, SLUG)
+verif("partie disparue : sans objet", r["ok"] and q["propositions"] == [] and q["journal"][0]["decision"] == "sans objet", (r, q["journal"]))
+r = plan.decider(CFG, SLUG, "zz", "accepter")
+verif("pid inconnu", not r["ok"] and r["refus"] == "proposition inconnue ou déjà traitée", r)
+plan_deux([prop("h1", "renommer_partie", {"id": "p1", "titre": "T"})])
+verif("choix hors liste (ignorer sur opération ordinaire)", plan.decider(CFG, SLUG, "h1", "ignorer")["refus"] == "choix invalide")
+r = plan.decider(CFG, SLUG, "h1", "refuser"); q = plan.lire(CFG, SLUG)
+verif("refuser : clé mémorisée, journal refusée", r["ok"] and len(q["refus"]) == 1 and q["journal"][0]["decision"] == "refusée"
+      and part(q, "p1")["titre"] == "Principes", q)
+plan_deux([prop("h2", "renommer_partie", {"id": "p1", "titre": "T"})])
+_att = plan.verrou
+plan.verrou = lambda cfg, slug, _attente=None: _att(cfg, slug, 0.2)
+with open(verrou_chemin, "w"):
+    pass
+r = plan.decider(CFG, SLUG, "h2", "accepter")
+os.remove(verrou_chemin)
+plan.verrou = _att
+verif("decider : verrou occupé", not r["ok"] and r["refus"] == plan.OCCUPE and len(plan.lire(CFG, SLUG)["propositions"]) == 1, r)
+
+# divergence_trois_lectures
+DIV = {"id": "p2", "constat": "Traité plus tard", "lecture_proposee": "repousse",
+       "lectures": [{"type": "sous_point", "detail": "p1"}, {"type": "repousse", "detail": "séance 9"},
+                    {"type": "supprime", "detail": ""}, {"type": "autre", "detail": "voir le prof"}]}
+def apres(choix):
+    plan_deux([prop("v1", "divergence", DIV)])
+    r = plan.decider(CFG, SLUG, "v1", choix)
+    return r, plan.lire(CFG, SLUG)
+r, q = apres("sous_point")
+verif("divergence : sous_point", r["ok"] and part(q, "p2")["parent"] == "p1" and q["journal"][0]["decision"] == "acceptée", (r, q["parties"]))
+r, q = apres("repousse")
+verif("divergence : repousse", part(q, "p2")["statut"] == "repousse" and part(q, "p2")["repousse_a"] == "séance 9", q["parties"])
+r, q = apres("supprime")
+verif("divergence : supprime", part(q, "p2")["statut"] == "supprime", q["parties"])
+r, q = apres("autre")
+verif("divergence : autre ne change pas les parties", r["ok"] and part(q, "p2")["statut"] == "prevu" and part(q, "p2")["parent"] is None
+      and len(q["journal"]) == 1 and q["propositions"] == [], q)
+r, q = apres("ignorer")
+verif("divergence : ignorer", r["ok"] and part(q, "p2")["statut"] == "prevu" and q["refus"] == [] and q["journal"][0]["decision"] == "ignorée"
+      and q["propositions"] == [], q)
+ch = plan.choix_possibles(prop("v1", "divergence", DIV))
+verif("choix_possibles : divergence, proposée en premier, ignorer à la fin",
+      [c["valeur"] for c in ch] == ["repousse", "sous_point", "supprime", "autre", "ignorer"]
+      and ch[0]["libelle"] == "Repoussée" and ch[-1]["libelle"] == "Ignorer pour l'instant"
+      and ch[3]["libelle"] == "Autre : voir le prof" and ch[1]["libelle"].startswith("Sous-point de « "), ch)
+verif("choix_possibles : sous-point avec titre si plan fourni", plan.choix_possibles(prop("v1", "divergence", DIV), plan.lire(CFG, SLUG))[1]["libelle"] == "Sous-point de « Principes »")
+verif("choix_possibles : opération ordinaire", plan.choix_possibles(prop("x", "marquer_fait", {}))
+      == [{"valeur": "accepter", "libelle": "Accepter"}, {"valeur": "refuser", "libelle": "Refuser"}])
+# choix_invalide
+plan_deux([prop("v1", "divergence", DIV)])
+r = plan.decider(CFG, SLUG, "v1", "accepter")
+verif("choix_invalide : accepter sur une divergence", not r["ok"] and "choix invalide" in r["refus"], r)
+verif("choix_invalide : refuser sur une divergence", not plan.decider(CFG, SLUG, "v1", "refuser")["ok"])
+
 n = sum(1 for _, c in res if c)
 print(f"\n{'OK' if n == len(res) else 'ÉCHEC'} {n}/{len(res)}")
 sys.exit(0 if n == len(res) else 1)
