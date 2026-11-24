@@ -1004,6 +1004,11 @@ fiche_prete(ie, md_e, contenu_etat="erreur", contenu_erreur="panne")
 r = appel({"action": "placer", "id": ie, "nom": "Leçon erreur", "cours": "MAS1_IA", "ouvrir": False, "sans_resume": True})
 _, corps5 = entete_yaml(placee("Leçon erreur")) if r.get("ok") else ({}, "")
 _, attendu5 = entete_yaml(md_e.encode())
+# 2C : Placer ajoute sous chaque encadré du bas un lien vers la fiche du concept ; comparé sans ces lignes.
+verif("Placer sans résumé, parties existantes : liens vers les fiches des concepts",
+      "> [[SmartExplorer/Conceptual Vault/Notions/ROE|→ fiche de la notion]]\n" in corps5
+      and "> [[SmartExplorer/Conceptual Vault/Formules/Return on Equity (ROE)|→ fiche de la formule]]\n" in corps5, corps5[-700:])
+corps5 = re.sub(r"(?m)^> \[\[SmartExplorer/Conceptual Vault/[^\n]*\|→ fiche de la (?:notion|formule)\]\]\n", "", corps5)
 verif("Placer sans résumé, parties existantes : corps identique hormis la partie Résumé", r.get("ok")
       and resumer.MARQUE_RESUME in corps5
       and corps5[:corps5.find(resumer.MARQUE_RESUME)] == attendu5[:attendu5.index(resumer.MARQUE_RESUME)]
@@ -1030,6 +1035,9 @@ if hasattr(placer_mod, "poser_liste"):
           and yaml.safe_load("\n".join(e))["sujets"] == ["n1", "multi ligne", "c\\d"], e)
     placer_mod.poser_liste(e, "sujets", [" "])
     verif("poser_liste : liste vide → propriété retirée", e == ["a: 1", "b: 2"], e)
+    e = []
+    placer_mod.poser_liste(e, "aliases", ["[[[x]]]", "a [[[[b]]]] c"])
+    verif("poser_liste : crochets triples réduits, aucun lien", e == ["aliases:", '  - "[x]"', '  - "a [b] c"'], e)
 else:
     verif("poser_liste : existe", False)
 
@@ -1209,6 +1217,14 @@ verif("M1 : citations des notions ajoutées et liens « → dans la leçon » in
       "> [[#^formule-1|→ dans la leçon]]" in resumer.partie_formules(e2)
       and resumer.partie_notions([], [{"nom": "N", "definition": "texte [[cité]] tel quel", "source": "diapo 4"}])
       .endswith("> texte [[cité]] tel quel"))
+_pn = resumer.partie_notions([], [{"nom": "X [[Note]]", "definition": "une définition assez longue", "source": "diapo 2"}])
+verif("2C-1 : nom de notion ajoutée sans lien Obsidian", "X \\[\\[Note]]" in _pn and "X [[Note]]" not in _pn, _pn)
+_t3 = resumer._sans_lien("a [[[x]]] b ![[[[y]]")
+verif("_sans_lien : crochets triples ou plus, aucune suite [[ non échappée", "[[" not in _t3
+      and "[[x]]" not in _t3 and re.sub(r"\\\[", "", _t3) == "a x]]] b !y]]", _t3)
+_e1 = []
+placer_mod.poser_liste(_e1, "sujets", ["Voir [[Note]] ici"])
+verif("2C-1 : poser_liste remplace [[ ]] par [ ]", _e1 == ["sujets:", '  - "Voir [Note] ici"'], _e1)
 cm2, _ = resumer.valider(json.dumps({"sujets": [None, "Brut", {"titre": "  Plan\nfinancier ", "connu": True},
                                                 {"titre": ""}, {"titre": 3}, {"connu": False}, ["x"]]}), DIAPOS)
 verif("M2 : sujets normalisés en [{titre non vide, connu: false}]",

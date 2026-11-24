@@ -107,11 +107,13 @@ verif("archive : 2 documents placés, signalement visible",
       len(e["archive"]) == 2 and any(len(x.get("signalements", [])) == 1 for x in e["archive"]), [x.get("nom") for x in e["archive"]])
 suivi = open(os.path.join(ARRIVEE, "suivi.csv"), encoding="utf-8-sig").read().splitlines()
 verif("suivi.csv : une ligne par conversion", len(suivi) == 3, suivi)
-verif("journal des placements", len(open(os.path.join(ARRIVEE, "journal", "places.log"), encoding="utf-8").read().splitlines()) == 2)
+places_log = open(os.path.join(ARRIVEE, "journal", "places.log"), encoding="utf-8").read().splitlines()
+verif("journal des placements (hors notes du Conceptual Vault)",
+      len([l for l in places_log if l.split("\t")[1:2] != ["concepts"]]) == 2, places_log)
 r = appel({"action": "placer", "id": "../../x", "nom": "a", "cours": "MAS1_IA"})
 verif("identifiant hors format refusé", not r["ok"], r)
-contenu_depot = sorted(os.listdir(depot))
-verif("SmartExplorer ne contient que les 2 notes et leurs images", len(contenu_depot) == 4, contenu_depot)
+contenu_depot = sorted(x for x in os.listdir(depot) if x != "Conceptual Vault")   # 2C : notes des concepts à part
+verif("SmartExplorer ne contient que les 2 notes et leurs images (et le Conceptual Vault)", len(contenu_depot) == 4, contenu_depot)
 
 print()
 print(f"{sum(ok for _, ok in res)}/{len(res)} vérifications réussies")

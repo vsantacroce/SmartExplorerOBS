@@ -14,6 +14,7 @@ import re
 
 import carte
 import commun
+import concepts
 import moodle
 import placer
 
@@ -198,7 +199,8 @@ def _resume_cours(cfg, c, fiches):
 
 def plan_etat(cfg, msg):
     fiches = commun.toutes_les_fiches(cfg)
-    return {"ok": True, "cours": [_resume_cours(cfg, c, fiches) for c in carte.toutes(cfg)]}
+    return {"ok": True, "cours": [_resume_cours(cfg, c, fiches) for c in carte.toutes(cfg)],
+            "notions_a_reunir": concepts.propositions(cfg)}
 
 
 def carte_du_cours(cfg, slug):

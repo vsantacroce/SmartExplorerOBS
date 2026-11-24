@@ -5,6 +5,7 @@ const $ = (s, r = document) => r.querySelector(s);
 let etat = { cours: [], actives: [], archive: [] };
 let pageMoodle = false;                    // l'onglet actif est une page de cours Moodle
 let planCours = [];
+let notionsAReunir = [];
 let dernierPlanVu = null;
 const messagesPlan = {};                 // statut de chaque carte du Plan, par slug : survit au re-rendu
 const DUREE_MESSAGE_PLAN = 2 * 60 * 1000;
@@ -545,11 +546,58 @@ function carteCoursPlan(c) {
   return d;
 }
 
+// Synonymes proposés par l'IA : réunis ou gardés séparés seulement sur décision de l'utilisateur.
+function ligneNotionAReunir(p) {
+  const li = document.createElement("div");
+  li.className = "notion-a-reunir";
+  const t = document.createElement("div");
+  t.className = "texte-notion";
+  t.textContent = `${p.nom_a} et ${p.nom_b}` + (p.indice ? ` (${p.indice})` : "");
+  const boutons = document.createElement("div");
+  boutons.className = "boutons-notion";
+  const st = document.createElement("div");
+  st.className = "statut";
+  const decider = async (reunir, btns) => {
+    btns.forEach((b) => { b.disabled = true; });
+    poserStatut(st, reunir ? "Réunion…" : "Enregistrement…");
+    const rep = await relais({ action: "concepts_decider", a: p.a, b: p.b, reunir });
+    const remarques = Array.isArray(rep.remarques) ? rep.remarques.filter(Boolean) : [];
+    if (rep.ok && remarques.length) {
+      // Décision enregistrée, mais une note n'a pas pu être écrite : la ligne reste, avec la raison,
+      // jusqu'au prochain chargement du plan.
+      poserStatut(st, remarques.join(" ; "), "err");
+    } else if (rep.ok) {
+      chargerPlan();
+    } else {
+      poserStatut(st, rep.refus || rep.erreur, "err");
+      if (String(rep.refus || "").includes("inconnue ou déjà traitée")) chargerPlan();
+      else btns.forEach((b) => { b.disabled = false; });
+    }
+  };
+  const btns = [];
+  for (const [libelle, reunir] of [["Réunir", true], ["Garder séparées", false]]) {
+    const b = document.createElement("button");
+    b.textContent = libelle;
+    b.onclick = () => decider(reunir, btns);
+    btns.push(b);
+    boutons.appendChild(b);
+  }
+  li.append(t, boutons, st);
+  return li;
+}
+
 function afficherPlan() {
   const zone = $("#plan");
   zone.textContent = "";
-  const n = planCours.filter((c) => c.a_mettre_a_jour).length;
+  const n = planCours.filter((c) => c.a_mettre_a_jour).length + notionsAReunir.length;
   $("#onglet-plan").textContent = n ? `Plan de cours (${n})` : "Plan de cours";
+  if (notionsAReunir.length) {
+    const bloc = document.createElement("div");
+    bloc.className = "carte notions-a-reunir";
+    bloc.appendChild(titreH3("Notions à réunir"));
+    for (const p of notionsAReunir) bloc.appendChild(ligneNotionAReunir(p));
+    zone.appendChild(bloc);
+  }
   if (!planCours.length) {
     const p = document.createElement("p");
     p.className = "vide";
@@ -569,6 +617,7 @@ async function chargerPlan() {
     return;
   }
   planCours = rep.cours || [];
+  notionsAReunir = Array.isArray(rep.notions_a_reunir) ? rep.notions_a_reunir : [];
   afficherPlan();
 }
 

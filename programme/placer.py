@@ -7,9 +7,13 @@ Règles fixes :
   2. Destination unique : <vault>/<dossier_depot> (SmartExplorer), à plat.
   3. Ajout seulement : rien n'est remplacé, modifié ni supprimé dans le vault.
      Si un nom existe déjà, Placer s'arrête et le dit.
-     Seule exception, bornée (placer_genere) : « Moodle — <cours>.md » et « Plan — <cours>.md »
-     dans <vault>/<dossier_depot>/Plan, remplaçables seulement si le fichier existant porte
-     la même propriété `type:` dans son en-tête YAML (carte-moodle ou plan-cours).
+     Deux exceptions, bornées :
+       a. Notes générées du Plan (placer_genere) : « Moodle — <cours>.md » et « Plan — <cours>.md »
+          dans <vault>/<dossier_depot>/Plan, remplaçables seulement si le fichier existant porte
+          la même propriété `type:` dans son en-tête YAML (carte-moodle ou plan-cours).
+       b. Notes du Conceptual Vault (concepts.ecrire_notes, au clic Envoyer et au clic « Réunir ») :
+          seulement sous <vault>/<dossier_depot>/Conceptual Vault/Notions et …/Formules, remplaçables
+          seulement si l'en-tête porte `type: notion-smartexplorer` ou `type: formule-smartexplorer`.
   4. Chaque placement est journalisé.
 """
 import datetime
@@ -68,9 +72,10 @@ def poser_propriete(entete, cle, valeur):
 def poser_liste(entete, cle, valeurs):
     """Propriété liste YAML (`cle:` puis `  - "valeur"`), à la place d'une éventuelle propriété existante
     (y compris ses lignes `  - …`). Valeurs aplaties sur une ligne, guillemets doubles remplacés par `'`,
-    barres obliques inverses doublées (chaîne YAML entre guillemets), caractères de contrôle retirés ;
-    valeurs vides écartées. Liste vide : la propriété est retirée."""
-    propres = ["".join(c for c in " ".join(str(v or "").split()) if unicodedata.category(c) != "Cc")
+    barres obliques inverses doublées (chaîne YAML entre guillemets), suites de `[` / `]` réduites à un seul
+    (pas de lien, même `[[[x]]]`), caractères de contrôle retirés ; valeurs vides écartées. Liste vide : la propriété est retirée."""
+    propres = [re.sub(r"\]{2,}", "]", re.sub(r"\[{2,}", "[", "".join(
+        c for c in " ".join(str(v or "").split()) if unicodedata.category(c) != "Cc")))
                .replace('"', "'").replace("\\", "\\\\").strip() for v in valeurs]
     lignes = [f"{cle}:"] + [f'  - "{v}"' for v in propres if v]
     for i, ligne in enumerate(entete):
@@ -168,6 +173,91 @@ def completer_reperes(corps, cours, nature, seance, date):
     return "\n".join(lignes)
 
 
+# ───────────── Conceptual Vault (chantier 2C) ─────────────
+
+FICHE_DE = {"notions": "→ fiche de la notion", "formules": "→ fiche de la formule"}
+
+
+def _liens_concepts(cfg, texte):
+    """Sous chaque encadré des parties Formules (nommées seulement) et Notions, une ligne de lien vers la note du
+    concept (`> [[<dépôt>/Conceptual Vault/<Notions|Formules>/<fichier>|→ fiche de la …]]`), après la ligne
+    « → dans la leçon » éventuelle. Nom de fichier : celui que l'index lui donnera (même calcul qu'à
+    l'enregistrement). Un encadré qui a déjà son lien n'en reçoit pas un second. Texte en fins de ligne LF.
+    Toute erreur (index mal formé…) : texte inchangé, sans lien, et journal erreurs_concepts — jamais de refus."""
+    try:
+        return _poser_liens_concepts(cfg, texte)
+    except Exception as e:  # noqa: BLE001 — pas de lien plutôt qu'un placement refusé
+        try:
+            commun.journal(cfg, "erreurs_concepts", "liens non posés\t"
+                           + (" ".join(str(e).split()) or e.__class__.__name__))
+        except OSError:
+            pass
+        return texte
+
+
+def _poser_liens_concepts(cfg, texte):
+    import copy
+    import concepts                                   # R2 : import local (concepts importe placer)
+    index = concepts.lire_index(cfg)
+    elements = concepts.elements_du_bas(texte)
+    simule = copy.deepcopy(index)                     # attribution des noms comme enregistrer_lecon, dans l'ordre
+    concepts.enregistrer_lecon(simule, {}, elements, None, None, {})
+    depot = str(cfg["dossier_depot"]).replace("\\", "/")
+    marques = {resumer.MARQUE_FORMULES: "formules", resumer.MARQUE_NOTIONS: "notions", resumer.MARQUE_RESUME: None}
+    lignes, out, genre, i = texte.split("\n"), [], None, 0
+    while i < len(lignes):
+        l = lignes[i]
+        if l.strip() in marques:
+            genre = marques[l.strip()]
+        m = concepts._ENCADRE.match(l) if genre else None
+        if not m:
+            out.append(l)
+            i += 1
+            continue
+        j = i + 1
+        while j < len(lignes) and lignes[j].startswith(">") and not concepts._ENCADRE.match(lignes[j]):
+            j += 1
+        bloc = lignes[i:j]
+        nom, sep, _ = m.group(2).rpartition(" — ")
+        nom = " ".join((nom if sep else m.group(2)).split())
+        deja = any(FICHE_DE[genre] in b for b in bloc[1:])
+        if nom and not deja and not (genre == "formules" and nom.casefold() == "formule"):
+            fichier = concepts.fichier_pour(simule, genre, nom)
+            bloc.append(f"> [[{depot}/{concepts.DOSSIER}/{concepts.DOSSIERS[genre]}/{fichier}|{FICHE_DE[genre]}]]")
+        out += bloc
+        i = j
+    return "\n".join(out)
+
+
+def _alimenter_concepts(cfg, ident, fiche, placee, octets, cours, etiquettes):
+    """Après le placement : index et notes du Conceptual Vault. Un échec ne touche jamais la leçon placée :
+    remarque « Conceptual Vault non mis à jour : … » et journal erreurs_concepts. Retourne la fiche à jour."""
+    pret = fiche.get("contenu_etat") == "pret"
+    try:
+        import concepts                               # R2 : import local
+        _, seance, date, _ = etiquettes_du_resume(fiche.get("contenu") if pret else None, etiquettes)
+        # Résumé tel que preparer l'a vu (il a pu arriver pendant le placement, sans entrer dans la leçon).
+        vue = dict(placee, contenu_etat=fiche.get("contenu_etat"), contenu=fiche.get("contenu"))
+        remarques = concepts.alimenter(cfg, vue, octets, {"cours": cours, "seance": seance, "date_seance": date})
+    except Exception as e:  # noqa: BLE001 — la leçon reste placée
+        raison = " ".join(str(e).split()) or e.__class__.__name__
+        remarques = ["Conceptual Vault non mis à jour : " + raison]
+        try:
+            commun.journal(cfg, "erreurs_concepts", f"{ident}\t{raison}")
+        except OSError:
+            pass
+    if not remarques:
+        return placee
+    try:
+        actuelle = commun.lire_fiche(cfg, ident)
+        actuelle["remarques_placement"] = list(actuelle.get("remarques_placement") or []) + remarques
+        commun.ecrire_fiche(cfg, actuelle)
+        return actuelle
+    except (OSError, ValueError):
+        placee["remarques_placement"] = list(placee.get("remarques_placement") or []) + remarques
+        return placee
+
+
 def images_du_vault(vault):
     noms = set()
     for base, dirs, fichiers in os.walk(vault):
@@ -238,6 +328,8 @@ def preparer(cfg, fiche, nom, cours, etiquettes=None, sans_resume=False):
                                    str(fiche.get("contenu_erreur") or "") or "résumé interrompu")
     elif sans_resume and not pret and fiche.get("contenu_etat"):
         texte = resume_non_attendu(texte)
+    if fiche.get("contenu_etat"):                                     # liens vers le Conceptual Vault (2C)
+        texte = _liens_concepts(cfg, texte)
     entete, corps = lire_proprietes(texte)
     poser_propriete(entete, "cours", cours)
     poser_propriete(entete, "conversion", fiche["id"])
@@ -370,14 +462,18 @@ def placer(cfg, ident, nom, cours, ignorer_squelette=False, etiquettes=None, san
     # Placement en cours : le résumé qui arrive maintenant ne touche plus la note (ni livraison, ni ZIP).
     _marquer_placement(cfg, ident, True)
     try:
-        return _placer_suite(cfg, ident, fiche, nom, cours, vault, depot, dest_note, dest_att, chemin_sq, sq,
-                             etiquettes, sans_resume)
+        placee, octets = _placer_suite(cfg, ident, fiche, nom, cours, vault, depot, dest_note, dest_att, chemin_sq,
+                                       sq, etiquettes, sans_resume)
     except BaseException:
         try:
             _marquer_placement(cfg, ident, False)
         except Exception:  # noqa: BLE001 — l'erreur d'origine compte davantage
             pass
         raise
+    # Conceptual Vault : seulement pour une note du chantier 2B ou après (contenu_etat posé) ; la leçon reste placée.
+    if fiche.get("contenu_etat"):
+        placee = _alimenter_concepts(cfg, ident, fiche, placee, octets, cours, etiquettes)
+    return placee
 
 
 def _marquer_placement(cfg, ident, oui):
@@ -479,7 +575,7 @@ def _placer_suite(cfg, ident, fiche, nom, cours, vault, depot, dest_note, dest_a
     commun.ecrire_fiche(cfg, actuelle)
     commun.journal(cfg, "places", f"{ident}\t{nom}\t{cours}\t" + " | ".join(copies)
                    + (f"\tsquelette archivé : {archive_sq}" if archive_sq else ""))
-    return actuelle
+    return actuelle, octets
 
 
 TYPES_GENERES = ("carte-moodle", "plan-cours")

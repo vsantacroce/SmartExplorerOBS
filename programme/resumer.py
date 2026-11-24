@@ -193,7 +193,7 @@ def partie_notions(encadres_, ajoutees=()):
                for e in encadres_ if e["type"] == "notion"]
     for n in ajoutees:
         corps = [("> " + l) if l.strip() else ">" for l in str(n.get("definition", "")).strip().split("\n")]
-        entrees.append(_entree("info", n.get("nom", ""), n.get("source", ""), corps))
+        entrees.append(_entree("info", _sans_lien(str(n.get("nom", ""))), n.get("source", ""), corps))
     return _partie(MARQUE_NOTIONS, "## Notions", entrees, "Aucune notion définie dans cette leçon.")
 
 
@@ -553,12 +553,26 @@ def valider(reponse_texte, md):
         noms.add(nom.casefold())
         notions.append({"nom": nom, "definition": definition, "source": source, "exemples": exemples})
     c["notions"] = notions
+
+    # Synonymes proposés (2C) : trois chaînes d'une ligne, non vides ; deux noms différents (casse et espaces).
+    synonymes = []
+    for s in c["synonymes_proposes"]:
+        champs = [_une_ligne(s.get(k)) if isinstance(s, dict) and isinstance(s.get(k), str) else ""
+                  for k in ("nom", "meme_que", "indice")]
+        if not all(champs):
+            rejets.append(f"synonyme proposé incomplet\t{_abrege(s)}")
+        elif champs[0].casefold() == champs[1].casefold():
+            rejets.append(f"synonyme proposé : deux fois le même nom\t{champs[0]}")
+        else:
+            synonymes.append(dict(zip(("nom", "meme_que", "indice"), champs)))
+    c["synonymes_proposes"] = synonymes
     return c, rejets
 
 
 def _sans_lien(t):
-    """Texte libre de l'IA : `[[` échappé, pour qu'il ne lie ni n'intègre (`![[…]]`) aucune note du vault."""
-    return t.replace("[[", "\\[\\[")
+    """Texte libre de l'IA : tout `[` voisin d'un autre `[` échappé (`[[[x]]]` compris), pour qu'il ne lie ni
+    n'intègre (`![[…]]`) aucune note du vault : aucune suite `[[` ne reste."""
+    return re.sub(r"\[(?=\[)|(?<=\[)\[", r"\\[", t)
 
 
 def _rubrique(nom, valeur):
