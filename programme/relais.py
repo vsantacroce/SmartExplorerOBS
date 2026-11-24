@@ -355,7 +355,7 @@ def action_ouvrir(cfg, msg):
         c, refus = plan_relais.carte_du_cours(cfg, msg.get("slug"))
         if refus:
             return {"ok": False, "refus": refus}
-        rel = os.path.join(cfg["dossier_depot"], "Plan", carte.nom_note(c))
+        rel = os.path.join(cfg["dossier_depot"], "Plan", commun.nettoyer_nom(c["cours_vault"]), carte.nom_note(c))
         if not os.path.isfile(os.path.join(cfg["vault"], rel)):
             return {"ok": False, "refus": "note pas encore écrite : cliquez Mettre à jour"}
         os.startfile(placer.lien_obsidian(cfg, {"chemin_vault": rel}))

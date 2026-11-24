@@ -5,12 +5,15 @@ Rien n'est appliqué ici sans décision de Vincent : `valider` filtre la sortie 
 la range dans `propositions`, sous le verrou `plan.lock` du cours.
 """
 import datetime as dt
+import hashlib
 import json
 import os
 import re
 import tempfile
 
+import carte
 import commun
+import concepts
 import resumer
 
 OCCUPE = "Plan du cours occupé : réessayez"
@@ -606,3 +609,173 @@ def decider(cfg, slug, pid, choix, _attente=None):
             return {"ok": True, "texte": msg}
     except commun.Occupe:
         return {"ok": False, "refus": OCCUPE}
+
+
+# ───────────── Note générée « Plan — <cours>.md » (spec 8.4) ─────────────
+
+_SUFFIXES = {"fait": " ✅", "en_cours": " ⏳", "supprime": " ✖ supprimée"}
+_ROLES_TITRES = (("support", "Supports"), ("lecture", "Lectures"), ("complement", "Compléments"),
+                 ("exercice", "Exercices"))
+
+
+def nom_note(plan_):
+    return "Plan — " + plan_["cours_vault"] + ".md"
+
+
+def empreinte(md):
+    """Empreinte du rendu, sans la ligne mise_a_jour (qui suit l'heure du rendu, pas son contenu)."""
+    corps = "\n".join(l for l in md.split("\n") if not l.startswith("mise_a_jour:"))
+    return hashlib.sha256(corps.encode("utf-8")).hexdigest()
+
+
+def _seances_texte(numeros):
+    n = [str(x) for x in numeros]
+    if len(n) == 1:
+        return "séance " + n[0]
+    return "séances " + ", ".join(n[:-1]) + " et " + n[-1]
+
+
+def _suffixe(p):
+    if p.get("statut") == "repousse":
+        quand = carte._plat(p.get("repousse_a"))
+        if quand:
+            quand = " à " + ("la " if quand.casefold().startswith("séance") else "") + carte._md(quand)
+        return " ↪ repoussée" + quand
+    return _SUFFIXES.get(p.get("statut"), "")
+
+
+def _arbre(plan_):
+    """[(numéro affiché, partie, niveau de titre 2|3)] dans l'ordre du plan. Sous un premier niveau : une seule
+    numérotation i.j ; les niveaux plus profonds sont rendus comme des sous-parties, numérotés à la suite."""
+    parties = [p for p in plan_.get("parties", []) if isinstance(p, dict)]
+    vus = set()
+
+    def enfants(parent):
+        return sorted((p for p in parties if p.get("parent") == parent and id(p) not in vus),
+                      key=lambda p: p.get("ordre", 0))
+
+    sortie = []
+    for i, p in enumerate(enfants(None), 1):
+        vus.add(id(p))
+        sortie.append((str(i), p, 2))
+        j = 0
+
+        def descendre(parent):
+            nonlocal j
+            for q in enfants(parent.get("id")):
+                vus.add(id(q))
+                j += 1
+                sortie.append((f"{i}.{j}", q, 3))
+                descendre(q)
+        descendre(p)
+    return sortie
+
+
+def rendre(cfg, plan_):
+    """Markdown de la note « Plan — <cours> » (spec 8.4). Aucun texte venant de l'IA n'y crée de lien."""
+    cours = plan_["cours_vault"]
+    chemins = concepts.chemins_conversions(cfg)
+    cache = {}
+
+    def fiche(ident):
+        if ident not in cache:
+            try:
+                cache[ident] = commun.lire_fiche(cfg, ident)
+            except (OSError, ValueError, TypeError):
+                cache[ident] = None
+        return cache[ident]
+
+    def nom_fiche(ident):
+        f = fiche(ident) or {}
+        return carte._plat(f.get("nom") or f.get("titre") or f.get("nom_fichier") or ident)
+
+    def lien(ident):
+        """Lien vers la leçon, ou « nom (non placée) »."""
+        chemin = chemins.get(ident)
+        if chemin and not re.search(r"[\[\]|]", chemin):
+            return "[[" + chemin + "|" + re.sub(r"[\[\]|]", "", nom_fiche(ident)) + "]]"
+        return carte._md(nom_fiche(ident)) + " (non placée)"
+
+    def ident_de(ref):
+        return ref[len("fiche:"):] if isinstance(ref, str) and ref.startswith("fiche:") else None
+
+    arbre = _arbre(plan_)
+    actives = [p for _, p, _ in arbre if p.get("statut") != "supprime"]
+    n_fait = sum(1 for p in actives if p.get("statut") == "fait")
+    n_cours = sum(1 for p in actives if p.get("statut") == "en_cours")
+    n_repousse = sum(1 for p in actives if p.get("statut") == "repousse")
+    n_prop = len(plan_.get("propositions", []))
+    bilan = [carte._plur(len(actives), "partie")]
+    if n_fait:
+        bilan.append(carte._plur(n_fait, "faite"))
+    if n_cours:
+        bilan.append(f"{n_cours} en cours")
+    if n_repousse:
+        bilan.append(carte._plur(n_repousse, "repoussée"))
+    if n_prop:
+        bilan.append(carte._plur(n_prop, "proposition") + " en attente dans SmartExplorerOBS")
+
+    L = ["---", "type: plan-cours", "cours: " + carte._yaml(cours),
+         "mise_a_jour: " + carte._yaml(carte._heure(commun.maintenant())), "---",
+         "# Plan — " + carte._plat(cours), "", "> " + " · ".join(bilan), ""]
+    numeros = {}
+    for num, p, niveau in arbre:
+        numeros[p.get("id")] = num
+        L.append("#" * niveau + " " + num + ("." if niveau == 2 else "") + " " + carte._md(p.get("titre"))
+                 + _suffixe(p))
+        details = []
+        prevu = [x for x in p.get("prevu") or [] if x not in (None, "")]
+        fait = [x for x in p.get("fait") or [] if x not in (None, "")]
+        ligne = ""
+        if prevu:
+            ligne = "**Prévu :** " + _seances_texte(prevu) + "."
+        if fait:
+            ligne += (" " if ligne else "") + "**Fait :** " + _seances_texte(fait) \
+                + (", en cours" if p.get("statut") == "en_cours" else "") + "."
+        if ligne:
+            details.append(ligne)
+        ressources = [r for r in p.get("ressources") or [] if isinstance(r, dict) and ident_de(r.get("ref"))]
+        for role, titre in _ROLES_TITRES:
+            liens = []
+            for r in (r for r in ressources if r.get("role") == role):
+                note = carte._md(r.get("note"))
+                liens.append(lien(ident_de(r["ref"])) + (f" ({note})" if note else ""))
+            if liens:
+                details.append(f"**{titre} :** " + ", ".join(liens))
+        resume = ""
+        for r in ressources:
+            ident = ident_de(r["ref"])
+            if r.get("role") == "support" and chemins.get(ident):
+                f = fiche(ident) or {}
+                contenu = f.get("contenu") if f.get("contenu_etat") == "pret" else None
+                resume = carte._plat(contenu.get("idee_centrale") if isinstance(contenu, dict) else "")
+                break
+        if resume:
+            details.append("**Résumé :** " + resumer._sans_lien(resume))
+        L += ["> " + d for d in details] + [""]
+
+    L.append("## Séances")
+    seances = [s for s in plan_.get("seances", []) if isinstance(s, dict)]
+    if seances:
+        L += ["| N° | Date | Titre | Support | Parties traitées |", "|---|---|---|---|---|"]
+        for s in sorted(seances, key=lambda s: s.get("numero", 0)):
+            traitees = [numeros[p["id"]] for _, p, _ in arbre if s.get("numero") in (p.get("fait") or [])]
+            support = lien(s["fiche"]) if s.get("fiche") else ""
+            L.append(f"| {carte._md(s.get('numero'))} | {carte._md(s.get('date'))} | {carte._md(s.get('titre'))} "
+                     f"| {support} | {', '.join(traitees)} |")
+    else:
+        L.append("Aucune séance enregistrée.")
+    L += ["", "## Changements de structure"]
+    journal = [j for j in plan_.get("journal", []) if isinstance(j, dict)]
+    if journal:
+        for j in journal:
+            source = j.get("source")
+            ident = ident_de(source)
+            origine = lien(ident) if ident else carte._md(source)
+            decision = carte._plat(j.get("decision"))
+            L.append(f"- {carte._md(j.get('date'))} — {carte._md(j.get('texte'))}"
+                     + (f" ({origine})" if origine else "") + "."
+                     + (" " + decision[:1].upper() + decision[1:] + "." if decision else ""))
+    else:
+        L.append("Aucun changement.")
+    return "\n".join(L) + "\n"

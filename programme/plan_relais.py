@@ -4,10 +4,9 @@ Chaque fonction prend (cfg, msg) et retourne la réponse au menu ; elles sont in
   cartographier    → analyse la page de cours Moodle, met à jour la carte du cours (ou demande le cours du vault)
   plan_etat        → cours cartographiés : bilan, à envoyer, différences, ressemblances, note à mettre à jour
   rattacher        → relie une fiche à une ressource Moodle (cmid)
-  mettre_a_jour    → génère « Moodle — <cours>.md » et la fait placer dans <vault>/<dépôt>/Plan
+  mettre_a_jour    → génère « Moodle — <cours>.md » et « Plan — <cours>.md », les fait placer dans <vault>/<dépôt>/Plan/<cours>
   dossier_fichiers → complète la liste des fichiers d'un dossier Moodle
 """
-import hashlib
 import json
 import os
 import re
@@ -17,6 +16,7 @@ import commun
 import concepts
 import moodle
 import placer
+import plan
 
 PAS_MOODLE = "Cette page ne ressemble pas à une page de cours Moodle."
 SANS_RESSOURCE = "La page n'a montré aucune ressource : rechargez la page du cours puis relancez Planifier."
@@ -44,8 +44,12 @@ def journal_cours(cfg, slug, texte):
 
 def empreinte(md):
     """Empreinte du rendu, sans la ligne mise_a_jour (qui suit la date de la carte, pas son contenu)."""
-    corps = "\n".join(l for l in md.split("\n") if not l.startswith("mise_a_jour:"))
-    return hashlib.sha256(corps.encode("utf-8")).hexdigest()
+    return plan.empreinte(md)
+
+
+def chemin_note(cfg, slug, nom):
+    """Chemin complet d'une note générée : <vault>\\<dépôt>\\Plan\\<cours>\\<nom>."""
+    return os.path.join(cfg["vault"], cfg["dossier_depot"], "Plan", slug, nom)
 
 
 def _etats(c):
@@ -189,7 +193,7 @@ def _resume_cours(cfg, c, fiches):
 
     diffs = [dict(d, libelle=carte._libelle_diff(d, c, titre, carte._plat)) for d in diffs]   # texte brut pour le menu
     a_jour = (bool(note) and note >= (c.get("derniere_carte") or "")
-              and os.path.isfile(os.path.join(cfg["vault"], cfg["dossier_depot"], "Plan", carte.nom_note(c)))
+              and os.path.isfile(chemin_note(cfg, slug, carte.nom_note(c)))
               and vue.get("cartes") == len(c.get("cartes") or [])
               and c.get("empreinte_note") == empreinte(carte.rendre(c, bilan, cfg)))
     return {"slug": slug, "cours_vault": c["cours_vault"], "cours_moodle": c.get("cours_moodle"),
@@ -197,10 +201,56 @@ def _resume_cours(cfg, c, fiches):
             "differences_nouvelles": diffs, "ressemblances": ressemblances, "a_mettre_a_jour": not a_jour}
 
 
+def _cours_du_plan(cfg):
+    """[(slug, carte ou None, plan ou None)] : un cours par dossier ayant une carte ou un plan.json."""
+    racine = os.path.join(cfg["arrivee"], "cours")
+    try:
+        noms = sorted(os.listdir(racine), key=str.casefold)
+    except OSError:
+        return []
+    res = []
+    for nom in noms:
+        try:
+            c, p = carte.lire(cfg, nom), plan.lire(cfg, nom)
+        except ValueError:
+            continue
+        if c or p:
+            res.append((nom, c, p))
+    return res
+
+
+def _ancienne_note(cfg, cours_vault):
+    """Note « Moodle — <cours>.md » posée à la racine de Plan\\ par le chantier 1 (chemin relatif au vault), sinon None."""
+    rel = os.path.join(cfg["dossier_depot"], "Plan", "Moodle — " + cours_vault + ".md")
+    return rel if os.path.isfile(os.path.join(cfg["vault"], rel)) else None
+
+
+def _resume_plan(cfg, slug, c, p, fiches, moodle_en_retard):
+    cours_vault = (c or {}).get("cours_vault") or (p or {}).get("cours_vault") or slug
+    parties = bool(p and p.get("parties"))
+    props = [{"pid": q.get("pid"), "texte": plan.libelle(q, p), "justification": q.get("justification", ""),
+              "extrait": q.get("extrait", ""), "choix": plan.choix_possibles(q, p)}
+             for q in (p or {}).get("propositions", [])]
+    en_retard = bool(moodle_en_retard)
+    if parties:
+        en_retard = (en_retard or not os.path.isfile(chemin_note(cfg, slug, plan.nom_note(p)))
+                     or p.get("empreinte_note") != plan.empreinte(plan.rendre(cfg, p)))
+    message = ("Plan : en attente d'un syllabus ou d'une première séance" if not parties
+               else carte._plur(len(props), "proposition") + " en attente")
+    reconciliations = sum(1 for f in fiches if f.get("cours") == slug
+                          and isinstance(f.get("plan_reconciliation"), dict)
+                          and f["plan_reconciliation"].get("etat") == "en_cours")
+    return {"slug": slug, "cours_vault": cours_vault, "statut": "actif" if parties else "attente",
+            "message": message, "propositions": props, "reconciliations_en_cours": reconciliations,
+            "a_mettre_a_jour": en_retard, "ancienne_note": _ancienne_note(cfg, cours_vault)}
+
+
 def plan_etat(cfg, msg):
     fiches = commun.toutes_les_fiches(cfg)
-    return {"ok": True, "cours": [_resume_cours(cfg, c, fiches) for c in carte.toutes(cfg)],
-            "notions_a_reunir": concepts.propositions(cfg)}
+    cours = [_resume_cours(cfg, c, fiches) for c in carte.toutes(cfg)]
+    en_retard = {r["slug"]: r["a_mettre_a_jour"] for r in cours}
+    plans = [_resume_plan(cfg, slug, c, p, fiches, en_retard.get(slug)) for slug, c, p in _cours_du_plan(cfg)]
+    return {"ok": True, "cours": cours, "plans": plans, "notions_a_reunir": concepts.propositions(cfg)}
 
 
 def carte_du_cours(cfg, slug):
@@ -234,21 +284,40 @@ def rattacher(cfg, msg):
 
 def mettre_a_jour(cfg, msg):
     slug = msg.get("slug")
-    c, refus = carte_du_cours(cfg, slug)
-    if refus:
-        return {"ok": False, "refus": refus}
-    bilan = carte.calculer_etats(cfg, c, commun.toutes_les_fiches(cfg))
-    md = carte.rendre(c, bilan, cfg)
     try:
-        chemins = placer.placer_genere(cfg, slug, {carte.nom_note(c): md})
+        commun.dossier_cours(cfg, slug if isinstance(slug, str) else "")
+    except ValueError:
+        return {"ok": False, "refus": "nom de cours invalide : " + str(slug)}
+    c, p = carte.lire(cfg, slug), plan.lire(cfg, slug)
+    textes = {}
+    if c:
+        bilan = carte.calculer_etats(cfg, c, commun.toutes_les_fiches(cfg))
+        textes[carte.nom_note(c)] = carte.rendre(c, bilan, cfg)
+    if p and p.get("parties"):
+        textes[plan.nom_note(p)] = plan.rendre(cfg, p)
+    if not textes:
+        return {"ok": False, "refus": "rien à mettre à jour pour ce cours"}
+    try:
+        chemins = placer.placer_genere(cfg, slug, textes)
     except placer.Refus as e:
         return {"ok": False, "refus": str(e)}
     except ValueError as e:
         return {"ok": False, "refus": "nom de cours invalide : " + str(e)}
-    c["derniere_note"] = commun.maintenant()
-    c["empreinte_note"] = empreinte(md)
-    c["note_vue"] = {"cartes": len(c.get("cartes") or []), "differences": len(c.get("differences", []))}
-    carte.ecrire(cfg, c, historique=False)
+    if c:
+        c["derniere_note"] = commun.maintenant()
+        c["empreinte_note"] = empreinte(textes[carte.nom_note(c)])
+        c["note_vue"] = {"cartes": len(c.get("cartes") or []), "differences": len(c.get("differences", []))}
+        carte.ecrire(cfg, c, historique=False)
+    if p and plan.nom_note(p) in textes:
+        try:
+            with plan.verrou(cfg, slug):                 # relu sous verrou : une décision a pu passer entre-temps
+                actuel = plan.lire(cfg, slug)
+                if actuel:
+                    actuel["derniere_note"] = commun.maintenant()
+                    actuel["empreinte_note"] = plan.empreinte(textes[plan.nom_note(p)])
+                    plan.ecrire(cfg, slug, actuel)
+        except commun.Occupe:
+            journal_cours(cfg, slug, "mise_a_jour\tempreinte du plan non enregistrée (plan occupé)")
     journal_cours(cfg, slug, "mise_a_jour\t" + " | ".join(chemins))
     return {"ok": True, "chemins": chemins, "lien": placer.lien_obsidian(cfg, {"chemin_vault": chemins[0]})}
 

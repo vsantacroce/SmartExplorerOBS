@@ -661,6 +661,189 @@ verif("resume_fiche : plan_reconciliation exposé",
       relais.resume_fiche({"id": "x", "plan_reconciliation": {"etat": "pret"}}).get("plan_reconciliation") == {"etat": "pret"})
 
 
+# ───────────── Tâche 4 : note « Plan — <cours> », dossier par cours, Mettre à jour ─────────────
+import carte, plan_relais
+os.environ["SMARTEXPLORER_SANS_RECONCILIATION"] = "1"
+reset_plan()
+S1, S2 = "20261124-140000-5001", "20261124-140001-5002"
+for ident, nom_f, contenu in ((S1, "S01", {"idee_centrale": "Le principe de légalité [[X]] gouverne l'impôt.", "points_cles": []}),
+                              (S2, "Code fiscal", None)):
+    os.makedirs(os.path.join(ARRIVEE, ident), exist_ok=True)
+    commun.ecrire_fiche(CFG, {"id": ident, "etat": "placee", "cours": SLUG, "nom": nom_f,
+                              "contenu_etat": "pret" if contenu else None, "contenu": contenu})
+with open(os.path.join(VAULT, SLUG, "S01.md"), "w", encoding="utf-8") as f:
+    f.write(f'---\nconversion: "{S1}"\n---\n# S01\n')
+
+def partie(ident, ordre, titre, statut="prevu", **kw):
+    return {"id": ident, "ordre": ordre, "titre": titre, "parent": None, "prevu": [], "fait": [], "statut": statut,
+            "ressources": [], "source_annonce": "", "repousse_a": "", **kw}
+
+def prop_ajout(pid, ref, titre):
+    return {"pid": pid, "op": "ajouter_partie", "fiche": S1, "ref": ref, "cree_le": "2026-11-24T10:00:00",
+            "args": {"titre": titre, "ordre": 9, "parent": None, "prevu": [4]},
+            "justification": "Annoncée en séance 1", "extrait": "trois parties"}
+
+def plan_reference():
+    p = plan.vide(SLUG)
+    p["parties"] = [
+        partie("p1", 1, "Principes", "fait", prevu=[1], fait=[1, 2],
+               ressources=[{"ref": "fiche:" + S1, "role": "support", "note": ""},
+                           {"ref": "fiche:" + S2, "role": "lecture", "note": "aussi utile en partie 3"}]),
+        partie("p2", 2, "Impôt sur le revenu", "en_cours", prevu=[2, 3], fait=[3]),
+        partie("p3", 3, "TVA", "repousse", prevu=[6], repousse_a="séance 9"),
+    ]
+    p["seances"] = [{"numero": 1, "date": "15.09.2026", "titre": "Introduction", "fiche": S1}]
+    p["journal"] = [{"date": "15.11.2026", "texte": "« TVA » passe de la séance 6 à la séance 9",
+                     "source": "fiche:" + S1, "decision": "acceptée"}]
+    p["propositions"] = [prop_ajout("op-1", "n1", "Droit de timbre"), prop_ajout("op-2", "n2", "Impôts cantonaux")]
+    p["compteur"] = 2
+    return p
+
+# rendu_reference
+md = plan.rendre(CFG, plan_reference())
+verif("rendu_reference : nom de la note", plan.nom_note(plan_reference()) == "Plan — " + SLUG + ".md")
+verif("rendu_reference : en-tête", md.startswith('---\ntype: plan-cours\ncours: "MAS1_Test"\nmise_a_jour: "')
+      and "\n---\n# Plan — MAS1_Test\n" in md, md[:200])
+verif("rendu_reference : ligne de bilan exacte",
+      "\n> 3 parties · 1 faite · 1 en cours · 1 repoussée · 2 propositions en attente dans SmartExplorerOBS\n" in md, md[:300])
+verif("rendu_reference : partie faite ✅", "\n## 1. Principes ✅\n" in md)
+verif("rendu_reference : partie en cours ⏳", "\n## 2. Impôt sur le revenu ⏳\n" in md)
+verif("rendu_reference : partie repoussée", "\n## 3. TVA ↪ repoussée à la séance 9\n" in md)
+verif("rendu_reference : prévu et fait", "\n> **Prévu :** séance 1. **Fait :** séances 1 et 2.\n" in md)
+verif("rendu_reference : en cours, séance seule", "\n> **Prévu :** séances 2 et 3. **Fait :** séance 3, en cours.\n" in md)
+verif("rendu_reference : lien vers la leçon placée", "> **Supports :** [[MAS1_Test/S01|S01]]\n" in md)
+verif("rendu_reference : lecture non placée, avec sa note", "> **Lectures :** Code fiscal (non placée) (aussi utile en partie 3)\n" in md)
+verif("rendu_reference : résumé sans lien", "> **Résumé :** Le principe de légalité \\[\\[X]] gouverne l'impôt.\n" in md and "[[X" not in md)
+verif("rendu_reference : tableau des séances",
+      "| N° | Date | Titre | Support | Parties traitées |\n|---|---|---|---|---|\n"
+      "| 1 | 15.09.2026 | Introduction | [[MAS1_Test/S01|S01]] | 1 |" in md)
+verif("rendu_reference : changement accepté",
+      "- 15.11.2026 — « TVA » passe de la séance 6 à la séance 9 ([[MAS1_Test/S01|S01]]). Acceptée.\n" in md)
+verif("rendu_reference : pas de ligne de détail vide", "> \n" not in md and "**Résumé :** \n" not in md)
+verif("rendu_reference : empreinte stable d'un rendu à l'autre",
+      plan.empreinte(md) == plan.empreinte(plan.rendre(CFG, plan_reference())))
+verif("rendu_reference : un rendu qui change change l'empreinte", plan.empreinte(md) != plan.empreinte(md.replace("TVA", "T.V.A.")))
+
+# pluriel / singulier, parties supprimées, sous-parties
+p1 = plan.vide(SLUG)
+p1["parties"] = [partie("p1", 1, "Seule")]
+p1["propositions"] = [prop_ajout("op-1", "n1", "Autre")]
+mdp = plan.rendre(CFG, p1)
+verif("pluriel : 1 partie, 1 proposition", "\n> 1 partie · 1 proposition en attente dans SmartExplorerOBS\n" in mdp, mdp[:200])
+verif("pluriel : sans séance ni changement", "Aucune séance enregistrée." in mdp and "Aucun changement." in mdp)
+verif("rendu : partie prévue sans suffixe ni ligne vide", "\n## 1. Seule\n\n## Séances" in mdp, mdp)
+p1["propositions"] = []
+verif("pluriel : compteurs à zéro omis", "\n> 1 partie\n" in plan.rendre(CFG, p1))
+p2 = plan.vide(SLUG)
+p2["parties"] = [partie("p1", 1, "A", "fait", fait=[2]), partie("p2", 2, "B", "supprime"),
+                 partie("p3", 1, "A1", parent="p1"), partie("p4", 2, "A2", parent="p1"),
+                 partie("p5", 1, "A1a", parent="p3")]
+mds = plan.rendre(CFG, p2)
+verif("supprimée : non comptée, marquée", "\n> 4 parties · 1 faite\n" in mds and "\n## 2. B ✖ supprimée\n" in mds, mds[:300])
+verif("sous-parties : un seul niveau, numéro i.j", "\n### 1.1 A1\n" in mds and "\n### 1.2 A1a\n" in mds
+      and "\n### 1.3 A2\n" in mds, mds)
+p2["seances"] = [{"numero": 2, "date": "", "titre": "Deux", "fiche": ""}]
+verif("séance : parties traitées par numéro", "| 2 |  | Deux |  | 1 |" in plan.rendre(CFG, p2), plan.rendre(CFG, p2)[-300:])
+
+# titre_ia_echappe
+p3 = plan.vide(SLUG)
+p3["parties"] = [partie("p1", 1, "[[Piège]] | `x`", "prevu")]
+p3["journal"] = [{"date": "01.01.2026", "texte": "Renommer « [[Piège]] »", "source": "fiche:" + S2, "decision": "ignorée"}]
+mdt = plan.rendre(CFG, p3)
+verif("titre_ia_echappe : aucun [[ venu du titre ni du journal", "[[Piège" not in mdt and "\\[\\[Piège\\]\\]" in mdt, mdt)
+verif("titre_ia_echappe : source non placée sans lien", "(Code fiscal (non placée)). Ignorée." in mdt, mdt)
+
+# mettre_a_jour_deux_notes
+CARTE = carte.fusionner(None, {"cours": {"id": "4242", "nom": "Fiscalité", "url": "https://moodle.test/course/view.php?id=4242"},
+                               "sections": [], "ressources": {}}, SLUG, "2026-11-24T09:00:00")
+carte.ecrire(CFG, CARTE)
+plan.ecrire(CFG, SLUG, plan_reference())
+DOSSIER_PLAN = os.path.join(VAULT, "SmartExplorer", "Plan", SLUG)
+NOTE_M, NOTE_P = (os.path.join(DOSSIER_PLAN, n) for n in ("Moodle — " + SLUG + ".md", "Plan — " + SLUG + ".md"))
+
+def entree(slug=SLUG):
+    return next((x for x in plan_relais.plan_etat(CFG, {})["plans"] if x["slug"] == slug), {})
+
+avant = entree()
+verif("plan_etat : à mettre à jour avant la première note", avant.get("a_mettre_a_jour") is True and avant.get("statut") == "actif", avant)
+verif("plan_etat : propositions détaillées",
+      len(avant["propositions"]) == 2 and set(avant["propositions"][0]) == {"pid", "texte", "justification", "extrait", "choix"}
+      and avant["propositions"][0]["pid"] == "op-1" and avant["propositions"][0]["texte"].startswith("Ajouter la partie")
+      and [c["valeur"] for c in avant["propositions"][0]["choix"]] == ["accepter", "refuser"], avant["propositions"])
+verif("plan_etat : message", avant["message"] == "2 propositions en attente" and avant["cours_vault"] == SLUG, avant)
+r = plan_relais.mettre_a_jour(CFG, {"slug": SLUG})
+verif("mettre_a_jour_deux_notes : ok, deux chemins",
+      r.get("ok") and sorted(r["chemins"]) == sorted(["SmartExplorer\\Plan\\" + SLUG + "\\" + os.path.basename(x) for x in (NOTE_M, NOTE_P)]), r)
+verif("mettre_a_jour_deux_notes : fichiers dans Plan/<cours>/", os.path.isfile(NOTE_M) and os.path.isfile(NOTE_P))
+verif("mettre_a_jour_deux_notes : le plan commence par son en-tête", lit(NOTE_P).startswith("---\ntype: plan-cours\n"))
+verif("mettre_a_jour_deux_notes : rien à la racine de Plan\\",
+      sorted(os.listdir(os.path.join(VAULT, "SmartExplorer", "Plan"))) == [SLUG])
+q = plan.lire(CFG, SLUG)
+verif("mettre_a_jour_deux_notes : derniere_note et empreinte_note écrites dans le plan",
+      q["derniere_note"] and q["empreinte_note"] == plan.empreinte(lit(NOTE_P)) and len(q["propositions"]) == 2, q["empreinte_note"])
+verif("mettre_a_jour_deux_notes : a_mettre_a_jour False", entree().get("a_mettre_a_jour") is False, entree())
+verif("mettre_a_jour_deux_notes : la carte Moodle aussi est à jour",
+      not next(x for x in plan_relais.plan_etat(CFG, {})["cours"] if x["slug"] == SLUG)["a_mettre_a_jour"])
+rep = plan.decider(CFG, SLUG, "op-1", "accepter")
+verif("mettre_a_jour_deux_notes : acceptation → de nouveau à mettre à jour", rep["ok"] and entree()["a_mettre_a_jour"] is True, rep)
+os.remove(NOTE_P)
+verif("mettre_a_jour_deux_notes : fichier Plan manquant → à mettre à jour", entree()["a_mettre_a_jour"] is True)
+r = plan_relais.mettre_a_jour(CFG, {"slug": SLUG})
+verif("mettre_a_jour_deux_notes : après régénération, à jour, partie ajoutée",
+      r["ok"] and entree()["a_mettre_a_jour"] is False and "Droit de timbre" in lit(NOTE_P), r)
+verif("mettre_a_jour_deux_notes : la décision est dans la note", "Acceptée." in lit(NOTE_P))
+verif("mettre_a_jour : nom de cours invalide", not plan_relais.mettre_a_jour(CFG, {"slug": "../x"})["ok"])
+
+# reconciliations_en_cours
+f2 = commun.lire_fiche(CFG, S2)
+f2["plan_reconciliation"] = {"etat": "en_cours"}
+commun.ecrire_fiche(CFG, f2)
+attendu = sum(1 for f in commun.toutes_les_fiches(CFG) if f.get("cours") == SLUG
+              and (f.get("plan_reconciliation") or {}).get("etat") == "en_cours")
+verif("plan_etat : réconciliations en cours comptées", attendu >= 1 and entree()["reconciliations_en_cours"] == attendu, entree())
+
+# refus_note_etrangere
+os.remove(NOTE_M)
+os.remove(NOTE_P)
+with open(NOTE_P, "w", encoding="utf-8") as f:
+    f.write("# Mes notes à moi\n")
+r = plan_relais.mettre_a_jour(CFG, {"slug": SLUG})
+verif("refus_note_etrangere : refusé", not r["ok"] and "n'est pas une note générée" in r.get("refus", ""), r)
+verif("refus_note_etrangere : la note étrangère est intacte, la note Moodle n'est pas écrite",
+      lit(NOTE_P) == "# Mes notes à moi\n" and not os.path.exists(NOTE_M))
+os.remove(NOTE_P)
+
+# ancienne_note_signalee
+ancienne = os.path.join(VAULT, "SmartExplorer", "Plan", "Moodle — " + SLUG + ".md")
+verif("ancienne_note_signalee : absente → None", entree()["ancienne_note"] is None)
+with open(ancienne, "w", encoding="utf-8") as f:
+    f.write("---\ntype: carte-moodle\n---\n")
+verif("ancienne_note_signalee : chemin relatif au vault",
+      (entree()["ancienne_note"] or "").replace("\\", "/") == "SmartExplorer/Plan/Moodle — " + SLUG + ".md", entree())
+plan_relais.mettre_a_jour(CFG, {"slug": SLUG})
+verif("ancienne_note_signalee : Placer ne la supprime pas", os.path.isfile(ancienne) and os.path.isfile(NOTE_M))
+os.remove(ancienne)
+
+# attente_syllabus, rien à mettre à jour
+AUTRE = "MAS2_Vide"
+carte.ecrire(CFG, carte.fusionner(None, {"cours": {"id": "77", "nom": "Vide", "url": ""}, "sections": [], "ressources": {}},
+                                  AUTRE, "2026-11-24T09:00:00"))
+e = entree(AUTRE)
+verif("attente_syllabus : statut et message", e.get("statut") == "attente"
+      and e.get("message") == "Plan : en attente d'un syllabus ou d'une première séance" and e["propositions"] == [], e)
+verif("attente_syllabus : Moodle seul en retard, aucune ancienne note", e["a_mettre_a_jour"] is True and e["ancienne_note"] is None)
+verif("attente_syllabus : la liste « cours » reste celle des cartes",
+      {x["slug"] for x in plan_relais.plan_etat(CFG, {})["cours"]} == {SLUG, AUTRE})
+RIEN = "MAS3_Rien"
+plan.ecrire(CFG, RIEN, plan.vide(RIEN))
+verif("attente_syllabus : plan vide sans carte → statut attente", entree(RIEN).get("statut") == "attente")
+r = plan_relais.mettre_a_jour(CFG, {"slug": RIEN})
+verif("mettre_a_jour : rien à mettre à jour", not r["ok"] and r["refus"] == "rien à mettre à jour pour ce cours", r)
+verif("mettre_a_jour : cours sans carte ni plan", plan_relais.mettre_a_jour(CFG, {"slug": "MAS9_Inconnu"})["refus"]
+      == "rien à mettre à jour pour ce cours")
+os.environ.pop("SMARTEXPLORER_SANS_RECONCILIATION", None)
+
+
 n = sum(1 for _, c in res if c)
 print(f"\n{'OK' if n == len(res) else 'ÉCHEC'} {n}/{len(res)}")
 sys.exit(0 if n == len(res) else 1)

@@ -591,7 +591,7 @@ def _type_genere(texte):
 
 
 def placer_genere(cfg, slug, textes):
-    """Place (ou remplace) les notes générées d'un cours dans <vault>/<dossier_depot>/Plan.
+    """Place (ou remplace) les notes générées d'un cours dans <vault>/<dossier_depot>/Plan/<cours>.
 
     Seule exception à « ajout seulement » : un fichier « Moodle — <cours>.md » ou « Plan — <cours>.md »
     déjà présent est remplacé s'il porte le même `type:` que le nouveau contenu. Tout est vérifié
@@ -603,7 +603,10 @@ def placer_genere(cfg, slug, textes):
     autorises = {"Moodle — " + slug + ".md", "Plan — " + slug + ".md"}
     vault = os.path.realpath(cfg["vault"])
     depot = os.path.join(vault, cfg["dossier_depot"])
-    dossier = os.path.join(depot, "Plan")
+    racine_plan = os.path.join(depot, "Plan")
+    dossier = os.path.join(racine_plan, slug)
+    if not _dans(dossier, racine_plan) or not _dans(dossier, depot):      # Plan\ en jonction vers ailleurs : refusé
+        raise Refus("destination hors du dossier " + os.path.join(cfg["dossier_depot"], "Plan"))
     prevus = []
     for nom, texte in textes.items():
         if nom not in autorises:
@@ -612,7 +615,7 @@ def placer_genere(cfg, slug, textes):
         if not type_:
             raise Refus("« " + nom + " » n'est pas une note générée (type: carte-moodle ou plan-cours attendu)")
         dest = os.path.join(dossier, nom)
-        if not _dans(dest, dossier) or not _dans(dest, depot):      # Plan\ en jonction vers ailleurs : refusé
+        if not _dans(dest, dossier) or not _dans(dest, depot):
             raise Refus("destination hors du dossier " + os.path.join(cfg["dossier_depot"], "Plan"))
         if os.path.exists(dest):
             try:
