@@ -88,19 +88,19 @@ def _ecrire_json(chemin, plan):
         raise
 
 
-def ecrire(cfg, plan):
+def ecrire(cfg, slug, plan_):
     """Écrit plan.json (atomique) et en garde une copie datée dans historique\\plan-AAAAMMJJ-HHMMSS.json."""
-    slug = commun.nettoyer_nom(plan["cours_vault"])
+    # le dossier vient toujours de `slug`, jamais de plan_["cours_vault"]
     dossier = commun.dossier_cours(cfg, slug)
     hist = os.path.join(dossier, "historique")
     os.makedirs(hist, exist_ok=True)
-    _ecrire_json(os.path.join(dossier, "plan.json"), plan)
+    _ecrire_json(os.path.join(dossier, "plan.json"), plan_)
     base = "plan-" + dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     chemin, n = os.path.join(hist, base + ".json"), 1
     while os.path.exists(chemin):
         n += 1
         chemin = os.path.join(hist, f"{base}-{n}.json")
-    _ecrire_json(chemin, plan)
+    _ecrire_json(chemin, plan_)
 
 
 def verrou(cfg, slug, _attente=None):
@@ -287,7 +287,8 @@ def valider(brut, plan_, ident, texte_lecon):
                     if l["type"] == "sous_point":
                         detail = id_partie(detail, "detail")
                     sortie.append({"type": l["type"], "detail": detail})
-                if a.get("lecture_proposee") not in {l["type"] for l in sortie}:
+                prop_l = a.get("lecture_proposee")
+                if not isinstance(prop_l, str) or prop_l not in {l["type"] for l in sortie}:
                     raise _Rejet("lecture_proposee invalide")
                 args = {"id": id_partie(a.get("id"), "id"), "constat": _texte(a.get("constat"), "constat", 300),
                         "lectures": sortie, "lecture_proposee": a["lecture_proposee"]}
@@ -304,6 +305,8 @@ def valider(brut, plan_, ident, texte_lecon):
             props.append(prop)
         except _Rejet as e:
             rejets.append(f"{e}\t{resumer._abrege(el)}")
+        except (TypeError, AttributeError, KeyError, ValueError):     # élément mal formé : rejeté seul
+            rejets.append(f"élément mal formé\t{resumer._abrege(el)}")
     return props, rejets
 
 
@@ -331,5 +334,5 @@ def ajouter_propositions(cfg, slug, cours_vault, props, _attente=None):
             p["propositions"].append(nouvelle)
             ajoutees += 1
         if ajoutees:
-            ecrire(cfg, p)
+            ecrire(cfg, slug, p)
         return ajoutees

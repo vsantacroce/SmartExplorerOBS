@@ -139,10 +139,37 @@ pr, rj = plan.valider([op_partie("Principes", "n1"), op_partie("Principes", "n2"
 verif("doublon dans le lot", len(pr) == 1 and rj[0].startswith("en double\t"), (pr, rj))
 
 # refus récent écarté sous verrou même si valider ne l'a pas vu
-plan.ecrire(CFG, avec_refus)
+plan.ecrire(CFG, SLUG, avec_refus)
 pr_x = [{"op": "ajouter_partie", "ref": "n1", "args": {"titre": "tva", "ordre": 1, "parent": None, "prevu": []}, "fiche": IDENT,
          "justification": "j", "extrait": EXTRAIT}]
 verif("ajouter_propositions : écarte une clé refusée", plan.ajouter_propositions(CFG, SLUG, SLUG, pr_x) == 0)
+os.remove(CHEMIN)
+
+# robustesse : chaque opération mal formée est rejetée seule
+ok_op = op_partie("Valide", "n1")
+def mal(el):
+    pr, rj = plan.valider([el, ok_op], base, IDENT, LECON)
+    return len(pr) == 1 and pr[0]["args"]["titre"] == "Valide" and len(rj) == 1
+def divg(**kw):
+    return {"op": "divergence", "args": {**div, **kw}, "justification": "j", "extrait": EXTRAIT}
+verif("robuste : lecture_proposee = []", mal(divg(lecture_proposee=[])))
+verif("robuste : lecture_proposee = {}", mal(divg(lecture_proposee={})))
+verif("robuste : type de lecture = liste", mal(divg(lectures=[{"type": ["autre"], "detail": "x"}])))
+verif("robuste : detail de lecture = liste", mal(divg(lectures=[{"type": "autre", "detail": ["x"]}], lecture_proposee="autre")))
+verif("robuste : detail sous_point = liste", mal(divg(lectures=[{"type": "sous_point", "detail": ["p1"]}], lecture_proposee="sous_point")))
+verif("robuste : args = chaîne", mal({"op": "renommer_partie", "args": "p1", "justification": "j", "extrait": EXTRAIT}))
+verif("robuste : args = liste", mal({"op": "marquer_fait", "args": [1], "justification": "j", "extrait": EXTRAIT}))
+verif("robuste : id = liste", mal({"op": "renommer_partie", "args": {"id": ["p1"], "titre": "T"}, "justification": "j", "extrait": EXTRAIT}))
+verif("robuste : op = liste", mal({"op": ["divergence"], "args": {}, "justification": "j", "extrait": EXTRAIT}))
+verif("robuste : élément = chaîne", mal("n'importe quoi"))
+verif("robuste : élément = None", mal(None))
+
+# plan.ecrire : le dossier vient du slug, pas de cours_vault
+autre = plan.vide("Nom du vault différent")
+autre["compteur"] = 5
+plan.ecrire(CFG, SLUG, autre)
+verif("ecrire : écrit dans le dossier du slug", plan.lire(CFG, SLUG)["compteur"] == 5
+      and not os.path.exists(commun.dossier_cours(CFG, "Nom du vault différent")), os.listdir(os.path.join(ARRIVEE, "cours")))
 os.remove(CHEMIN)
 
 # deux_lots_sous_verrou
@@ -192,10 +219,14 @@ verif("lire : nom de cours invalide → None", plan.lire(CFG, "a/b") is None)
 verif("concepts_inchange", concepts.OCCUPE == "Conceptual Vault occupé : réessayez" and concepts.Occupe is commun.Occupe)
 
 # suivi_plans.csv
-commun.ajouter_suivi_plan(CFG, {"id": IDENT, "plan_reconciliation": {"cours": SLUG, "etat": "ok", "propositions": 2}})
+commun.ajouter_suivi_plan(CFG, {"id": IDENT, "plan_reconciliation": {"etat": "ok", "propositions": 2}})
 commun.ajouter_suivi_plan(CFG, {"id": IDENT})
 csv_ = os.path.join(ARRIVEE, "suivi_plans.csv")
 brut = lit(csv_, "rb")
+lignes = lit(csv_).lstrip("﻿").splitlines()
+verif("suivi_plans.csv : en-tête exact", lignes[0] == "id;date;etat;duree_s;cout_usd;tokens_entree;tokens_sortie;propositions;rejets", lignes[0])
+c = lignes[1].split(";")
+verif("suivi_plans.csv : une ligne", len(c) == 9 and c[0] == IDENT and c[2] == "ok" and c[7] == "2", lignes[1])
 verif("suivi_plans.csv : BOM, point-virgule, 2 lignes", brut.startswith(b"\xef\xbb\xbf") and brut.count(b"\n") == 3 and b";" in brut, brut[:200])
 
 n = sum(1 for _, c in res if c)

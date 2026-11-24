@@ -129,10 +129,10 @@ def ajouter_suivi_plan(cfg, fiche):
     depuis fiche["plan_reconciliation"]."""
     chemin = os.path.join(cfg["arrivee"], "suivi_plans.csv")
     r = fiche.get("plan_reconciliation") or {}
-    ligne = {"id": fiche["id"], "date": maintenant(), "cours": r.get("cours"), "etat": r.get("etat"),
-             "propositions": r.get("propositions"), "rejets": r.get("rejets"),
-             "duree_s": r.get("duree_s"), "cout_usd": r.get("cout_usd"),
-             "tokens_entree": r.get("tokens_entree"), "tokens_sortie": r.get("tokens_sortie")}
+    ligne = {"id": fiche["id"], "date": maintenant(), "etat": r.get("etat"), "duree_s": r.get("duree_s"),
+             "cout_usd": r.get("cout_usd"), "tokens_entree": r.get("tokens_entree"),
+             "tokens_sortie": r.get("tokens_sortie"), "propositions": r.get("propositions"),
+             "rejets": r.get("rejets")}
     neuf = not os.path.isfile(chemin)
     with open(chemin, "a", encoding="utf-8-sig" if neuf else "utf-8", newline="") as f:
         w = csv.DictWriter(f, fieldnames=list(ligne), delimiter=";")
