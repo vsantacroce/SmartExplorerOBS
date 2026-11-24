@@ -468,6 +468,32 @@ verif("premiere_reconciliation : une ligne dans suivi_plans.csv", len(lignes) ==
 verif("premiere_reconciliation : le faux Claude a reçu --tools", "--tools" in (args_faux(i1) or ""), args_faux(i1))
 verif("premiere_reconciliation : propositions liées à la fiche", {p["fiche"] for p in q["propositions"]} == {i1})
 
+# leçon longue : lue en entier, par morceaux ; refs distinctes d'un morceau à l'autre ; coût additionné
+reset_plan()
+NOTE_LONGUE = (NOTE + "# Diapo 3 — Impôt sur le revenu\nL'impôt sur le revenu frappe les personnes physiques résidentes.\n"
+               "# Diapo 4 — TVA\nLa TVA est un impôt sur la consommation finale des ménages suisses.\n")
+i_long = fiche_placee(note=NOTE_LONGUE)
+garde_limite = reconcilier.LIMITE_MORCEAU
+reconcilier.LIMITE_MORCEAU = 150
+try:
+    r = avec_faux("morceaux", lambda: reconcilier.reconcilier(CFG2, i_long))
+finally:
+    reconcilier.LIMITE_MORCEAU = garde_limite
+p_lecons = os.path.join(ARRIVEE, i_long, "travail", "faux_plan_lecons.txt")
+morceaux_vus = lit(p_lecons).split("\n=====MORCEAU=====\n")[:-1] if os.path.isfile(p_lecons) else []
+q = plan.lire(CFG2, SLUG) or {"propositions": []}
+ajouts = [p for p in q["propositions"] if p["op"] == "ajouter_partie"]
+rattach = [p["args"]["id"] for p in q["propositions"] if p["op"] == "rattacher_ressource"]
+verif("leçon longue : plusieurs morceaux, la fin de la leçon est lue", len(morceaux_vus) >= 2
+      and "consommation finale des ménages suisses" in morceaux_vus[-1]
+      and "Le cours comporte trois parties" in morceaux_vus[0], [m[:40] for m in morceaux_vus])
+verif("leçon longue : une partie et un rattachement par morceau, refs distinctes",
+      r["etat"] == "pret" and r.get("morceaux") == len(morceaux_vus) == len(ajouts) == len(rattach)
+      and len(set(rattach)) == len(rattach) and set(rattach) == {f"new:{i_long}:{p['ref']}" for p in ajouts}, (r, q))
+verif("leçon longue : coût de tous les appels additionné",
+      abs((r.get("mesures") or {}).get("cout_usd", 0) - 0.0456 * len(morceaux_vus)) < 1e-9
+      and (r.get("mesures") or {}).get("appels") == len(morceaux_vus), r.get("mesures"))
+
 # saute_sans_syllabus
 reset_plan()
 i2 = fiche_placee(avec_structure=False)
@@ -573,9 +599,19 @@ verif("consigne_neutralisee : une seule marque de chaque hors de la règle 6, la
 verif("consigne_neutralisee : 7 « = » ne recréent pas la marque", "=======FIN_LECON=======" not in c
       and c.count("=====DEBUT_PLAN=====") == 2)
 verif("consigne_neutralisee : repère en tête", c.startswith("RÉCONCILIATION DU PLAN"))
-c = reconcilier.consigne_plan(plan.vide(SLUG), {}, {}, "mot " * 20000, [])
-verif("consigne : leçon tronquée à 30'000 caractères", "(texte tronqué)" in c and len(c) < 40000
-      and "(texte tronqué)" not in reconcilier.consigne_plan(plan.vide(SLUG), {}, {}, "court", []))
+long_ = "mot " * 20000 + "phrase finale de la leçon"
+c = reconcilier.consigne_plan(plan.vide(SLUG), {}, {}, long_, [])
+verif("consigne : texte reçu en entier, jamais tronqué", "phrase finale de la leçon" in c and "tronqu" not in c)
+verif("consigne : morceau k sur n annoncé",
+      "partie 2 sur 3" in reconcilier.consigne_plan(plan.vide(SLUG), {}, {}, "court", [], (2, 3))
+      and "partie 1 sur 1" not in reconcilier.consigne_plan(plan.vide(SLUG), {}, {}, "court", []))
+ops_d = reconcilier.decaler_refs([{"op": "ajouter_partie", "ref": "n1", "args": {"parent": "n2"}},
+                                  {"op": "marquer_fait", "args": {"id": "n1"}},
+                                  {"op": "divergence", "args": {"id": "p1", "lectures": [{"type": "sous_point", "detail": "n3"}]}},
+                                  "mal formé"], 1000)
+verif("decaler_refs : ref, id, parent et detail décalés, le reste intact",
+      ops_d[0]["ref"] == "n1001" and ops_d[0]["args"]["parent"] == "n1002" and ops_d[1]["args"]["id"] == "n1001"
+      and ops_d[2]["args"]["id"] == "p1" and ops_d[2]["args"]["lectures"][0]["detail"] == "n1003" and ops_d[3] == "mal formé", ops_d)
 
 # cours dont le nom change au nettoyage : sauté (pas de plan sous un autre nom) ; rien n'est écrit pendant l'attente
 reset_plan()
