@@ -4,7 +4,7 @@ Source de vérité : <arrivee>\\concepts\\index.json. Les notes du vault sont r�
 Entrée : {"nom", "fichier", "alias": [], "sources": [...], "renvoi": None}, sous "notions" ou "formules",
 clé = cle(nom). Source : {"conversion", "cours", "seance", "source", "date", "ajoute_le", "lecon", "lignes", "exemples"}.
 """
-import json, os, re
+import contextlib, json, os, re, secrets, time
 
 import commun
 import placer  # noqa: F401  (R2 : concepts importe placer en tête ; placer importe concepts dans ses fonctions)
@@ -42,15 +42,19 @@ def _chemin(cfg):
 
 
 def _charger(chemin):
-    """(index, lisible) : fichier absent → (vide, True) ; illisible ou mal formé → (vide, False) ;
-    `propositions` / `refus` absents ou qui ne sont pas des listes sont ramenés à []."""
+    """(index, lisible) : fichier absent → (vide, True) ; contenu invalide ou mal formé → (vide, False) ;
+    `propositions` / `refus` absents ou qui ne sont pas des listes sont ramenés à [].
+    Fichier présent mais impossible à ouvrir (dossier, fichier verrouillé…) : OSError, jamais « illisible »
+    (un index sain ne doit pas être mis de côté pour une erreur passagère)."""
     try:
         with open(chemin, encoding="utf-8-sig") as f:
             index = json.load(f)
     except FileNotFoundError:
         return _vide(), True
-    except (OSError, ValueError):
+    except ValueError:
         return _vide(), False
+    except OSError as e:
+        raise OSError("index des notions illisible (" + (e.strerror or e.__class__.__name__) + ")") from e
     if not isinstance(index, dict) or not all(isinstance(index.get(g), dict) for g in GENRES):
         return _vide(), False
     for k in ("propositions", "refus"):
@@ -60,7 +64,8 @@ def _charger(chemin):
 
 
 def lire_index(cfg):
-    """Index lu ; absent, illisible ou mal formé → index vide (l'ancien fichier est mis de côté à l'écriture)."""
+    """Index lu ; absent, invalide ou mal formé → index vide (l'ancien fichier est mis de côté à l'écriture).
+    Lève OSError si le fichier existe mais ne peut être ouvert."""
     return _charger(_chemin(cfg))[0]
 
 
@@ -76,10 +81,64 @@ def ecrire_index(cfg, index):
             ancien = f"{chemin}.illisible-{stamp}-{n}"
         os.replace(chemin, ancien)
         commun.journal(cfg, "concepts", f"index illisible mis de côté : {os.path.basename(ancien)}")
-    prov = chemin + ".tmp"
+    prov = _provisoire(chemin)
     with open(prov, "w", encoding="utf-8") as f:
         json.dump(index, f, ensure_ascii=False, indent=2)
     os.replace(prov, chemin)
+
+
+def _provisoire(chemin):
+    """Nom provisoire unique (pid + jeton) : deux écritures simultanées ne partagent jamais leur fichier."""
+    return f"{chemin}.{os.getpid()}-{secrets.token_hex(4)}.tmp"
+
+
+# ───────────── Verrou de l'index ─────────────
+
+OCCUPE = "Conceptual Vault occupé : réessayez"
+_ATTENTE_VERROU = 10.0          # secondes d'essais avant d'abandonner
+_VERROU_PERIME = 120.0          # un verrou plus vieux (programme arrêté en route) est retiré
+
+
+class Occupe(Exception):
+    """Le verrou de l'index est tenu par un autre placement ou une autre décision."""
+
+
+@contextlib.contextmanager
+def _verrou(cfg):
+    """Verrou exclusif <arrivee>\\concepts\\index.lock autour de lecture → modification → écriture de l'index
+    (et des notes qui en découlent). Nouvel essai court jusqu'à _ATTENTE_VERROU secondes, puis Occupe."""
+    chemin = os.path.join(cfg["arrivee"], "concepts", "index.lock")
+    os.makedirs(os.path.dirname(chemin), exist_ok=True)
+    fin = time.monotonic() + _ATTENTE_VERROU
+    while True:
+        try:
+            fd = os.open(chemin, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            break
+        except (FileExistsError, PermissionError):     # PermissionError : verrou en cours de retrait (Windows)
+            if os.path.isdir(chemin):
+                raise
+            try:
+                if time.time() - os.path.getmtime(chemin) > _VERROU_PERIME:
+                    os.remove(chemin)
+                    continue
+            except FileNotFoundError:
+                continue
+            except OSError:
+                pass
+            if time.monotonic() >= fin:
+                raise Occupe(OCCUPE) from None
+            time.sleep(0.05)
+    try:
+        try:
+            os.write(fd, f"{os.getpid()} {commun.maintenant()}".encode("utf-8"))
+        finally:
+            os.close(fd)
+        yield
+    finally:
+        try:
+            os.remove(chemin)
+        except OSError:
+            pass
 
 
 # ───────────── Lecture des parties du bas d'une leçon ─────────────
@@ -156,7 +215,7 @@ def _date(quand):
 
 def enregistrer_lecon(index, fiche, elements, contenu, quand, reperes):
     """Ajoute (ou remplace, même conversion) la source de chaque notion et formule nommée de la leçon.
-    Retourne les (genre, clé) touchés."""
+    Deux encadrés de même nom dans la leçon : deux sources. Retourne les (genre, clé) touchés."""
     reperes = reperes if isinstance(reperes, dict) else {}
     contenu = contenu if isinstance(contenu, dict) else {}
     exemples = {}
@@ -165,7 +224,7 @@ def enregistrer_lecon(index, fiche, elements, contenu, quand, reperes):
             exemples.setdefault(cle(n.get("nom")), [
                 {"texte": e.get("texte", ""), "source": e.get("source", "")}
                 for e in (n.get("exemples") if isinstance(n.get("exemples"), list) else []) if isinstance(e, dict)])
-    touches = set()
+    touches, poses = set(), {}                       # poses : (genre, clé) → sources de cette leçon déjà posées
     for genre in GENRES:
         for el in (elements or {}).get(genre, []):
             nom = " ".join(str(el.get("nom", "")).split())
@@ -183,8 +242,11 @@ def enregistrer_lecon(index, fiche, elements, contenu, quand, reperes):
                 "exemples": list(exemples.get(cle(nom), [])) if genre == "notions" else [],
             }
             entree = index[genre][k]
-            entree["sources"] = [s for s in entree["sources"] if s.get("conversion") != source["conversion"]]
-            entree["sources"].insert(0, source)
+            n = poses.get((genre, k), 0)
+            if not n:                                  # première fois dans cet appel : anciennes sources de la leçon retirées
+                entree["sources"] = [s for s in entree["sources"] if s.get("conversion") != source["conversion"]]
+            entree["sources"].insert(n, source)        # la leçon en tête, ses encadrés dans l'ordre de la leçon
+            poses[(genre, k)] = n + 1
             touches.add((genre, k))
     return touches
 
@@ -197,16 +259,22 @@ TYPES = {"notions": "notion-smartexplorer", "formules": "formule-smartexplorer"}
 
 
 def _ecrire_json(chemin, data):
-    prov = chemin + ".tmp"
+    prov = _provisoire(chemin)
     with open(prov, "w", encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False)
     os.replace(prov, chemin)
 
 
+_SQUELETTE = re.compile(r"""type\s*:\s*["']?squelette["']?|squelette\s*:\s*["']?true["']?""", re.I)
+
+
 def _conversion_de(chemin):
+    """Propriété `conversion:` de l'en-tête ; None pour un squelette (il porte la même `conversion:` que sa leçon)."""
     with open(chemin, "rb") as f:
         texte = f.read(2048).decode("utf-8", errors="replace")
     entete, _ = placer.lire_proprietes(texte)
+    if any(_SQUELETTE.fullmatch(l.strip()) for l in entete):
+        return None
     for ligne in entete:
         m = re.match(r"conversion\s*:\s*(.*?)\s*$", ligne)
         if m and m.group(1).strip("\"'"):
@@ -216,7 +284,7 @@ def _conversion_de(chemin):
 
 def chemins_conversions(cfg):
     """{conversion: chemin relatif au vault, sans « .md », en « / »} d'après l'en-tête des .md du vault
-    (dossiers cachés, Conceptual Vault et Plan du dépôt exclus ; cache par mtime)."""
+    (dossiers cachés, Conceptual Vault, Plan et Archiver du dépôt exclus, squelettes ignorés ; cache par mtime)."""
     chemin_cache = os.path.join(cfg["arrivee"], "concepts", "cache_conversions.json")
     try:
         with open(chemin_cache, encoding="utf-8") as f:
@@ -227,7 +295,7 @@ def chemins_conversions(cfg):
         ancien = {}
     vault = cfg["vault"]
     depot = os.path.join(vault, cfg["dossier_depot"])
-    exclus = {os.path.normcase(os.path.join(depot, DOSSIER)), os.path.normcase(os.path.join(depot, "Plan"))}
+    exclus = {os.path.normcase(os.path.join(depot, d)) for d in (DOSSIER, "Plan", "Archiver")}
     cache = {}
     for base, dirs, fichiers in os.walk(vault):
         dirs[:] = [d for d in dirs if not d.startswith(".") and os.path.normcase(os.path.join(base, d)) not in exclus]
@@ -239,8 +307,8 @@ def chemins_conversions(cfg):
             try:
                 mtime = os.stat(complet).st_mtime_ns
                 e = ancien.get(rel)
-                if not (isinstance(e, dict) and e.get("mtime") == mtime):
-                    e = {"mtime": mtime, "conversion": _conversion_de(complet)}
+                if not (isinstance(e, dict) and e.get("mtime") == mtime and e.get("v") == 2):
+                    e = {"mtime": mtime, "conversion": _conversion_de(complet), "v": 2}   # v2 : squelettes ignorés
             except OSError:
                 continue
             cache[rel] = e
@@ -358,7 +426,7 @@ def ecrire_notes(cfg, index, touches):
         try:
             os.makedirs(attente, exist_ok=True)
             os.makedirs(os.path.dirname(dest), exist_ok=True)
-            prov = os.path.join(attente, genre + "-" + os.path.basename(dest))
+            prov = os.path.join(attente, f"{genre}-{os.getpid()}-{secrets.token_hex(4)}.md")
             with open(prov, "w", encoding="utf-8", newline="") as f:
                 f.write(texte)
             os.replace(prov, dest)
@@ -377,8 +445,12 @@ UNE_PROPOSITION_INCONNUE = "proposition inconnue ou déjà traitée"
 
 def propositions(cfg):
     """Synonymes proposés, en attente de décision : [{"a", "b", "nom_a", "nom_b", "indice"}]."""
+    try:
+        index = lire_index(cfg)
+    except OSError:                                    # index impossible à ouvrir : rien à proposer pour l'instant
+        return []
     out = []
-    for p in lire_index(cfg)["propositions"]:
+    for p in index["propositions"]:
         if isinstance(p, dict) and _paire(p) and p.get("genre", "notions") == "notions":
             out.append({"a": p["a"], "b": p["b"], "nom_a": str(p.get("nom_a") or p["a"]),
                         "nom_b": str(p.get("nom_b") or p["b"]), "indice": str(p.get("indice") or "")})
@@ -390,9 +462,14 @@ def _reunir(index, ka, kb):
     ea, eb = index["notions"][ka], index["notions"][kb]
     cible, absorbee = (ka, kb) if len(ea["sources"]) > len(eb["sources"]) else (kb, ka)
     t, o = index["notions"][cible], index["notions"][absorbee]
-    deja = {s.get("conversion") for s in t["sources"] if isinstance(s, dict)}
-    t["sources"] = t["sources"] + [s for s in o["sources"] if isinstance(s, dict) and s.get("conversion") not in deja]
-    t["sources"].sort(key=lambda s: str(s.get("ajoute_le") or ""), reverse=True)
+    def empreinte(s):
+        return (s.get("conversion"), s.get("source"), tuple(str(x) for x in s.get("lignes") or []))
+    deja = {empreinte(s) for s in t["sources"] if isinstance(s, dict)}
+    for s in o["sources"]:                             # toutes les sources de l'absorbée, sauf un passage identique
+        if isinstance(s, dict) and empreinte(s) not in deja:
+            deja.add(empreinte(s))
+            t["sources"].append(s)
+    t["sources"].sort(key=lambda s: str(s.get("ajoute_le") or ""), reverse=True)   # tri stable
     vus = {cle(t.get("nom"))} | {cle(a) for a in t.get("alias", [])}
     for nom in [o.get("nom")] + list(o.get("alias") or []):
         if nom and cle(nom) not in vus:
@@ -431,7 +508,16 @@ def decider(cfg, a, b, reunir):
     """Décision de l'utilisateur sur une proposition de synonymes (paire non ordonnée de clés `a`, `b`).
     reunir=False : la paire est refusée, jamais reproposée. reunir=True : les deux notions sont réunies
     (l'absorbée devient une note de renvoi, rien n'est supprimé). Retourne {"ok": True, "remarques": [...]}
-    ou {"ok": False, "refus": "…"}. Lève placer.Refus si une note ne peut pas être écrite dans le dépôt."""
+    ou {"ok": False, "refus": "…"} (« Conceptual Vault occupé : réessayez » si le verrou de l'index reste tenu).
+    Lève placer.Refus si une note ne peut pas être écrite dans le dépôt."""
+    try:
+        with _verrou(cfg):
+            return _decider(cfg, a, b, reunir)
+    except Occupe:
+        return {"ok": False, "refus": OCCUPE}
+
+
+def _decider(cfg, a, b, reunir):
     index = lire_index(cfg)
     paire = frozenset((a, b))
     trouvees = [p for p in index["propositions"] if _paire(p) == paire]
@@ -481,29 +567,21 @@ def proposer_synonymes(index, proposes):
                                       "indice": " ".join(str(p.get("indice") or "").split())})
 
 
-def _verifier_lisible(cfg):
-    """Index présent mais impossible à ouvrir (dossier, fichier verrouillé) : erreur, plutôt que de le croire
-    corrompu et de le mettre de côté. Absent : rien. JSON invalide : traité par lire_index / ecrire_index."""
-    try:
-        with open(_chemin(cfg), "rb"):
-            pass
-    except FileNotFoundError:
-        pass
-    except OSError as e:
-        raise OSError("index des notions illisible (" + (e.strerror or e.__class__.__name__) + ")") from e
-
-
 def alimenter(cfg, fiche, octets, reperes):
     """Leçon placée → index puis notes du Conceptual Vault. `octets` : la leçon telle que copiée dans le vault ;
     `reperes` : {"cours", "seance", "date_seance"} retenus par Placer. Retourne les remarques ;
-    lève une exception si l'index ne peut être lu ou écrit (Placer la transforme en remarque)."""
-    _verifier_lisible(cfg)
-    index = lire_index(cfg)
+    lève une exception si l'index ne peut être lu ou écrit (Placer la transforme en remarque). Verrou de l'index
+    tenu trop longtemps : remarque « Conceptual Vault occupé : réessayez », rien n'est écrit."""
     texte = octets.decode("utf-8").replace("\r\n", "\n") if isinstance(octets, bytes) else str(octets or "")
     contenu = fiche.get("contenu") if fiche.get("contenu_etat") == "pret" else None
     contenu = contenu if isinstance(contenu, dict) else None
-    touches = enregistrer_lecon(index, fiche, elements_du_bas(texte), contenu, fiche.get("place_le"), reperes)
-    if contenu is not None:
-        proposer_synonymes(index, contenu.get("synonymes_proposes"))
-    ecrire_index(cfg, index)
-    return ecrire_notes(cfg, index, touches)
+    try:
+        with _verrou(cfg):
+            index = lire_index(cfg)
+            touches = enregistrer_lecon(index, fiche, elements_du_bas(texte), contenu, fiche.get("place_le"), reperes)
+            if contenu is not None:
+                proposer_synonymes(index, contenu.get("synonymes_proposes"))
+            ecrire_index(cfg, index)
+            return ecrire_notes(cfg, index, touches)
+    except Occupe:
+        return [OCCUPE]

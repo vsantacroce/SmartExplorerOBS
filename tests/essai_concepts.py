@@ -532,6 +532,169 @@ for mauvais in ({"a": 1, "b": "x", "reunir": True}, {"a": "x", "b": "y", "reunir
 rr = relais.ACTIONS["concepts_decider"](CFG4, {"action": "concepts_decider", "a": "x", "b": "y", "reunir": False})
 verif("2C relais : paire inconnue → refus", rr.get("ok") is False and "inconnue" in rr.get("refus", ""), rr)
 
+# ───────────── Vague finale ─────────────
+import threading, time
+
+# 1a. Même leçon, deux encadrés de même nom : deux sources, dans l'ordre de la leçon, la leçon en tête
+ixd = concepts._vide()
+concepts.enregistrer_lecon(ixd, {"id": "AUTRE", "chemin_vault": "C/A.md"}, {"notions": [notion("WACC", "Diapo 1")], "formules": []},
+                           None, "2026-11-01T10:00:00", {})
+DOUBLE = {"notions": [{"nom": "WACC", "source": "Diapo 5", "lignes": ["def 5"]}, {"nom": "Levier", "source": "Diapo 6", "lignes": ["lev"]},
+                      {"nom": "wacc", "source": "Diapo 20", "lignes": ["def 20"]}], "formules": []}
+for _ in range(2):                                   # rejouée : toujours deux sources pour cette leçon, pas quatre
+    concepts.enregistrer_lecon(ixd, {"id": "Z", "chemin_vault": "C/Z.md"}, DOUBLE, None, "2026-11-24T10:00:00", {})
+sd = ixd["notions"]["wacc"]["sources"]
+verif("1a : deux encadrés de même nom → deux sources, ordre de la leçon, la leçon en tête",
+      [(s["conversion"], s["source"]) for s in sd] == [("Z", "Diapo 5"), ("Z", "Diapo 20"), ("AUTRE", "Diapo 1")],
+      [(s["conversion"], s["source"]) for s in sd])
+td = concepts.texte_note("notions", ixd["notions"]["wacc"], {})
+verif("1a : deux encadrés de même nom → deux blocs pour la leçon", td.count("\n## ") == 3
+      and "> def 5" in td and "> def 20" in td and td.index("def 5") < td.index("def 20"), td)
+
+# 1b. Réunion où les deux noms viennent de la même leçon : les deux définitions restent
+shutil.rmtree(CV4, ignore_errors=True)
+ixr = concepts._vide()
+concepts.enregistrer_lecon(ixr, {"id": "m1", "chemin_vault": "C/M.md"},
+                           {"notions": [{"nom": "Alpha", "source": "d1", "lignes": ["def alpha"]},
+                                        {"nom": "Beta", "source": "d2", "lignes": ["def beta"]}], "formules": []},
+                           None, "2026-11-10T10:00:00", {})
+ixr["propositions"] = [{"genre": "notions", "a": "alpha", "b": "beta", "nom_a": "Alpha", "nom_b": "Beta", "indice": ""}]
+concepts.ecrire_index(CFG4, ixr)
+r = concepts.decider(CFG4, "alpha", "beta", True)
+ixr = concepts.lire_index(CFG4)
+verif("1b : réunion d'une même leçon → deux sources sur la cible", r.get("ok") and
+      sorted(s["lignes"][0] for s in ixr["notions"]["beta"]["sources"]) == ["def alpha", "def beta"], (r, ixr["notions"]))
+bt = lire4(NOT4, "Beta.md")
+verif("1b : réunion d'une même leçon → deux blocs dans la note", bt.count("\n## ") == 2 and "def alpha" in bt and "def beta" in bt, bt)
+
+# 2. Squelette fusionné et archivé (même `conversion:`) : le lien des notes vise la leçon
+ident_s = fiche4(lecon("Sigma", "Tau"), contenu_etat="pret", contenu={},
+                 squelette={"etat": "place", "chemin_vault": os.path.join("SmartExplorer", "Notes Sigma.md")})
+CH_SQ = os.path.join(DEPOT4, "Notes Sigma.md")
+with open(CH_SQ, "w", encoding="utf-8", newline="") as fh:
+    fh.write(f'---\ntype: squelette\ntitre: "Notes Sigma"\nstatut: "notes en cours"\nconversion: "{ident_s}"\nsquelette: true\n---\n\n'
+             "# Notes Sigma\n\n## Diapo 1 — Introduction\n\nMa note sur sigma.\n\n## Diapo 2 — Suite\n\n")
+os.utime(CH_SQ, (time.time() - 120, time.time() - 120))
+try:
+    fsq = placer.placer(CFG4, ident_s, "Leçon Sigma", "MAS1_Test")
+except Exception as ex:  # noqa: BLE001
+    fsq = {"exception": repr(ex)}
+sg = lire4(NOT4, "Sigma.md")
+verif("2 : squelette fusionné puis archivé", fsq.get("etat") == "placee" and not os.path.exists(CH_SQ)
+      and os.path.isfile(os.path.join(DEPOT4, "Archiver", "Notes Sigma (squelette).md")), fsq)
+verif("2 : le lien de la note vise la leçon, pas le squelette archivé",
+      "Leçon : [[SmartExplorer/Leçon Sigma|Leçon Sigma]]" in sg and "Archiver" not in sg, sg)
+pS = placee4("Leçon Sigma") if os.path.isfile(os.path.join(DEPOT4, "Leçon Sigma.md")) else ""
+verif("2 : après fusion, notes reprises et liens « → fiche » présents", "Ma note sur sigma." in pS
+      and "\n> [[SmartExplorer/Conceptual Vault/Notions/Sigma|→ fiche de la notion]]\n" in pS
+      and "\n> [[SmartExplorer/Conceptual Vault/Formules/CAPM|→ fiche de la formule]]\n" in pS, pS[-800:])
+with open(os.path.join(VAULT4, "Squelette libre.md"), "w", encoding="utf-8") as fh:
+    fh.write('---\ntype: squelette\nconversion: "c-sq"\nsquelette: true\n---\n')
+with open(os.path.join(VAULT4, "Squelette marqué.md"), "w", encoding="utf-8") as fh:
+    fh.write('---\nconversion: "c-sq2"\nsquelette: true\n---\n')
+ch4 = concepts.chemins_conversions(CFG4)
+verif("2 : en-têtes de squelette ignorés", "c-sq" not in ch4 and "c-sq2" not in ch4
+      and ch4.get(ident_s) == "SmartExplorer/Leçon Sigma", ch4)
+
+# 3. Verrou de l'index
+VAULT6, ARR6 = os.path.join(BASE, "vault6"), os.path.join(BASE, "arrivee6")
+os.makedirs(os.path.join(VAULT6, "SmartExplorer"))
+os.makedirs(os.path.join(ARR6, "concepts"))
+CFG6 = dict(CFG, vault=VAULT6, arrivee=ARR6)
+INDEX6, VERROU6 = os.path.join(ARR6, "concepts", "index.json"), os.path.join(ARR6, "concepts", "index.lock")
+NOT6 = os.path.join(VAULT6, "SmartExplorer", "Conceptual Vault", "Notions")
+OCCUPE = "Conceptual Vault occupé : réessayez"
+
+
+def fiche6(i):
+    return {"id": i, "chemin_vault": f"SmartExplorer/{i}.md", "contenu_etat": "pret", "contenu": {},
+            "place_le": f"2026-11-24T10:00:{i[-2:]}"}
+
+
+if hasattr(concepts, "_ATTENTE_VERROU"):
+    concepts._ATTENTE_VERROU = 0.5
+open(VERROU6, "w").write("123")
+t0 = time.time()
+try:
+    r6 = concepts.alimenter(CFG6, fiche6("L-01"), lecon("WACC", "Levier").encode("utf-8"), {"cours": "MAS1_Test"})
+except Exception as ex:  # noqa: BLE001
+    r6 = repr(ex)
+verif("3 : verrou tenu → remarque « occupé », rien d'écrit", r6 == [OCCUPE] and not os.path.exists(INDEX6)
+      and not os.path.exists(NOT6) and os.path.isfile(VERROU6), (r6, os.listdir(os.path.dirname(INDEX6))))
+verif("3 : verrou tenu → attente bornée", time.time() - t0 < 5, time.time() - t0)
+concepts.ecrire_index(CFG6, {"notions": {"a": {"nom": "A", "fichier": "A", "alias": [], "renvoi": None, "sources": []},
+                                         "b": {"nom": "B", "fichier": "B", "alias": [], "renvoi": None, "sources": []}},
+                             "formules": {}, "refus": [],
+                             "propositions": [{"genre": "notions", "a": "a", "b": "b", "nom_a": "A", "nom_b": "B", "indice": ""}]})
+try:
+    rd6 = concepts.decider(CFG6, "a", "b", False)
+except Exception as ex:  # noqa: BLE001
+    rd6 = repr(ex)
+verif("3 : verrou tenu → décision refusée, rien d'écrit", isinstance(rd6, dict) and rd6.get("ok") is False
+      and rd6.get("refus") == OCCUPE and len(concepts.lire_index(CFG6)["propositions"]) == 1, rd6)
+os.utime(VERROU6, (time.time() - 600, time.time() - 600))
+try:
+    r6 = concepts.alimenter(CFG6, fiche6("L-02"), lecon("WACC", "Levier").encode("utf-8"), {"cours": "MAS1_Test"})
+except Exception as ex:  # noqa: BLE001
+    r6 = repr(ex)
+verif("3 : verrou périmé → retiré, mise à jour faite", r6 == [] and "wacc" in concepts.lire_index(CFG6)["notions"]
+      and os.path.isfile(os.path.join(NOT6, "WACC.md")) and not os.path.exists(VERROU6), (r6, os.listdir(os.path.dirname(INDEX6))))
+erreurs6 = []
+
+
+def placement6(i):
+    try:
+        r = concepts.alimenter(CFG6, fiche6(i), lecon("WACC", "Levier").encode("utf-8"), {"cours": "MAS1_Test"})
+        if r:
+            erreurs6.append(r)
+    except Exception as ex:  # noqa: BLE001
+        erreurs6.append(repr(ex))
+
+
+if hasattr(concepts, "_ATTENTE_VERROU"):
+    concepts._ATTENTE_VERROU = 10
+fils = [threading.Thread(target=placement6, args=(f"L-{n:02d}",)) for n in range(10, 16)]
+for f_ in fils:
+    f_.start()
+for f_ in fils:
+    f_.join()
+convs6 = sorted(s["conversion"] for s in concepts.lire_index(CFG6)["notions"]["wacc"]["sources"])
+verif("3 : placements simultanés → aucune mise à jour perdue", erreurs6 == []
+      and convs6 == ["L-02"] + [f"L-{n:02d}" for n in range(10, 16)], (erreurs6, convs6))
+verif("3 : placements simultanés → ni verrou ni provisoire restant",
+      sorted(os.listdir(os.path.dirname(INDEX6))) == ["_a_placer", "cache_conversions.json", "index.json"]
+      and os.listdir(os.path.join(ARR6, "concepts", "_a_placer")) == [], os.listdir(os.path.dirname(INDEX6)))
+
+# 5. Index impossible à ouvrir : erreur, rien mis de côté ; JSON invalide : mis de côté
+shutil.rmtree(os.path.join(ARR6, "concepts"))
+os.makedirs(os.path.join(INDEX6, "x"))
+try:
+    concepts.lire_index(CFG6)
+    leve = False
+except OSError:
+    leve = True
+verif("5 : index impossible à ouvrir → erreur à la lecture", leve)
+try:
+    concepts.ecrire_index(CFG6, concepts._vide())
+    leve = False
+except OSError:
+    leve = True
+verif("5 : index impossible à ouvrir → erreur à l'écriture, rien mis de côté", leve and os.path.isdir(os.path.join(INDEX6, "x"))
+      and not any(".illisible-" in f for f in os.listdir(os.path.dirname(INDEX6))), os.listdir(os.path.dirname(INDEX6)))
+try:
+    concepts.alimenter(CFG6, fiche6("L-03"), lecon("WACC", "Levier").encode("utf-8"), {"cours": "MAS1_Test"})
+    leve = False
+except OSError:
+    leve = True
+verif("5 : index impossible à ouvrir → alimenter lève, rien d'écrit", leve and os.path.isdir(os.path.join(INDEX6, "x"))
+      and "L-03" not in lire4(NOT6, "WACC.md"))
+verif("5 : index impossible à ouvrir → propositions vides (menu)", concepts.propositions(CFG6) == [])
+shutil.rmtree(INDEX6) if os.path.isdir(INDEX6) else os.remove(INDEX6)
+open(INDEX6, "w", encoding="utf-8").write("{pas du json")
+concepts.ecrire_index(CFG6, concepts.lire_index(CFG6))
+verif("5 : JSON invalide → mis de côté", any(f.startswith("index.json.illisible-") for f in os.listdir(os.path.dirname(INDEX6))),
+      os.listdir(os.path.dirname(INDEX6)))
+
 n = sum(1 for _, c in res if c)
 print(f"\n{'OK' if n == len(res) else 'ÉCHEC'} {n}/{len(res)}")
 sys.exit(0 if n == len(res) else 1)
