@@ -65,7 +65,7 @@ L'extension demande la permission `webNavigation` (version 0.2.0).
 |---|---|
 | Conversion (Claude Code) | `Documents\Obsidian-Arrivée\<id>\` seulement ; elle ne connaît pas le chemin du vault |
 | Placer (sans IA, sur votre clic) | `<vault>\SmartExplorer\` seulement ; ajoute, ne remplace jamais |
-| Placer (Mettre à jour) | `<vault>\SmartExplorer\Plan\<cours>\` seulement ; remplace uniquement les notes générées, reconnues à la propriété `type: carte-moodle` (ou `type: plan-cours`, réservée au plan du cours à venir) de leur en-tête |
+| Placer (Mettre à jour) | `<vault>\SmartExplorer\Plan\<cours>\` seulement ; remplace uniquement les notes générées, reconnues à la propriété `type: carte-moodle` (ou `type: plan-cours`, qui marque la note « Plan — <cours> », voir `docs/Workflow.md` § 6 quater) de leur en-tête |
 | Résumé (`resumer.py`, après chaque conversion) | `Documents\Obsidian-Arrivée\<id>\` seulement (note et ZIP de la livraison, `travail\`, `fiche.json`) ; n'écrit jamais dans le vault |
 | Réconciliation (`reconcilier.py`, après Envoyer) | `Documents\Obsidian-Arrivée\cours\<cours>\` (`plan.json`, `historique\`), la fiche du document et `suivi_plans.csv` ; n'écrit jamais dans le vault ; appelle Claude Code sans outils |
 | Relais (Planifier) | `Documents\Obsidian-Arrivée\cours\<cours>\` (`carte.json`, `historique\`, `journal.log`) et `cours\_attente\` (page Moodle en attente du choix du cours) ; lit le vault sans l'écrire |
