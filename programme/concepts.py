@@ -4,7 +4,7 @@ Source de vérité : <arrivee>\\concepts\\index.json. Les notes du vault sont r�
 Entrée : {"nom", "fichier", "alias": [], "sources": [...], "renvoi": None}, sous "notions" ou "formules",
 clé = cle(nom). Source : {"conversion", "cours", "seance", "source", "date", "ajoute_le", "lecon", "lignes", "exemples"}.
 """
-import contextlib, json, os, re, secrets, time
+import json, os, re, secrets
 
 import commun
 import placer  # noqa: F401  (R2 : concepts importe placer en tête ; placer importe concepts dans ses fonctions)

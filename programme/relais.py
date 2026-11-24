@@ -10,7 +10,7 @@ Actions :
   ecarter    → met une note de côté (rien n'est supprimé)
   relancer   → relance une conversion interrompue ou en erreur (essais précédents gardés dans essais/)
   signaler   → enregistre un défaut constaté sur un document
-  ouvrir     → ouvre la note dans Obsidian, la source ou le dossier du document, ou la note « Moodle — » d'un cours
+  ouvrir     → ouvre la note dans Obsidian, la source ou le dossier du document, ou la note « Plan — » (à défaut « Moodle — ») d'un cours
   cartographier, plan_etat, rattacher, mettre_a_jour, dossier_fichiers
              → onglet Plan (carte Moodle d'un cours), voir plan_relais.py
 """
@@ -58,7 +58,10 @@ def resume_fiche(f):
             "chemin_vault", "remarques_placement", "signalements", "etape", "pages", "scan", "debut_conversion",
             "squelette", "moodle", "contenu", "contenu_etat", "contenu_erreur", "mesures_resume",
             "contenu_apres_placement", "plan_reconciliation")
-    return {k: f.get(k) for k in cles if f.get(k) is not None}
+    r = {k: f.get(k) for k in cles if f.get(k) is not None}
+    if plan_relais.reconciliation_interrompue(r.get("plan_reconciliation")):   # affichage seulement : fiche intacte
+        r["plan_reconciliation"] = dict(r["plan_reconciliation"], etat="interrompue")
+    return r
 
 
 def decrire_pdf(chemin):
@@ -353,12 +356,9 @@ def action_signaler(cfg, msg):
 
 def action_ouvrir(cfg, msg):
     if msg.get("quoi") == "plan":
-        c, refus = plan_relais.carte_du_cours(cfg, msg.get("slug"))
+        rel, refus = plan_relais.note_a_ouvrir(cfg, msg.get("slug"))     # note Plan, sinon note Moodle
         if refus:
             return {"ok": False, "refus": refus}
-        rel = os.path.join(placer.dossier_plan(cfg, commun.nettoyer_nom(c["cours_vault"])), carte.nom_note(c))
-        if not os.path.isfile(os.path.join(cfg["vault"], rel)):
-            return {"ok": False, "refus": "note pas encore écrite : cliquez Mettre à jour"}
         os.startfile(placer.lien_obsidian(cfg, {"chemin_vault": rel}))
         return {"ok": True}
     fiche = commun.lire_fiche(cfg, msg["id"])

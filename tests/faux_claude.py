@@ -80,7 +80,7 @@ def faux_resume():
 def faux_plan():
     """Appel de réconciliation (consigne avec « RÉCONCILIATION DU PLAN »). FAUX_PLAN : vide ou normal → quatre
     opérations ; divergence → une divergence sur le premier id du plan ; invente → extrait absent de la leçon ;
-    erreur → code 1. Les arguments sont notés dans faux_plan_args.txt."""
+    erreur → code 1 ; attente → marquer_fait et rattacher_ressource sur la première partie proposée du plan. Les arguments sont notés dans faux_plan_args.txt."""
     mode = os.environ.get("FAUX_PLAN", "") or "normal"
     with open(os.path.join(travail, "faux_plan_args.txt"), "a", encoding="utf-8") as f:
         f.write(" ".join(repr(a) if a == "" else a for a in sys.argv[1:]) + "\n")
@@ -99,6 +99,14 @@ def faux_plan():
                 "args": {"id": ident, "constat": "Ordre différent", "lecture_proposee": "repousse",
                          "lectures": [{"type": "sous_point", "detail": ident}, {"type": "repousse", "detail": "séance 9"},
                                       {"type": "autre", "detail": ""}]}}]
+    elif mode == "attente":          # séance sur une partie proposée, pas encore acceptée (id new: du plan)
+        bloc = consigne[consigne.index("=====DEBUT_PLAN=====\n") + 21:consigne.index("\n=====FIN_PLAN=====")]
+        ident = json.loads(bloc)["parties_proposees"][0]["id"]
+        j = "Traité en séance"
+        ops = [{"op": "marquer_fait", "justification": j, "extrait": extrait,
+                "args": {"id": ident, "seance": 2, "termine": False}},
+               {"op": "rattacher_ressource", "justification": j, "extrait": extrait,
+                "args": {"id": ident, "role": "lecture", "note": ""}}]
     else:
         j = "Annoncé dans la leçon"
         ops = [{"op": "ajouter_partie", "ref": "n1", "justification": j, "extrait": extrait,

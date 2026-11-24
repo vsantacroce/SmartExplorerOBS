@@ -225,6 +225,31 @@ def _ancienne_note(cfg, cours_vault):
     return rel if os.path.isfile(os.path.join(cfg["vault"], rel)) else None
 
 
+def reconciliation_interrompue(rec):
+    """Vrai pour une réconciliation « en_cours » dont le processus (pid) n'existe plus : tuée en route.
+    Sans pid, on ne conclut pas (dans le doute, en cours). Rien n'est écrit : seul l'affichage en tient compte."""
+    return (isinstance(rec, dict) and rec.get("etat") == "en_cours" and rec.get("pid") is not None
+            and not commun.processus_vivant(rec["pid"]))
+
+
+def note_a_ouvrir(cfg, slug):
+    """Note générée d'un cours à ouvrir, relative au vault : « Plan — » si elle existe, sinon « Moodle — ».
+    Renvoie (chemin relatif, None) ou (None, refus)."""
+    try:
+        commun.dossier_cours(cfg, slug if isinstance(slug, str) else "")
+    except ValueError:
+        return None, "nom de cours invalide : " + str(slug)
+    c, p = carte.lire(cfg, slug), plan.lire(cfg, slug)
+    if not c and not p:
+        return None, "cours sans carte ni plan : " + slug
+    noms = ([plan.nom_note(p)] if p else []) + ([carte.nom_note(c)] if c else [])
+    for nom in noms:
+        rel = os.path.join(placer.dossier_plan(cfg, slug), nom)
+        if os.path.isfile(os.path.join(cfg["vault"], rel)):
+            return rel, None
+    return None, "note pas encore écrite : cliquez Mettre à jour"
+
+
 def _resume_plan(cfg, slug, c, p, fiches, moodle_en_retard):
     cours_vault = (c or {}).get("cours_vault") or (p or {}).get("cours_vault") or slug
     parties = bool(p and p.get("parties"))
@@ -239,7 +264,8 @@ def _resume_plan(cfg, slug, c, p, fiches, moodle_en_retard):
                else "Plan : en attente d'un syllabus ou d'une première séance")
     reconciliations = sum(1 for f in fiches if f.get("cours") == slug
                           and isinstance(f.get("plan_reconciliation"), dict)
-                          and f["plan_reconciliation"].get("etat") == "en_cours")
+                          and f["plan_reconciliation"].get("etat") == "en_cours"
+                          and not reconciliation_interrompue(f["plan_reconciliation"]))
     return {"slug": slug, "cours_vault": cours_vault, "statut": "actif" if parties else "attente",
             "message": message, "propositions": props, "reconciliations_en_cours": reconciliations,
             "a_mettre_a_jour": en_retard, "ancienne_note": _ancienne_note(cfg, cours_vault)}

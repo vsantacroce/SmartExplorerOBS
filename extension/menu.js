@@ -428,6 +428,7 @@ function afficherArchive() {
     const pr = f.plan_reconciliation;
     if (pr && pr.mesures && pr.mesures.cout_usd != null) $(".petit", d).textContent += " · Plan : " + Number(pr.mesures.cout_usd).toFixed(2) + " USD";
     else if (pr && pr.etat === "en_cours") $(".petit", d).textContent += " · Plan : en cours";
+    else if (pr && pr.etat === "interrompue") $(".petit", d).textContent += " · Plan : interrompu";
     else if (pr && (pr.etat === "saute" || pr.etat === "erreur") && pr.raison) $(".petit", d).textContent += " · Plan : " + pr.raison;
     if (f.contenu_apres_placement) $(".petit", d).textContent += " · résumé arrivé après l'envoi";
     const b = $(".boutons", d);

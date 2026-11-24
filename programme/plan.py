@@ -37,6 +37,7 @@ def vide(cours_vault):
 def lire(cfg, slug):
     """Plan du cours, ou None (pas de plan, nom invalide). Un plan.json illisible est mis de côté
     (plan.json.illisible-AAAAMMJJ-HHMMSS) et journalisé, au lieu d'être traité en silence comme absent.
+    Un champ de premier niveau du mauvais type (listes, alias, compteur) rend le plan illisible.
     Un OSError à l'ouverture d'un fichier présent est relevé : jamais mis de côté."""
     try:
         chemin = commun.dossier_cours(cfg, slug, "plan.json")
@@ -52,13 +53,30 @@ def lire(cfg, slug):
     if isinstance(p, dict):
         for k, v in vide(p.get("cours_vault", slug)).items():
             p.setdefault(k, v)
-        return p
+        if _bien_type(p):
+            return p
     _mettre_de_cote(chemin)
     return None
 
 
+_LISTES = ("parties", "seances", "journal", "propositions", "refus")
+
+
+def _bien_type(p):
+    """Champs de premier niveau du bon type ; sinon le plan est traité comme illisible."""
+    return (all(isinstance(p.get(k), list) for k in _LISTES) and isinstance(p.get("alias"), dict)
+            and isinstance(p.get("compteur"), int) and not isinstance(p.get("compteur"), bool))
+
+
+def _journal_cours(dossier, texte):
+    try:
+        with open(os.path.join(dossier, "journal.log"), "a", encoding="utf-8") as f:
+            f.write(f"{commun.maintenant()}\t{texte}\n")
+    except OSError:
+        pass
+
+
 def _mettre_de_cote(chemin):
-    dossier = os.path.dirname(chemin)
     base = chemin + ".illisible-" + dt.datetime.now().strftime("%Y%m%d-%H%M%S")
     cible, n = base, 1
     while os.path.exists(cible):
@@ -69,11 +87,7 @@ def _mettre_de_cote(chemin):
         texte = "plan illisible mis de côté\t" + os.path.basename(cible)
     except OSError as e:
         texte = "plan illisible (pas pu le mettre de côté : " + str(e) + ")"
-    try:
-        with open(os.path.join(dossier, "journal.log"), "a", encoding="utf-8") as f:
-            f.write(f"{commun.maintenant()}\t{texte}\n")
-    except OSError:
-        pass
+    _journal_cours(os.path.dirname(chemin), texte)
 
 
 def _ecrire_json(chemin, plan):
@@ -92,18 +106,23 @@ def _ecrire_json(chemin, plan):
 
 
 def ecrire(cfg, slug, plan_):
-    """Écrit plan.json (atomique) et en garde une copie datée dans historique\\plan-AAAAMMJJ-HHMMSS.json."""
+    """Écrit plan.json (atomique) et en garde une copie datée dans historique\\plan-AAAAMMJJ-HHMMSS.json.
+    La copie est faite au mieux : un échec est journalisé, jamais relevé une fois plan.json remplacé."""
     # le dossier vient toujours de `slug`, jamais de plan_["cours_vault"]
     dossier = commun.dossier_cours(cfg, slug)
-    hist = os.path.join(dossier, "historique")
-    os.makedirs(hist, exist_ok=True)
+    os.makedirs(dossier, exist_ok=True)
     _ecrire_json(os.path.join(dossier, "plan.json"), plan_)
-    base = "plan-" + dt.datetime.now().strftime("%Y%m%d-%H%M%S")
-    chemin, n = os.path.join(hist, base + ".json"), 1
-    while os.path.exists(chemin):
-        n += 1
-        chemin = os.path.join(hist, f"{base}-{n}.json")
-    _ecrire_json(chemin, plan_)
+    try:
+        hist = os.path.join(dossier, "historique")
+        os.makedirs(hist, exist_ok=True)
+        base = "plan-" + dt.datetime.now().strftime("%Y%m%d-%H%M%S")
+        chemin, n = os.path.join(hist, base + ".json"), 1
+        while os.path.exists(chemin):
+            n += 1
+            chemin = os.path.join(hist, f"{base}-{n}.json")
+        _ecrire_json(chemin, plan_)
+    except OSError as e:
+        _journal_cours(dossier, "historique du plan non écrit\t" + str(e))
 
 
 def verrou(cfg, slug, _attente=None):
@@ -197,7 +216,9 @@ def _texte(v, nom, limite, vide_ok=False):
 
 def valider(brut, plan_, ident, texte_lecon):
     """Filtre les opérations proposées par l'IA (liste `operations`). Renvoie (propositions valides, rejets),
-    les rejets sous la forme « raison\\télément abrégé ». Au plus 30 opérations par réponse."""
+    les rejets sous la forme « raison\\télément abrégé ». Au plus 30 opérations par réponse.
+    Un id de partie est l'id d'une partie du plan, la `ref` d'une partie ajoutée plus haut dans le lot, ou l'id
+    « new:<fiche>:<ref> » d'une partie proposée par une autre leçon et pas encore acceptée (gardé tel quel)."""
     if not isinstance(brut, list):
         return [], ["operations n'est pas une liste\t" + resumer._abrege(brut)]
     parties = {p.get("id") for p in plan_.get("parties", []) if isinstance(p, dict)}
@@ -216,6 +237,8 @@ def valider(brut, plan_, ident, texte_lecon):
             return v
         if _REF.fullmatch(v) and f"new:{ident}:{v}" in titres:
             return f"new:{ident}:{v}"
+        if _ajout_en_attente(plan_, v) is not None:              # partie proposée par une autre leçon
+            return v
         raise _Rejet(f"{nom} inconnu")
 
     def parent_ou_none(v):
@@ -317,15 +340,19 @@ def valider(brut, plan_, ident, texte_lecon):
 
 def ajouter_propositions(cfg, slug, cours_vault, props, _attente=None):
     """Sous verrou : relit plan.json (vide si absent), écarte les clés refusées ou déjà en attente, ajoute le
-    reste (pid « op-<compteur> »), écrit, et renvoie le nombre ajouté. Rien n'est écrit si rien n'est ajouté."""
+    reste (pid « op-<compteur> »), écrit, et renvoie le nombre ajouté. Rien n'est écrit si rien n'est ajouté.
+    Une proposition dont un id « new:… » ne désigne plus ni une partie à ajouter en attente ni un alias (partie du
+    lot écartée en double ou refusée, ou refusée entre-temps) est écartée aussi ; un lot vient parents d'abord."""
     with verrou(cfg, slug, _attente):
         p = lire(cfg, slug) or vide(cours_vault)
         refus = {r.get("cle") for r in p["refus"]}
         cles = {cle(q.get("op"), q.get("args"), p) for q in p["propositions"]}
         ajoutees = 0
         for prop in props:
+            orphelin = any(i.startswith("new:") and i not in p["alias"] and _ajout_en_attente(p, i) is None
+                           for i in _ids_partie(prop))
             k = cle(prop["op"], prop["args"], p)
-            if k in refus or k in cles:
+            if orphelin or k in refus or k in cles:
                 continue
             cles.add(k)
             p["compteur"] += 1
@@ -442,6 +469,26 @@ def _ids_utilises(prop, choix):
     if op in ("renommer_partie", "marquer_fait", "rattacher_ressource"):
         return [a.get("id")]
     return []
+
+
+def _ids_partie(prop):
+    """Ids de parties cités par une proposition : id, parent, detail des lectures sous_point."""
+    a = prop.get("args") or {}
+    ids = [a.get("id"), a.get("parent")]
+    ids += [l.get("detail") for l in a.get("lectures") or [] if isinstance(l, dict) and l.get("type") == "sous_point"]
+    return [i for i in ids if isinstance(i, str)]
+
+
+def ajouts_en_attente(plan_):
+    """Parties proposées (ajouter_partie en attente), désignées par leur id « new:<fiche>:<ref> »."""
+    sortie = []
+    for p in plan_.get("propositions", []):
+        if isinstance(p, dict) and p.get("op") == "ajouter_partie" and p.get("ref"):
+            a = p.get("args") or {}
+            sortie.append({"id": f"new:{p.get('fiche')}:{p['ref']}", "titre": a.get("titre"), "ordre": a.get("ordre"),
+                           "parent": a.get("parent"), "prevu": a.get("prevu"),
+                           "statut": "proposée, pas encore acceptée"})
+    return sortie
 
 
 def _mentionne(prop, ident):
@@ -561,7 +608,7 @@ def decider(cfg, slug, pid, choix, _attente=None):
                 return {"ok": False, "refus": "choix invalide"}
             source = "fiche:" + str(prop.get("fiche"))
 
-            def journal(texte, decision):
+            def journal(texte, decision, source=source):
                 plan_["journal"].append({"date": _aujourdhui(), "texte": texte, "source": source,
                                          "decision": decision})
 
@@ -575,14 +622,15 @@ def decider(cfg, slug, pid, choix, _attente=None):
                 msg = "Ignorée pour l'instant : " + texte
             elif choix == "refuser":
                 plan_["refus"].append({"cle": cle(prop["op"], prop["args"], plan_), "date": commun.maintenant()})
+                avant = dict(plan_, propositions=list(plan_["propositions"]))   # titres des parties retirées
                 retirer(prop)
                 journal(texte, "refusée")
                 if prop["op"] == "ajouter_partie" and prop.get("ref"):
                     a_retirer = [f"new:{prop.get('fiche')}:{prop['ref']}"]
-                    while a_retirer:                     # cascade : les propositions qui en dépendent
+                    while a_retirer:                     # cascade : les propositions qui en dépendent (toute leçon)
                         nid = a_retirer.pop()
                         for q in [q for q in plan_["propositions"] if _mentionne(q, nid)]:
-                            journal(libelle(q, plan_), _SANS_OBJET)
+                            journal(libelle(q, avant), _SANS_OBJET, "fiche:" + str(q.get("fiche")))
                             retirer(q)
                             if q["op"] == "ajouter_partie" and q.get("ref"):
                                 a_retirer.append(f"new:{q.get('fiche')}:{q['ref']}")
