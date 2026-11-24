@@ -167,6 +167,38 @@ Page Moodle ──« Planifier ce cours »──▶ relais (moodle.py, sans IA)
 
 Limites : dates lues dans les titres de section ; fichiers d'un dossier Moodle connus à sa première ouverture dans Brave (permission `webNavigation`).
 
+## 6 ter. Conceptual Vault (chantier 2C)
+
+Le Conceptual Vault rassemble, par notion et par formule, ce que vos leçons en disent, tous cours confondus. Il se trouve dans `<dossier_depot>\Conceptual Vault\` (par défaut `SmartExplorer\Conceptual Vault\`), en deux dossiers : `Notions\` et `Formules\`.
+
+**Une note par notion, une par formule nommée.** Les formules sans nom (« Formule ») n'ont pas de note. Chaque note empile les passages de vos leçons, le plus récent en haut. Un passage porte :
+
+- le cours, la séance, la diapositive ou la section, et la date ;
+- la définition mot pour mot (notion) ou la formule en LaTeX (formule) ;
+- les exemples cités par la leçon (notions) ;
+- un lien vers la leçon, qui suit ses renommages (Placer retrouve la leçon par la propriété `conversion:` de son en-tête).
+
+**Quand.** Placer écrit ces notes au clic « Envoyer », après avoir placé la leçon. Un échec du Conceptual Vault n'empêche jamais le placement : la leçon reste placée, la remarque « Conceptual Vault non mis à jour : <raison> » apparaît dans la carte et l'historique, et l'erreur va au journal `erreurs_concepts`. Dans la leçon, chaque encadré des parties Formules et Notions reçoit une ligne « → fiche de la notion » ou « → fiche de la formule » qui mène à la note.
+
+**Notes en lecture seule pour vous.** Ces notes sont régénérées à partir de l'index : toute modification à la main serait perdue. Placer ne remplace une note que si son en-tête porte `type: notion-smartexplorer` (notions) ou `type: formule-smartexplorer` (formules). Une note personnelle du même nom, sans cette propriété, n'est jamais remplacée (remarque « non remplacée »). Vos propres réflexions vont dans vos notes, qui pointent vers celles-ci.
+
+**Source de vérité.** `Documents\Obsidian-Arrivée\concepts\index.json`, hors du vault : notions, formules, sources, synonymes proposés et refusés. Un index illisible est mis de côté (`index.json.illisible-<horodatage>`) et un index neuf est commencé ; les notes du vault ne sont pas effacées.
+
+**Notions à réunir.** Quand deux noms semblent désigner la même notion, l'IA le propose et l'onglet **Plan de cours** du menu affiche un bloc « Notions à réunir ». Deux boutons :
+
+- **Réunir** : la notion la mieux fournie en passages garde sa note ; l'autre nom devient un alias (propriété `aliases:`), ses passages passent dans la note retenue et son ancienne note devient une courte note de renvoi. Rien n'est supprimé.
+- **Garder séparées** : la paire n'est plus jamais proposée.
+
+```
+Envoyer ──▶ Placer place la leçon (liens « → fiche de … »)
+              │
+              ▼
+   concepts.py : index.json ──▶ Conceptual Vault\Notions\<notion>.md
+                            └─▶ Conceptual Vault\Formules\<formule>.md
+              │
+   synonymes proposés ──▶ Plan de cours : « Réunir » · « Garder séparées »
+```
+
 ## 7. Améliorations de la conversion
 
 | Amélioration | Principe | Gain attendu | Garde-fou |

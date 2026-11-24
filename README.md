@@ -19,6 +19,8 @@ Brave (extension) ──native messaging──▶ relais.py ──▶ convertir.
 
 Envoie le PDF ou la page web ouverte dans Brave au convertisseur Obsidian (Claude Code), puis place la note dans le dossier `SmartExplorer` du vault, sur un clic.
 
+Chaque leçon placée alimente aussi le Conceptual Vault (`SmartExplorer\Conceptual Vault\`) : une note par notion et par formule nommée, tous cours confondus, générée et en lecture seule (voir `docs/Workflow.md`, § 6 ter).
+
 ## Installer
 
 1. Double-cliquez sur `Installer.cmd`. L'installateur :
