@@ -63,7 +63,17 @@ def ecrire_fiche(cfg, fiche):
     tmp = chemin + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump(fiche, f, ensure_ascii=False, indent=1)
-    os.replace(tmp, chemin)
+    # Windows refuse de remplacer un fichier ouvert ailleurs (menu, réconciliation, résumé qui relisent la fiche) :
+    # nouvel essai pendant 5 secondes au plus, au lieu de perdre l'écriture.
+    fin = time.monotonic() + 5
+    while True:
+        try:
+            os.replace(tmp, chemin)
+            return
+        except PermissionError:
+            if time.monotonic() >= fin:
+                raise
+            time.sleep(0.05)
 
 
 def toutes_les_fiches(cfg):

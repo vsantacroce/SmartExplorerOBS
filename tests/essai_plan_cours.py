@@ -477,6 +477,25 @@ verif("saute_sans_syllabus : saute + raison", r["etat"] == "saute"
       and commun.lire_fiche(CFG2, i2)["plan_reconciliation"]["etat"] == "saute", r)
 verif("saute_sans_syllabus : faux Claude non appelé, pas de plan", args_faux(i2) is None and plan.lire(CFG2, SLUG) is None)
 
+# fiche ouverte ailleurs pendant l'écriture (Windows refuse le remplacement) : nouvel essai, écriture gardée
+i_ouv = fiche_placee(contenu_etat="en_cours")
+f_ouv = commun.lire_fiche(CFG2, i_ouv)
+lecteur = open(commun.dossier(CFG2, i_ouv, "fiche.json"), encoding="utf-8")
+def fermer():
+    time.sleep(0.5)
+    lecteur.close()
+th_ouv = threading.Thread(target=fermer)
+th_ouv.start()
+f_ouv["contenu_etat"] = "pret"
+try:
+    commun.ecrire_fiche(CFG2, f_ouv)
+    ecrit_ouv = None
+except OSError as e:
+    ecrit_ouv = e
+th_ouv.join()
+verif("ecrire_fiche : fiche ouverte ailleurs, écriture faite après nouvel essai",
+      ecrit_ouv is None and commun.lire_fiche(CFG2, i_ouv)["contenu_etat"] == "pret", ecrit_ouv)
+
 # attend_le_resume
 reset_plan()
 i3 = fiche_placee(contenu_etat="en_cours")
