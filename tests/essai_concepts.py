@@ -162,6 +162,103 @@ n0 = len(os.listdir(dossier))
 concepts.ecrire_index(CFG, concepts.lire_index(CFG))
 verif("propositions null : pas de mise de côté", len(os.listdir(dossier)) == n0, os.listdir(dossier))
 
+# ───────────── Tâche 3 : notes générées et écriture ─────────────
+import placer, subprocess
+CFG = commun.charger_config()
+DEPOT = os.path.join(VAULT, CFG["dossier_depot"])
+NOT = os.path.join(DEPOT, "Conceptual Vault", "Notions")
+FOR = os.path.join(DEPOT, "Conceptual Vault", "Formules")
+
+def src(conv, seance, source, date, lecon, lignes, exemples=()):
+    return {"conversion": conv, "cours": "MAS1_Test", "seance": seance, "source": source, "date": date,
+            "ajoute_le": "2026-11-23T10:00:00", "lecon": lecon, "lignes": lignes, "exemples": list(exemples)}
+E2 = {"nom": "WACC", "fichier": "WACC", "alias": ["Coût moyen pondéré"], "renvoi": None, "sources": [
+    src("c1", 5, "diapo 4", "23.11.2026", "Cours\\Ma leçon.md", ["Le coût moyen.", "", "Suite."], [{"texte": "ex un", "source": "diapo 6"}]),
+    src("c2", None, "diapo 4", "20.11.2026", "Cours/Autre.md", ["Ancienne def."])]}
+t = concepts.texte_note("notions", E2, {})
+verif("note : en-tête", t.startswith("---\ntype: notion-smartexplorer\n"), t[:60])
+verif("note : aliases", 'aliases:\n  - "Coût moyen pondéré"' in t, t[:200])
+verif("note : titre", "\n# WACC\n" in t)
+verif("note : deux titres", t.count("\n## ") == 2, t)
+verif("note : titre avec séance", "## MAS1_Test — Séance 5, diapo 4 · 23.11.2026" in t)
+verif("note : titre sans séance", "## MAS1_Test — diapo 4 · 20.11.2026" in t)
+verif("note : plus récent d'abord", t.index("23.11.2026") < t.index("20.11.2026"))
+verif("note : encadré définition", "> [!info] Définition\n> Le coût moyen.\n> \n> Suite.\n" in t, t)
+verif("note : exemples", "**Exemples :**\n- ex un (diapo 6)\n" in t, t)
+verif("note : lien sans conversion connue", "Leçon : [[Cours/Ma leçon|Ma leçon]]" in t and "Leçon : [[Cours/Autre|Autre]]" in t, t)
+t2 = concepts.texte_note("notions", E2, {"c1": "Ailleurs/Ma leçon renommée"})
+verif("note : lien suivi", "[[Ailleurs/Ma leçon renommée|Ma leçon renommée]]" in t2 and "[[Cours/Autre|Autre]]" in t2, t2)
+F = {"nom": "CAPM", "fichier": "CAPM", "alias": [], "renvoi": None, "sources": [src("c1", 2, "diapo 1", "01.11.2026", "Cours/L.md", ["$$r=a$$"])]}
+tf = concepts.texte_note("formules", F, {})
+verif("formule : type et encadré", tf.startswith("---\ntype: formule-smartexplorer\n") and "> [!success] Formule\n> $$r=a$$" in tf and "aliases" not in tf, tf)
+R = {"nom": "Vieux", "fichier": "Vieux", "alias": [], "renvoi": "wacc", "sources": []}
+tr = concepts.texte_note("notions", R, {}, cible=E2, dossier_depot="SmartExplorer")
+verif("renvoi : corps", tr.startswith("---\ntype: notion-smartexplorer\n") and tr.rstrip().endswith("Notion réunie avec [[SmartExplorer/Conceptual Vault/Notions/WACC|WACC]]."), tr)
+verif("chemin_note", concepts.chemin_note(CFG, "notions", E2) == os.path.join(NOT, "WACC.md"), concepts.chemin_note(CFG, "notions", E2))
+
+# ecrire_notes
+idx = {"notions": {"wacc": E2, "vieux": R}, "formules": {"capm": F}, "propositions": [], "refus": []}
+E2["sources"][0]["exemples"] = []
+rem = concepts.ecrire_notes(CFG, idx, {("notions", "wacc"), ("formules", "capm"), ("notions", "vieux")})
+verif("écriture : notion", os.path.isfile(os.path.join(NOT, "WACC.md")) and rem == [], rem)
+verif("écriture : formule", os.path.isfile(os.path.join(FOR, "CAPM.md")))
+verif("écriture : renvoi", "Notion réunie avec [[SmartExplorer/Conceptual Vault/Notions/WACC|WACC]]." in open(os.path.join(NOT, "Vieux.md"), encoding="utf-8").read())
+verif("écriture : journal", "concepts\t3 note(s)" in open(os.path.join(ARRIVEE, "journal", "places.log"), encoding="utf-8").read())
+att = os.path.join(ARRIVEE, "concepts", "_a_placer")
+verif("écriture : pas de provisoire", not os.path.isdir(att) or os.listdir(att) == [])
+E2["sources"][0]["lignes"] = ["Nouvelle définition."]
+concepts.ecrire_notes(CFG, idx, {("notions", "wacc")})
+verif("remplacement", "Nouvelle définition." in open(os.path.join(NOT, "WACC.md"), encoding="utf-8").read())
+
+# Fichier préexistant sans bon type
+AUTRE = os.path.join(NOT, "Levier.md")
+open(AUTRE, "wb").write("---\ntype: autre\n---\nmon texte\n".encode("utf-8"))
+avant = open(AUTRE, "rb").read()
+idx["notions"]["levier"] = {"nom": "Levier", "fichier": "Levier", "alias": [], "renvoi": None, "sources": [src("c3", 1, "d1", "01.11.2026", "C/L.md", ["x"])]}
+E2["sources"][0]["lignes"] = ["Troisième définition."]
+rem = concepts.ecrire_notes(CFG, idx, {("notions", "levier"), ("notions", "wacc")})
+verif("non générée : octets identiques", open(AUTRE, "rb").read() == avant)
+verif("non générée : remarque", rem == ["« Levier.md » existe déjà dans Conceptual Vault et n'est pas une note générée : non remplacée"], rem)
+verif("non générée : les autres écrites", "Troisième définition." in open(os.path.join(NOT, "WACC.md"), encoding="utf-8").read())
+
+# Jonction hors du dépôt
+HORS = os.path.join(BASE, "hors"); os.makedirs(HORS)
+shutil.rmtree(FOR)
+lien_ok = False
+try:
+    os.symlink(HORS, FOR, target_is_directory=True); lien_ok = True
+except (OSError, NotImplementedError):
+    r = subprocess.run(["cmd", "/c", "mklink", "/J", FOR, HORS], capture_output=True)
+    lien_ok = r.returncode == 0
+if lien_ok:
+    try:
+        concepts.ecrire_notes(CFG, idx, {("formules", "capm")})
+        refus = False
+    except placer.Refus:
+        refus = True
+    verif("jonction hors du dépôt : refus", refus and os.listdir(HORS) == [], os.listdir(HORS))
+    try:
+        os.rmdir(FOR)
+    except OSError:
+        os.unlink(FOR)
+else:
+    print("SAUTÉ  jonction hors du dépôt (création de lien impossible ici)")
+
+# chemins_conversions
+os.makedirs(os.path.join(VAULT, "Ailleurs", "Sous"))
+os.makedirs(os.path.join(VAULT, ".cache"))
+open(os.path.join(VAULT, "Ailleurs", "Sous", "Leçon déplacée.md"), "w", encoding="utf-8").write('---\nconversion: "c9"\n---\n# x\n')
+open(os.path.join(VAULT, ".cache", "Cachée.md"), "w", encoding="utf-8").write('---\nconversion: "c8"\n---\n')
+open(os.path.join(NOT, "Piège.md"), "w", encoding="utf-8").write('---\nconversion: "c7"\n---\n')
+ch = concepts.chemins_conversions(CFG)
+verif("conversions : leçon déplacée", ch.get("c9") == "Ailleurs/Sous/Leçon déplacée", ch)
+verif("conversions : caché et Conceptual Vault exclus", "c8" not in ch and "c7" not in ch, ch)
+verif("conversions : cache écrit", os.path.isfile(os.path.join(ARRIVEE, "concepts", "cache_conversions.json")))
+os.remove(os.path.join(VAULT, "Ailleurs", "Sous", "Leçon déplacée.md"))
+open(os.path.join(VAULT, "Neuve.md"), "w", encoding="utf-8").write('---\nconversion: c10\n---\n')
+ch = concepts.chemins_conversions(CFG)
+verif("conversions : mise à jour", "c9" not in ch and ch.get("c10") == "Neuve", ch)
+
 n = sum(1 for _, c in res if c)
 print(f"\n{'OK' if n == len(res) else 'ÉCHEC'} {n}/{len(res)}")
 sys.exit(0 if n == len(res) else 1)

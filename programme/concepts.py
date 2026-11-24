@@ -187,3 +187,184 @@ def enregistrer_lecon(index, fiche, elements, contenu, quand, reperes):
             entree["sources"].insert(0, source)
             touches.add((genre, k))
     return touches
+
+
+# ───────────── Notes générées (Conceptual Vault) ─────────────
+
+DOSSIER = "Conceptual Vault"
+DOSSIERS = {"notions": "Notions", "formules": "Formules"}
+TYPES = {"notions": "notion-smartexplorer", "formules": "formule-smartexplorer"}
+
+
+def _ecrire_json(chemin, data):
+    prov = chemin + ".tmp"
+    with open(prov, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False)
+    os.replace(prov, chemin)
+
+
+def _conversion_de(chemin):
+    with open(chemin, "rb") as f:
+        texte = f.read(2048).decode("utf-8", errors="replace")
+    entete, _ = placer.lire_proprietes(texte)
+    for ligne in entete:
+        m = re.match(r"conversion\s*:\s*(.*?)\s*$", ligne)
+        if m and m.group(1).strip("\"'"):
+            return m.group(1).strip("\"'")
+    return None
+
+
+def chemins_conversions(cfg):
+    """{conversion: chemin relatif au vault, sans « .md », en « / »} d'après l'en-tête des .md du vault
+    (dossiers cachés, Conceptual Vault et Plan du dépôt exclus ; cache par mtime)."""
+    chemin_cache = os.path.join(cfg["arrivee"], "concepts", "cache_conversions.json")
+    try:
+        with open(chemin_cache, encoding="utf-8") as f:
+            ancien = json.load(f)
+        if not isinstance(ancien, dict):
+            ancien = {}
+    except (OSError, ValueError):
+        ancien = {}
+    vault = cfg["vault"]
+    depot = os.path.join(vault, cfg["dossier_depot"])
+    exclus = {os.path.normcase(os.path.join(depot, DOSSIER)), os.path.normcase(os.path.join(depot, "Plan"))}
+    cache = {}
+    for base, dirs, fichiers in os.walk(vault):
+        dirs[:] = [d for d in dirs if not d.startswith(".") and os.path.normcase(os.path.join(base, d)) not in exclus]
+        for nom in fichiers:
+            if not nom.lower().endswith(".md"):
+                continue
+            complet = os.path.join(base, nom)
+            rel = os.path.relpath(complet, vault).replace(os.sep, "/")
+            try:
+                mtime = os.stat(complet).st_mtime_ns
+                e = ancien.get(rel)
+                if not (isinstance(e, dict) and e.get("mtime") == mtime):
+                    e = {"mtime": mtime, "conversion": _conversion_de(complet)}
+            except OSError:
+                continue
+            cache[rel] = e
+    try:
+        os.makedirs(os.path.dirname(chemin_cache), exist_ok=True)
+        _ecrire_json(chemin_cache, cache)
+    except OSError:
+        pass
+    out = {}
+    for rel, e in sorted(cache.items()):
+        if e.get("conversion"):
+            out.setdefault(str(e["conversion"]), rel[:-3])
+    return out
+
+
+def _sans_lien(texte):
+    return str(texte or "").replace("[[", "[").replace("]]", "]")
+
+
+def _chemin_lecon(source, conversions):
+    chemin = conversions.get(source.get("conversion")) or str(source.get("lecon") or "").replace("\\", "/")
+    if chemin.lower().endswith(".md"):
+        chemin = chemin[:-3]
+    return chemin
+
+
+def _bloc(genre, source, conversions):
+    seance = source.get("seance")
+    seance = f"Séance {seance}, " if seance not in (None, "") else ""
+    titre = f"## {_sans_lien(source.get('cours'))} — {seance}{_sans_lien(source.get('source'))} · {source.get('date') or ''}"
+    lignes = [titre, "> [!info] Définition" if genre == "notions" else "> [!success] Formule"]
+    lignes += ["> " + str(l) for l in source.get("lignes", [])]
+    exemples = [e for e in source.get("exemples") or [] if isinstance(e, dict)]
+    if exemples:
+        lignes += ["", "**Exemples :**"]
+        lignes += [f"- {e.get('texte', '')} ({e.get('source', '')})" for e in exemples]
+    chemin = _chemin_lecon(source, conversions)
+    lignes += ["", f"Leçon : [[{chemin}|{chemin.rsplit('/', 1)[-1]}]]"]
+    return "\n".join(lignes)
+
+
+def texte_note(genre, entree, conversions, cible=None, dossier_depot="SmartExplorer"):
+    """Note complète d'une entrée de l'index. Entrée à `renvoi` : note de renvoi vers `cible` (entrée finale)."""
+    entete = [f"type: {TYPES[genre]}"]
+    if genre == "notions":
+        placer.poser_liste(entete, "aliases", entree.get("alias") or [])
+    haut = "---\n" + "\n".join(entete) + "\n---\n"
+    titre = "# " + _sans_lien(entree.get("nom")) + "\n\n"
+    if entree.get("renvoi") and cible is not None:
+        chemin = "/".join([dossier_depot, DOSSIER, DOSSIERS[genre], str(cible.get("fichier"))])
+        return haut + titre + f"Notion réunie avec [[{chemin}|{_sans_lien(cible.get('nom'))}]].\n"
+    blocs = [_bloc(genre, s, conversions) for s in entree.get("sources", []) if isinstance(s, dict)]
+    return haut + titre + "\n\n".join(blocs) + ("\n" if blocs else "")
+
+
+def chemin_note(cfg, genre, entree):
+    return os.path.join(cfg["vault"], cfg["dossier_depot"], DOSSIER, DOSSIERS[genre], entree["fichier"] + ".md")
+
+
+def _cible(index, genre, entree):
+    """Entrée finale d'un renvoi (suit les renvois), None si introuvable."""
+    vus = set()
+    while entree and entree.get("renvoi"):
+        k = entree["renvoi"]
+        if k in vus:
+            return None
+        vus.add(k)
+        entree = index[genre].get(k)
+    return entree
+
+
+def ecrire_notes(cfg, index, touches):
+    """Écrit (ou remplace) la note de chaque (genre, clé) touché ; retourne les remarques.
+    Remplace seulement un fichier dont l'en-tête porte le bon `type:` ; sinon cette note seule est sautée.
+    Lève placer.Refus si un dossier du Conceptual Vault sort du dépôt."""
+    vault = os.path.realpath(cfg["vault"])
+    depot = os.path.join(vault, cfg["dossier_depot"])
+    conversions = chemins_conversions(cfg)
+    remarques, prevus = [], []
+    for genre, k in sorted(touches):
+        entree = index.get(genre, {}).get(k)
+        if not isinstance(entree, dict):
+            continue
+        dossier = os.path.join(depot, DOSSIER, DOSSIERS[genre])
+        if not placer._dans(dossier, depot):
+            raise placer.Refus("le dossier " + os.path.join(cfg["dossier_depot"], DOSSIER, DOSSIERS[genre])
+                               + " sort du dépôt : rien n'est écrit")
+        nom = str(entree.get("fichier", "")) + ".md"
+        dest = os.path.join(dossier, nom)
+        if nom == ".md" or nom_fichier(entree["fichier"]) != entree["fichier"] or not placer._dans(dest, dossier):
+            remarques.append(f"« {nom} » : nom de fichier refusé, non écrite")
+            continue
+        if os.path.exists(dest):
+            try:
+                with open(dest, "rb") as f:
+                    debut = f.read(8192).decode("utf-8", errors="replace")
+            except OSError:
+                debut = ""
+            entete, _ = placer.lire_proprietes(debut)           # en-tête YAML seulement, jamais le corps
+            if not any(re.fullmatch(r"type:\s*" + re.escape(TYPES[genre]) + r"\s*", l.strip()) for l in entete):
+                remarques.append(f"« {nom} » existe déjà dans {DOSSIER} et n'est pas une note générée : non remplacée")
+                continue
+        cible = None
+        if entree.get("renvoi"):
+            cible = _cible(index, genre, entree)
+            if cible is None:
+                remarques.append(f"« {nom} » : notion de renvoi introuvable, non écrite")
+                continue
+        prevus.append((genre, entree, dest, cible))
+
+    attente = os.path.join(cfg["arrivee"], "concepts", "_a_placer")
+    n = 0
+    for genre, entree, dest, cible in prevus:
+        texte = texte_note(genre, entree, conversions, cible, cfg["dossier_depot"])
+        try:
+            os.makedirs(attente, exist_ok=True)
+            os.makedirs(os.path.dirname(dest), exist_ok=True)
+            prov = os.path.join(attente, genre + "-" + os.path.basename(dest))
+            with open(prov, "w", encoding="utf-8", newline="") as f:
+                f.write(texte)
+            os.replace(prov, dest)
+            n += 1
+        except OSError as e:
+            remarques.append(f"« {os.path.basename(dest)} » non écrite : {e}")
+    if n:
+        commun.journal(cfg, "places", f"concepts\t{n} note(s)")
+    return remarques
