@@ -146,6 +146,22 @@ concepts.ecrire_index(CFG, concepts.lire_index(CFG))
 verif("illisible : ancien fichier conservé", any(f.startswith("index.json.illisible-") for f in os.listdir(os.path.dirname(chemin))), os.listdir(os.path.dirname(chemin)))
 verif("illisible : nouvel index lisible", concepts.lire_index(CFG)["notions"] == {})
 
+# Index valide en JSON mais mal formé
+dossier = os.path.dirname(chemin)
+for f in os.listdir(dossier):
+    os.remove(os.path.join(dossier, f))
+open(chemin, "w", encoding="utf-8").write('{"notions": []}')
+verif("mal formé : index vide", concepts.lire_index(CFG) == {"notions": {}, "formules": {}, "propositions": [], "refus": []})
+concepts.ecrire_index(CFG, concepts.lire_index(CFG))
+verif("mal formé : ancien fichier mis de côté", any(f.startswith("index.json.illisible-") for f in os.listdir(dossier)), os.listdir(dossier))
+open(chemin, "w", encoding="utf-8").write("[]")
+verif("liste en tête : index vide", concepts.lire_index(CFG)["notions"] == {})
+open(chemin, "w", encoding="utf-8").write('{"notions": {}, "formules": {}, "propositions": null, "refus": []}')
+verif("propositions null : ramené à []", concepts.lire_index(CFG)["propositions"] == [])
+n0 = len(os.listdir(dossier))
+concepts.ecrire_index(CFG, concepts.lire_index(CFG))
+verif("propositions null : pas de mise de côté", len(os.listdir(dossier)) == n0, os.listdir(dossier))
+
 n = sum(1 for _, c in res if c)
 print(f"\n{'OK' if n == len(res) else 'ÉCHEC'} {n}/{len(res)}")
 sys.exit(0 if n == len(res) else 1)

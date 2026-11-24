@@ -41,39 +41,41 @@ def _chemin(cfg):
     return os.path.join(cfg["arrivee"], "concepts", "index.json")
 
 
-def lire_index(cfg):
-    """Index lu ; absent ou illisible → index vide (l'ancien fichier illisible est mis de côté à l'écriture)."""
-    chemin = _chemin(cfg)
+def _charger(chemin):
+    """(index, lisible) : fichier absent → (vide, True) ; illisible ou mal formé → (vide, False) ;
+    `propositions` / `refus` absents ou qui ne sont pas des listes sont ramenés à []."""
     try:
         with open(chemin, encoding="utf-8-sig") as f:
             index = json.load(f)
-        if not isinstance(index, dict) or not all(isinstance(index.get(g), dict) for g in GENRES):
-            raise ValueError("index mal formé")
     except FileNotFoundError:
-        return _vide()
+        return _vide(), True
     except (OSError, ValueError):
-        index = _vide()
-    for k, v in _vide().items():
-        index.setdefault(k, v)
-    return index
+        return _vide(), False
+    if not isinstance(index, dict) or not all(isinstance(index.get(g), dict) for g in GENRES):
+        return _vide(), False
+    for k in ("propositions", "refus"):
+        if not isinstance(index.get(k), list):
+            index[k] = []
+    return index, True
+
+
+def lire_index(cfg):
+    """Index lu ; absent, illisible ou mal formé → index vide (l'ancien fichier est mis de côté à l'écriture)."""
+    return _charger(_chemin(cfg))[0]
 
 
 def ecrire_index(cfg, index):
     chemin = _chemin(cfg)
     os.makedirs(os.path.dirname(chemin), exist_ok=True)
-    if os.path.exists(chemin):
-        try:
-            with open(chemin, encoding="utf-8-sig") as f:
-                json.load(f)
-        except (OSError, ValueError):
-            stamp = commun.maintenant().replace(":", "").replace("-", "")
-            ancien = f"{chemin}.illisible-{stamp}"
-            n = 1
-            while os.path.exists(ancien):
-                n += 1
-                ancien = f"{chemin}.illisible-{stamp}-{n}"
-            os.replace(chemin, ancien)
-            commun.journal(cfg, "concepts", f"index illisible mis de côté : {os.path.basename(ancien)}")
+    if os.path.exists(chemin) and not _charger(chemin)[1]:
+        stamp = commun.maintenant().replace(":", "").replace("-", "")
+        ancien = f"{chemin}.illisible-{stamp}"
+        n = 1
+        while os.path.exists(ancien):
+            n += 1
+            ancien = f"{chemin}.illisible-{stamp}-{n}"
+        os.replace(chemin, ancien)
+        commun.journal(cfg, "concepts", f"index illisible mis de côté : {os.path.basename(ancien)}")
     prov = chemin + ".tmp"
     with open(prov, "w", encoding="utf-8") as f:
         json.dump(index, f, ensure_ascii=False, indent=2)
