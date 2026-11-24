@@ -412,6 +412,16 @@ verif("2C placer : index illisible → journal erreurs_concepts",
 verif("2C placer : index illisible → dossier intact, aucune note", os.path.isdir(os.path.join(INDEX4, "x"))
       and not os.path.exists(os.path.join(NOT4, "Delta.md")))
 shutil.rmtree(INDEX4)
+
+# index lisible mais mal formé (entrée sans « sources », alias null) : leçon placée, sans lien, remarque
+open(INDEX4, "w", encoding="utf-8").write('{"notions": {"wacc": {"nom": "WACC", "alias": null}}, "formules": {}}')
+f4b = placer4(lecon("WACC", "Thêta"), "Leçon D2", contenu_etat="pret", contenu={})
+verif("2C placer : index mal formé → leçon placée, remarque", f4b.get("etat") == "placee" and non_mis_a_jour(f4b), f4b)
+verif("2C placer : index mal formé → aucun lien dans la leçon",
+      os.path.isfile(os.path.join(DEPOT4, "Leçon D2.md")) and "→ fiche de la" not in placee4("Leçon D2"))
+verif("2C placer : index mal formé → journal erreurs_concepts (liens et alimentation)",
+      lire4(ARR4, "journal", "erreurs_concepts.log").count("\n") >= 3
+      and "liens non posés" in lire4(ARR4, "journal", "erreurs_concepts.log"))
 open(INDEX4, "wb").write(sauve)
 
 # Envoyer sans résumé (résumé en cours, note sans parties du bas) : les encadrés alimentent quand même

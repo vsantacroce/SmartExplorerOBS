@@ -177,13 +177,23 @@ def _liens_concepts(cfg, texte):
     """Sous chaque encadré des parties Formules (nommées seulement) et Notions, une ligne de lien vers la note du
     concept (`> [[<dépôt>/Conceptual Vault/<Notions|Formules>/<fichier>|→ fiche de la …]]`), après la ligne
     « → dans la leçon » éventuelle. Nom de fichier : celui que l'index lui donnera (même calcul qu'à
-    l'enregistrement). Un encadré qui a déjà son lien n'en reçoit pas un second. Texte en fins de ligne LF."""
+    l'enregistrement). Un encadré qui a déjà son lien n'en reçoit pas un second. Texte en fins de ligne LF.
+    Toute erreur (index mal formé…) : texte inchangé, sans lien, et journal erreurs_concepts — jamais de refus."""
+    try:
+        return _poser_liens_concepts(cfg, texte)
+    except Exception as e:  # noqa: BLE001 — pas de lien plutôt qu'un placement refusé
+        try:
+            commun.journal(cfg, "erreurs_concepts", "liens non posés\t"
+                           + (" ".join(str(e).split()) or e.__class__.__name__))
+        except OSError:
+            pass
+        return texte
+
+
+def _poser_liens_concepts(cfg, texte):
     import copy
     import concepts                                   # R2 : import local (concepts importe placer)
-    try:
-        index = concepts.lire_index(cfg)
-    except Exception:  # noqa: BLE001 — pas de lien plutôt qu'un placement refusé
-        return texte
+    index = concepts.lire_index(cfg)
     elements = concepts.elements_du_bas(texte)
     simule = copy.deepcopy(index)                     # attribution des noms comme enregistrer_lecon, dans l'ordre
     concepts.enregistrer_lecon(simule, {}, elements, None, None, {})
