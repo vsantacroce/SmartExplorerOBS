@@ -1,0 +1,9 @@
+{
+  "id": "magna-tabula",
+  "name": "MagnaTabula",
+  "version": "0.16.1",
+  "minAppVersion": "1.11.4",
+  "description": "Corriger, résumer et lier les concepts d'une sélection avec Claude, bloc par bloc, avec contrôle avant/après.",
+  "author": "Vincent Santacroce",
+  "isDesktopOnly": true
+}

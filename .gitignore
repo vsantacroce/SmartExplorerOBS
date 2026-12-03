@@ -14,3 +14,9 @@ tests/*.cmd
 tests/moodle/
 tests/pdf_reels/
 a-reporter-projet-claude/
+
+# Tabula (plugin Obsidian) : dépendances et fichiers générés au build
+tabula/plugin/node_modules/
+tabula/plugin/dist/
+tabula/plugin/src/generated/
+tabula/plugin/logs/

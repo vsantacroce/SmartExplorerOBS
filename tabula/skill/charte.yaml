@@ -1,0 +1,338 @@
+# Charte — Plugin Obsidian « MagnaTabula »
+# Source unique des règles. Le code du plugin lit ces valeurs ; les consignes des agents (agents/*.md) en découlent.
+# Version 6 · 2026-10-16 (renommage : le programme s'appelle MagnaTabula)
+
+charte_version: 19
+
+# Journal d'exécution (JSONL, un fichier par run, dossier logs/ du plugin).
+journal:
+  niveau: info                     # debug | info | warn | error ; debug archive les échanges IA complets
+  retenir_runs: 20                 # rotation : fichiers de run conservés
+  dossier: logs                    # relatif au dossier du plugin ; jamais dans les notes
+
+# Télécommande : pilotage du plugin par fichiers (tests réels pilotés par une session Claude).
+# Une fonction visible avec interrupteur, PAS une porte cachée : désactivée par défaut,
+# plafond de commandes par session, la validation (Accepter) reste toujours humaine.
+telecommande:
+  active_par_defaut: false
+  plafond_commandes: 20            # par session Obsidian, réglable
+  dossier: boite                   # <plugin>/boite : cmd-*.json → rep-*.json ; traitées déplacées dans boite/traitees/
+
+plugin:
+  id: magna-tabula
+  nom: MagnaTabula
+  bureau_uniquement: true          # isDesktopOnly
+  obsidian_min: 1.11.4             # SecretStorage
+  langue_interface: fr
+
+api:
+  fournisseur: anthropic
+  url: https://api.anthropic.com/v1/messages
+  version: '2023-06-01'
+  transport: requestUrl            # fonction réseau d'Obsidian, sans streaming
+  cle: secret_storage              # coffre à secrets d'Obsidian, jamais data.json
+  sortie_json: outil_force         # l'agent répond via un outil imposé dont le schéma = schemas.<agent>
+  parallelisme: 4                  # blocs traités simultanément (réglable 1-8)
+  delai_max_s: 60
+  relances_auto: 1                 # par appel, seulement si un contrôle échoue
+
+modeles:                           # réglable par agent dans les options
+  correcteur:    { id: claude-haiku-4-5-20251001, max_tokens: 2000, temperature: 0 }
+  correcteur_extra: { id: claude-sonnet-5-5, max_tokens: 2500, temperature: 0 }   # « Tentative Extra » : modèle renforcé + contexte de la note
+  decoupeur:     { id: claude-haiku-4-5-20251001, max_tokens: 500,  temperature: 0 }
+  verificateur:  { id: claude-haiku-4-5-20251001, max_tokens: 800,  temperature: 0 }
+  concepts:      { id: claude-haiku-4-5-20251001, max_tokens: 800,  temperature: 0 }
+  elements_cles: { id: claude-sonnet-5-5, max_tokens: 1000 }
+  resumeur:      { id: claude-sonnet-5-5, max_tokens: 2000 }
+  reecriture:    { id: claude-sonnet-5-5, max_tokens: 2500 }
+  formules:      { id: claude-sonnet-5-5, max_tokens: 1500 }
+  synthese:      { id: claude-sonnet-5-5, max_tokens: 8000 }
+  cartographe:   { id: claude-sonnet-5-5, max_tokens: 3000 }
+  extracteur:    { id: claude-haiku-4-5-20251001, max_tokens: 4000, temperature: 0 }
+  discussion:    { id: claude-sonnet-5-5, max_tokens: 4000 }
+  # Aucun paramètre de réflexion envoyé (vitesse). Si l'API refuse l'outil imposé, repli automatique
+  # sur tool_choice auto, puis lecture du JSON dans le texte.
+
+blocs:
+  mode: paragraphe                 # un bloc par paragraphe (comparable à l'œil) ; 'taille' = regroupement jusqu'au max
+  min_mots_bloc: 25                # mode paragraphe : un paragraphe plus court est fusionné avec le suivant
+  taille_max_mots: 280             # ≈ demi-page A4, réglable 100-600
+  tolerance_decoupe: 1.2           # un bloc découpé par l'IA peut aller jusqu'à 280 × 1,2
+  sensibilite: souple              # souple | stricte
+  titres_respectes: true
+  fusion_petites_sections: false
+  contexte_selection_partielle: phrase   # phrase entourant une sélection partielle, en lecture seule
+
+# Zones intouchables : remplacées par un repère avant tout envoi, remises en place par le code.
+# Appliquées dans cet ordre ; une zone déjà remplacée n'est plus examinée.
+# Expressions régulières en syntaxe JavaScript.
+protection:
+  repere: '⟦P{n}⟧'
+  refuser_si_texte_contient: '⟦'   # sécurité : le texte ne doit pas déjà contenir le caractère des repères
+  zones:
+    - { nom: frontmatter,   regex: '^---\n[\s\S]*?\n---(?=\n|$)', drapeaux: '', debut_document: true }
+    - { nom: code_bloc,     regex: '(`{3,}|~{3,})[^\n]*\n[\s\S]*?\n[ \t]*\1[ \t]*(?=\n|$)', drapeaux: 'g' }
+    - { nom: math_bloc,     regex: '\$\$[\s\S]+?\$\$', drapeaux: 'g', sauf_actions: [formules, synthese] }   # Formules/Synthèse : l'agent doit voir les maths
+    - { nom: commentaire,   regex: '%%[\s\S]*?%%', drapeaux: 'g' }
+    - { nom: code_ligne,    regex: '(`{1,2})(?!`)[^\n]*?[^`\n]\1(?!`)', drapeaux: 'g' }
+    - { nom: math_ligne,    regex: '(?<![\\$])\$(?=\S)[^$\n]*?\S\$(?!\d)', drapeaux: 'g', sauf_actions: [formules, synthese] }
+    - { nom: integration,   regex: '!\[\[[^\]\n]+\]\]', drapeaux: 'g', sauf_actions: [synthese] }   # Synthèse : garde les ![[fiches de formules]] visibles
+    - { nom: wikilien,      regex: '\[\[[^\]\n]+\]\]', drapeaux: 'g', sauf_actions: [correction, synthese] }   # Corriger/Synthèse : liens visibles
+    - { nom: image_md,      regex: '!\[[^\]\n]*\]\([^)\n]+\)', drapeaux: 'g' }
+    - { nom: url_lien_md,   regex: '(?<=\]\()[^)\s]+(?:\s+"[^"\n]*")?(?=\))', drapeaux: 'g' }
+    - { nom: url_nue,       regex: 'https?://[^\s<>)\]]*[^\s<>)\].,;:!?''"]', drapeaux: 'g' }
+    - { nom: html,          regex: '</?[a-zA-Z][^<>\n]*>', drapeaux: 'g' }
+    - { nom: renvoi_note,   regex: '\[\^[^\]\n]+\]', drapeaux: 'g' }
+    - { nom: callout,       regex: '^[ \t]*(?:>[ \t]*)+\[![^\]\n]+\][+-]?', drapeaux: 'gm' }
+    - { nom: tag,           regex: '(?<=^|\s)#[\p{L}\p{N}_/-]*[\p{L}_/-][\p{L}\p{N}_/-]*', drapeaux: 'gmu' }
+    - { nom: id_bloc,       regex: '(?<=\s)\^[A-Za-z0-9-]+$', drapeaux: 'gm' }
+
+# Termes marqués par Vincent : obligatoires dans un résumé (non décochables).
+marques_obligatoires:
+  - { nom: gras,     regex: '\*\*([^*\n]+?)\*\*|__([^_\n]+?)__', drapeaux: 'g' }
+  - { nom: surligne, regex: '==([^=\n]+?)==', drapeaux: 'g' }
+
+# Comparaison de termes (éléments validés ↔ résumé) : tolère casse, accents, apostrophes, pluriels simples.
+correspondance_termes:
+  minuscules: true
+  sans_accents: true
+  apostrophes: unifier            # ’ → '
+  pluriel: retirer_s_x_final      # par mot, mots de 4 lettres et plus
+  pluriel_aux_al: true            # capitaux → capital, travaux → travail (liste courte : -aux → -al / -ail)
+  elision: true                   # « l'actif », « d'amortissement » : l', d', qu' ignorés devant le mot
+  ordre_mots: strict
+
+controles:
+  communs:
+    reperes_complets: true        # chaque ⟦Pn⟧ présent une seule fois
+    reperes_inventes: interdit    # aucun ⟦Pn⟧ qui n'existait pas
+  correcteur:
+    liens:                        # contenu des [[ ]] : fautes d'orthographe seulement, jamais un autre mot
+      meme_nombre: true           # même nombre de liens, dans le même ordre
+      meme_structure: true        # mêmes séparateurs | # ^
+      ecart_max_par_lien: 0.25    # distance d'édition / longueur, par partie de lien (au moins 2 caractères tolérés)
+      signaler_cible_modifiee: true   # alerte si la note liée change (ex. [[Provison]] → [[Provision]])
+    seuil_ecart: 0.25             # distance d'édition / longueur ; au-delà → « modifications importantes »
+    structure_lignes: true        # même nombre de lignes et mêmes débuts (#, -, *, +, >, 1.)
+    identique: fermer_carte       # « Aucune correction »
+  resumeur:
+    tolerance_longueur: 0.15      # ± 15 % autour de la cible (en mots ; un repère = 1 mot)
+    elements_presents: true
+    marques_presentes: true
+    forme_puces_regex: '^\s*[-*+] '   # forme « puces » : chaque ligne non vide (hors titres et repères seuls) doit correspondre
+  decoupeur:
+    coupes_croissantes: true
+    aucune_phrase_perdue: true
+    echec: decoupe_par_regles     # fins de paragraphe, puis fins de phrase ; sans relance
+  concepts:
+    texte_identique_sans_liens: true   # retirer les [[ ]] ajoutés doit redonner exactement le texte d'origine
+    cibles_existantes: true            # chaque lien pointe vers une note concept de la liste
+    passage_present: true              # le passage renvoyé par l'IA existe tel quel dans le bloc
+    une_occurrence_par_concept: true
+  verificateur:
+    actif: false                  # « vérification stricte du prompt général », désactivée par défaut
+
+resume:
+  min_mots_bloc: 50               # en dessous, « Résumer » répond « bloc trop court » au lieu d'allonger
+  mots_par_element: 25            # plafond d'éléments clés proposés = mots du bloc / cette valeur (min 3)
+  styles: [academique, laconique, technique]
+  formes: [puces, prose, mixte]
+  longueur_min_pct: 20
+  longueur_max_pct: 80
+  profils:                        # modifiables dans les options ; le premier est le profil par défaut (charte v8 : 2 profils, noms choisis par Vincent)
+    - nom: Résumé Compréhensif
+      prompt_general: "Résumé pour retravailler le cours : garder les définitions, les conditions, les exceptions, les chiffres et les enchaînements d'idées. Compréhensible sans relire l'original."
+      style: academique
+      forme: mixte
+      longueur_pct: 40
+    - nom: Résumé Fiche
+      prompt_general: "Fiche d'examen : uniquement l'essentiel à retenir — définitions en une ligne, mots-clés, chiffres. Pas de phrases d'introduction ni de liaison."
+      style: laconique
+      forme: puces
+      longueur_pct: 25
+
+concepts:
+  # Ne pose que des liens vers des notes concepts EXISTANTES. Jamais de nouveau concept.
+  nouveaux: false
+  source:                         # ce qui compte comme « concept existant »
+    mode: liens_du_vault          # liens_du_vault | dossier | tag | propriete | toutes_les_notes
+    # liens_du_vault = toute cible déjà mise entre [[ ]] au moins une fois dans le vault,
+    # que la note existe (lien résolu) ou non (lien non résolu), + les aliases des notes cibles.
+    exclure_pieces_jointes: true  # pas d'images, PDF, etc. comme concepts
+    min_liens: 1                  # nombre minimal de liens dans le vault pour qu'une cible compte
+    dossier: Concepts             # utilisé seulement si mode = dossier
+    tag: concept                  # utilisé seulement si mode = tag
+    propriete: { cle: type, valeur: concept }   # utilisé seulement si mode = propriete
+  lecture: metadata_cache         # index d'Obsidian (resolvedLinks + unresolvedLinks + aliases), relu à chaque action
+  occurrence: premiere_par_bloc   # un seul lien par concept et par bloc, à la première apparition
+  deja_lie_dans_bloc: ignorer     # concept déjà lié dans le bloc → pas de nouveau lien
+  exclure:
+    - zones_protegees             # jamais dans code, formules, liens existants, etc.
+    - titres                      # jamais dans une ligne de titre (#)
+    - note_courante               # pas de lien de la note vers elle-même
+  correspondance:
+    code: true                    # titres + aliases, même normalisation que correspondance_termes, mots entiers
+    plus_long_d_abord: true       # « valeur actuelle nette » prioritaire sur « valeur »
+    ia_variantes: true            # 1 appel Haiku par bloc pour les formulations différentes ; false = 0 appel
+    textes_affiches_comme_alias: true   # [[Provision|provisions pour risques]] déjà écrit dans le vault → « provisions pour risques » reconnu comme variante de Provision
+  format_lien:
+    meme_texte: '[[{titre}]]'                 # texte identique au titre (casse comprise)
+    texte_different: '[[{titre}|{texte}]]'    # garde la formulation exacte du texte
+
+synthese:
+  longueur_pct: 30                 # cible : ~30 % du cours
+  prefixe_fichier: "Synthèse - "   # la note créée s'appelle « Synthèse - <note> », à côté de la note
+  taille_max_caracteres: 100000    # au-delà, refus propre (note à synthétiser par parties)
+
+atlas:                             # option Atlas (Programme 3 « Synapse » intégré au plugin)
+  racine: "Atlas Synaptique"
+  themes: "Atlas Synaptique/Thèmes"
+  concepts: "VAULT CONCEPTS"                   # les fiches concept restent dans VAULT CONCEPTS, à la racine du vault (décision de Vincent, 18.10) ; seuls Thèmes et HUB vivent dans Atlas Synaptique
+  hub: "Atlas Synaptique/Atlas - HUB.md"
+  etat: "Atlas Synaptique/atlas-etat.json"     # mtimes des notes traitées : une relance ne retraite que le nouveau/modifié
+  parallelisme: 4                              # extracteurs en parallèle
+  types_callout: { definition: abstract, element_important: abstract, exemple: example, formule: info, piege: warning, selon_le_cours: abstract, stub: question }
+  rubriques: { definition: "Définition", element_important: "Élément important", exemple: "Exemple", piege: "Piège d'examen", selon_le_cours: "Selon le cours" }
+  # Formules (décision 2026-10-18) : la bande en haut de la fiche concept INTÈGRE la fiche ![[X (formule)]] — jamais de copie.
+
+discussion:                        # panneau latéral « Discussion » — questions sur les notes, lecture seule
+  max_outils: 12                   # plafond d'allers-retours outils (chercher/lire/lister) par question
+  max_outils_complet: 40           # plafond en mode « Accès complet » (gros travaux : exploration note par note)
+  max_resultats_recherche: 20      # notes au plus renvoyées par une recherche dans le vault
+  caracteres_max_note: 30000       # une note lue par l'agent est tronquée au-delà (pagination : lire_note accepte `depuis`)
+  caracteres_max_note_complet: 100000   # plafond PAR APPEL en mode « Accès complet » (gros travaux) ; la pagination couvre le reste
+  historique_max: 16               # messages gardés dans le contexte de la conversation
+  max_discussions_par_note: 20     # au-delà, la plus ancienne discussion de la note est oubliée
+  longueurs:                       # choix dans le panneau ; la consigne est ajoutée au system de la question
+    courte: "LONGUEUR DEMANDÉE : réponse courte — 3 phrases au maximum, ou l'emplacement seul."
+    normale: ""
+    detaillee: "LONGUEUR DEMANDÉE : réponse détaillée et structurée (titres ##, puces) quand la question s'y prête."
+
+passage_automatique:
+  actif_par_defaut: false          # interrupteur dans les options ; n'accepte JAMAIS tout seul
+  ordre: [correction, formules, concepts]   # hiérarchie fixe : une passe part quand la précédente est acceptée
+  delai_inactivite_s: 45           # silence au clavier avant l'envoi de la saisie terminée
+  delai_entre_passes_s: 10         # attente entre l'acceptation d'une passe et le départ de la suivante
+  min_mots: 20                     # taille minimale d'un passage envoyé
+
+formules:
+  dossier: "VAULT CONCEPTS"        # où vivent les fiches de formules (choix de Vincent, 16.10)
+  suffixe: " (formule)"            # nom de fiche = <Nom> (formule)
+  callout: formule                 # type de callout du bloc vert (stylé par styles.css)
+
+memorisation:
+  fichier: data.json              # dans .obsidian/plugins/magna-tabula/
+  contenu: [note, texte_origine, suggestion, elements_valides, action, etat, date]
+  reancrage: texte_exact          # retrouve le texte d'origine dans la note
+  introuvable: orphelines
+
+# Schémas JSON des réponses (outil imposé).
+schemas:
+  decoupeur:
+    type: object
+    required: [coupes]
+    additionalProperties: false
+    properties:
+      coupes: { type: array, items: { type: integer, minimum: 1 }, description: "numéros des phrases après lesquelles couper" }
+  correcteur: &schema_correcteur
+    type: object
+    required: [texte, nb_corrections]
+    additionalProperties: false
+    properties:
+      texte: { type: string }
+      nb_corrections: { type: integer, minimum: 0 }
+  correcteur_extra: *schema_correcteur
+  elements_cles:
+    type: object
+    required: [elements]
+    additionalProperties: false
+    properties:
+      elements: { type: array, items: { type: string }, maxItems: 25 }
+  resumeur:
+    type: object
+    required: [resume, retire]
+    additionalProperties: false
+    properties:
+      resume: { type: string }
+      retire: { type: array, items: { type: string }, description: "idées du bloc absentes du résumé, une ligne chacune" }
+  reecriture:
+    type: object
+    required: [texte]
+    additionalProperties: false
+    properties:
+      texte: { type: string }
+  verificateur:
+    type: object
+    required: [conforme, ecarts]
+    additionalProperties: false
+    properties:
+      conforme: { type: boolean }
+      ecarts: { type: array, items: { type: string } }
+  concepts:
+    type: object
+    required: [liens]
+    additionalProperties: false
+    properties:
+      liens:
+        type: array
+        items:
+          type: object
+          required: [concept, passage]
+          additionalProperties: false
+          properties:
+            concept: { type: string, description: "titre exact d'une note de la LISTE" }
+            passage: { type: string, description: "texte exact du bloc qui désigne ce concept" }
+  formules:
+    type: object
+    required: [formules]
+    additionalProperties: false
+    properties:
+      formules:
+        type: array
+        maxItems: 12
+        items:
+          type: object
+          required: [nom, latex, passage]
+          additionalProperties: false
+          properties:
+            nom: { type: string, description: "nom court de la formule, sans « formule »" }
+            latex: { type: string, description: "la formule en LaTeX, sans $$" }
+            passage: { type: string, description: "texte exact de l'extrait contenant la formule" }
+  synthese:
+    type: object
+    required: [synthese]
+    additionalProperties: false
+    properties:
+      synthese: { type: string, description: "la note de synthèse complète en Markdown, sans titre de niveau 1 ni frontmatter" }
+  cartographe:
+    type: object
+    required: [themes]
+    additionalProperties: false
+    properties:
+      themes:
+        type: array
+        items:
+          type: object
+          required: [nom, sources, concepts]
+          additionalProperties: false
+          properties:
+            nom: { type: string }
+            rattache_a: { type: string, description: "thème existant de l'Atlas, sinon absent" }
+            sources: { type: array, items: { type: string }, minItems: 1, description: "chapitres de plan ou titres de notes dont le thème vient" }
+            concepts: { type: array, items: { type: string } }
+  extracteur:
+    type: object
+    required: [extraits]
+    additionalProperties: false
+    properties:
+      extraits:
+        type: array
+        items:
+          type: object
+          required: [concept, type, passage]
+          additionalProperties: false
+          properties:
+            concept: { type: string }
+            type: { enum: [definition, element_important, exemple, formule, piege, selon_le_cours] }
+            passage: { type: string, description: "texte de la note, recopié tel quel" }
+            variables: { type: string, description: "formule uniquement : définition de chaque variable, telle que la note la donne" }
