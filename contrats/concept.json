@@ -1,0 +1,32 @@
+{
+  "nom": "concept",
+  "version": 1,
+  "entre": [
+    "relais",
+    "tabula"
+  ],
+  "reference": "relais (Conceptual Vault, index hors Vault : <arrivee>/concepts/index.json)",
+  "fiche": {
+    "genres": {
+      "notions": "Notions",
+      "formules": "Formules"
+    },
+    "nom_fichier": "nom de la notion, caractères \\ / : * ? \" < > | # ^ [ ] remplacés par « - », 120 caractères au plus",
+    "regex_interdits": "[\\\\/:*?\"<>|#^\\[\\]]",
+    "ecriture": "le relais régénère les fiches depuis son index ; Tabula ne les écrit pas, il pose seulement des liens"
+  },
+  "ecarts_connus": [
+    {
+      "point": "suffixe_formule",
+      "tabula": "une fiche de formule s'appelle « <Nom> (formule) » (formules.suffixe dans tabula/skill/charte.yaml)",
+      "resolution": "fusion étape 2 : les formules vivent dans Conceptual Vault/Formules, sans suffixe",
+      "valeur": " (formule)"
+    },
+    {
+      "point": "ecriture",
+      "tabula": "Atlas et Formules écrivent eux-mêmes des fiches",
+      "resolution": "fusion étape 2 : Tabula passe par le relais ou cesse d'écrire des fiches",
+      "valeur": "écrit des fiches"
+    }
+  ]
+}

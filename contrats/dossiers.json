@@ -1,0 +1,35 @@
+{
+  "nom": "dossiers",
+  "version": 1,
+  "entre": [
+    "relais",
+    "tabula"
+  ],
+  "reference": "relais (décision du 03.12.2026 : priorité au plugin Brave)",
+  "chemins": {
+    "depot": "SmartExplorer",
+    "concepts_notions": "SmartExplorer/Conceptual Vault/Notions",
+    "concepts_formules": "SmartExplorer/Conceptual Vault/Formules",
+    "plan": "SmartExplorer/Plan/<cours>/Plan — <cours>.md"
+  },
+  "ecarts_connus": [
+    {
+      "point": "concepts_notions",
+      "tabula": "VAULT CONCEPTS (atlas.concepts dans tabula/skill/charte.yaml)",
+      "resolution": "fusion étape 2 : Atlas s'aligne sur le Conceptual Vault",
+      "valeur": "VAULT CONCEPTS"
+    },
+    {
+      "point": "concepts_formules",
+      "tabula": "VAULT CONCEPTS (formules.dossier dans tabula/skill/charte.yaml)",
+      "resolution": "fusion étape 2 : Atlas s'aligne sur le Conceptual Vault",
+      "valeur": "VAULT CONCEPTS"
+    },
+    {
+      "point": "plan",
+      "tabula": "_Tabula — <cours>.md dans le dossier du cours (nomFichierPlan, core/plan.ts)",
+      "resolution": "fusion étape 2 : SmartExplorer produit le plan, Tabula ne fait que marquer les notes",
+      "valeur": "_Tabula — <cours>.md"
+    }
+  ]
+}

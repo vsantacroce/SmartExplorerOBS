@@ -1,0 +1,52 @@
+{
+  "nom": "note",
+  "version": 1,
+  "entre": [
+    "relais",
+    "tabula"
+  ],
+  "proprietes": {
+    "cours": [
+      "type",
+      "cours",
+      "date",
+      "semestre",
+      "statut",
+      "source"
+    ],
+    "document": [
+      "type",
+      "titre",
+      "date",
+      "statut",
+      "source"
+    ]
+  },
+  "statut_valeurs": [
+    "à traiter",
+    "traité",
+    "révisé"
+  ],
+  "marque_plan": "%% plan: <ID> %%",
+  "marque_plan_regex": "%% *plan: *([A-Za-z0-9_-]+) *%%",
+  "a_decider": [
+    {
+      "point": "suivi des révisions",
+      "question": "ajouter last_reviewed et next_review (repris d'obsidian-university-workflow) ; garder « statut » ou passer à « status » ; qui remplit next_review",
+      "source": "tabula/docs/inspiration-university-workflow.md"
+    },
+    {
+      "point": "encadré « mes notes »",
+      "question": "type de callout qui entoure les notes personnelles, pour que Corriger ne fasse que l'orthographe dedans",
+      "source": "liste des fonctions, point 6-7"
+    }
+  ],
+  "ecarts_connus": [
+    {
+      "point": "marque_plan",
+      "relais": "le relais n'écrit ni ne lit encore la marque %% plan: ID %%",
+      "resolution": "fusion étape 2 : le plan vient du relais, la marque reste posée par Tabula",
+      "valeur": "absente"
+    }
+  ]
+}
