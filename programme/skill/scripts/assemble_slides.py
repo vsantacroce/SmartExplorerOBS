@@ -2,7 +2,7 @@
 """assemble_slides.py — Mode « cours en diapositives » (PDF de slides ou PPTX). Aucun LLM.
 
 Une section par diapositive, dans l'ordre du support :
-    ### Diapo N — <titre de la diapositive>
+    ### <titre de la diapositive> (Slide N)
     ![[<prefixe>_slideNN.png]]                         ← la diapositive entière, jamais découpée
     > [!abstract]- Graphiques et tableaux               ← seulement s'il y en a : description + données
     <texte de la diapositive, mot pour mot : sous-titres, puces, gras>
@@ -907,7 +907,7 @@ def main():
             md += ["#" * niv + " " + intitule, ""]
             niveau_partie = niv
         niveau_diapo = "#" * (niveau_partie + 1 if niveau_partie else (2 if profondeur else 3))
-        md += [f"{niveau_diapo} Diapo {u['page']} — {d['titre'] or '(sans titre)'}", ""]
+        md += [f"{niveau_diapo} {d['titre'] or '(sans titre)'} (Slide {u['page']})", ""]
         if u.get("masquee"):
             md += ["*(Diapositive masquée dans la présentation)*", ""]
         nom = f"{prefixe}_slide{u['page']:02d}.png"

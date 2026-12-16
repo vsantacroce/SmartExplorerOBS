@@ -25,3 +25,7 @@ Chaque contrat est verrouillé par son empreinte dans `verrou.json`. Un contrat 
 2. Verrouiller avec accord.
 3. Adapter les deux côtés dans le même commit.
 4. Un point « à décider » ne se code pas tant qu'il n'est pas décidé.
+
+## Fiche des fonctions
+
+`docs/FONCTIONS.md` liste tout ce que font les deux programmes. Le vérificateur échoue si une action du relais ou une commande du plugin Obsidian n'y est pas citée : la fiche se met à jour dans le même commit que le code.

@@ -351,13 +351,13 @@ test('atlas : contrôles thèmes/extraits, zones de fiche, ajout sûr, anti-doub
   assert.equal(ex.retenus[0].concept, 'Goodwill');          // casse normalisée vers le nom canonique
   assert.equal(ex.rejets.length, 2);
 
-  // Fiche : création, découpe en zones, ajout qui préserve la zone de Vincent octet pour octet.
+  // Fiche : création, découpe en zones, ajout qui préserve la zone de l'utilisateur octet pour octet.
   const fiche = creerFicheConcept('Goodwill', 'Contrôle Stratégique', 'Évaluation d\'entreprise', [], [bandeFormule('Goodwill')], [blocAtlas('definition', 'Définition', 'S04', ex.retenus[0].passage, 'S04', '2026-10-18')]);
   assert.ok(fiche.includes('![[Goodwill (formule)]]') && fiche.indexOf('![[') < fiche.indexOf('# Goodwill'));
   const z = decouperFiche(fiche)!;
   assert.equal(z.titre, '# Goodwill');
   assert.ok(z.sectionAtlas.includes('## ⚡ Atlas') && z.sectionAtlas.includes('source:: [[S04]]'));
-  // Vincent écrit dans sa zone, Atlas ajoute : la zone reste intacte au caractère près.
+  // l'utilisateur écrit dans sa zone, Atlas ajoute : la zone reste intacte au caractère près.
   const avecNotes = fiche.replace('# Goodwill\n', '# Goodwill\nMa remarque à moi.\n');
   const apres = ajouterAFiche(avecNotes, [], [blocAtlas('exemple', 'Exemple', 'S05', 'Ex. : prix 100, actifs nets 80.', 'S05', '2026-10-18')])!;
   assert.ok(apres.includes('Ma remarque à moi.'));
@@ -403,4 +403,88 @@ test('diff : rejouer les opérations reconstruit le texte d\'après ; hunks = se
   assert.ok(h[0].plus[0].ligne.includes('Les provisions'));
   // Sans changement : aucun hunk.
   assert.equal(hunks(diffLignes(avant, avant)).length, 0);
+});
+
+// ───────── Discussion : note entière, passage mis en évidence, réponse à coller ─────────
+import { mettreEnEvidence, messageQuestion, encadrerReponseIA } from '../src/core/recherche';
+test('discussion : passage sélectionné entre ⟪ ⟫ dans la note entière', () => {
+  assert.equal(mettreEnEvidence('Le goodwill est testé.', 3, 11), 'Le ⟪goodwill⟫ est testé.');
+  assert.equal(mettreEnEvidence('Le goodwill est testé.', 11, 3), 'Le ⟪goodwill⟫ est testé.');
+  assert.equal(mettreEnEvidence('abc', 1, 1), 'abc');
+  assert.equal(mettreEnEvidence('abc', -5, 99), '⟪abc⟫');
+  assert.equal(mettreEnEvidence('a ⟪b⟫ c', 0, 1), '⟪a⟫ «b» c');
+});
+test('discussion : message — note entière, sélection, coupe signalée seulement au-delà du plafond', () => {
+  const note = 'Intro.\n' + 'x'.repeat(50000) + '\nLe goodwill est testé chaque année.';
+  const i = note.indexOf('goodwill');
+  const m = messageQuestion('IFRS 3', 'Cours/IFRS 3.md', note, { from: i, to: i + 8 }, 'Que veut dire ce mot ici ?', 600000);
+  assert.ok(m.startsWith('NOTE ACTIVE : IFRS 3 (Cours/IFRS 3.md) — note entière\n---\nIntro.'));
+  assert.ok(m.includes('Le ⟪goodwill⟫ est testé chaque année.\n---') && m.includes('PASSAGE MIS EN ÉVIDENCE (entre ⟪ et ⟫ dans la note) : goodwill'));
+  assert.ok(m.includes('TOUTE la note') && m.endsWith('QUESTION : Que veut dire ce mot ici ?'));
+  const sans = messageQuestion('N', 'N.md', note, null, 'Résume.', 600000);
+  assert.ok(!sans.includes('PASSAGE MIS EN ÉVIDENCE') && !sans.includes('⟪') && sans.includes('chaque année.'));
+  const coupe = messageQuestion('N', 'N.md', note, null, 'Q', 1000);
+  assert.ok(coupe.includes('ATTENTION : note coupée après 1000 caractères') && !coupe.includes('chaque année'));
+});
+test('discussion : réponse copiée = encadré [!ia] daté', () => {
+  assert.equal(encadrerReponseIA('Le goodwill…\n\n- point 1\r\n- point 2\n', '11.12.2026'),
+    "> [!ia] 🤖 Réponse de l'IA · 11.12.2026\n> Le goodwill…\n>\n> - point 1\n> - point 2\n");
+});
+
+import { extraireRemplacement, placeDuPassage } from '../src/core/recherche';
+test('discussion : modification du passage — autorisée dans le message, extraite de la réponse, placée sans deviner', () => {
+  const m = messageQuestion('N', 'N.md', 'Le goodwil est testé.', { from: 3, to: 10 }, 'Corrige ce mot.', 1000, true);
+  assert.ok(m.includes('MODIFICATION AUTORISÉE') && m.includes('<remplacement>'));
+  assert.ok(!messageQuestion('N', 'N.md', 'Le goodwil est testé.', { from: 3, to: 10 }, 'Q', 1000).includes('MODIFICATION AUTORISÉE'));
+  assert.ok(!messageQuestion('N', 'N.md', 'abc', null, 'Q', 1000, true).includes('MODIFICATION AUTORISÉE'));
+  assert.deepEqual(extraireRemplacement('Il manque un l.\n\n<remplacement>\n⟪goodwill⟫\n</remplacement>\n\nVoilà.'), { reponse: 'Il manque un l.\n\nVoilà.', remplacement: 'goodwill' });
+  assert.deepEqual(extraireRemplacement('Rien à changer.'), { reponse: 'Rien à changer.', remplacement: null });
+  assert.deepEqual(extraireRemplacement('<remplacement>  </remplacement>'), { reponse: '', remplacement: null });
+  assert.deepEqual(extraireRemplacement('a <remplacement>sans fin'), { reponse: 'a <remplacement>sans fin', remplacement: null });
+  assert.deepEqual(placeDuPassage('Le goodwil est testé.', 3, 'goodwil'), { from: 3, to: 10 });
+  assert.deepEqual(placeDuPassage('Ajout. Le goodwil est testé.', 3, 'goodwil'), { from: 10, to: 17 });      // texte ajouté avant : retrouvé, unique
+  assert.equal(placeDuPassage('Le goodwill est testé.', 3, 'goodwil '), null);                               // passage modifié
+  assert.equal(placeDuPassage('x goodwil y goodwil', 0, 'goodwil'), null);                                    // deux fois ailleurs : on ne devine pas
+  assert.equal(placeDuPassage('abc', 0, ''), null);
+});
+
+// ───────── bouton flottant : insertion d'un bloc « ✍️ Mes notes » ─────────
+import { insertionMesNotes, TITRE_BLOC } from '../src/core/mesnotes';
+test('mes notes : bloc inséré après la ligne survolée, sans rien couper', () => {
+  const poser = (L: string[], i: number) => { const r = insertionMesNotes(L, i); if (!r) return null; const a = L.slice(0, r.apresLigne + 1).join('\n'), b = L.slice(r.apresLigne + 1).join('\n');
+    const texte = a + r.texte + (b ? '\n' + b : ''); return { texte, curseur: texte.slice(0, a.length + r.curseur) }; };
+  const L = ['---', 'type: document', '---', '', '### Diapo 1', '', 'Texte de la diapo.', 'Suite collée.', '', '> [!info] Notion', '> définition', '', '```', 'code', '```', '$$', 'a^2', '$$', 'Fin.'];
+  const r = poser(L, 6)!;
+  assert.ok(r.texte.includes('Texte de la diapo.\n\n' + TITRE_BLOC + '\n> \n\nSuite collée.'));      // une ligne vide après : la suite ne rejoint pas le bloc
+  assert.ok(r.curseur.endsWith(TITRE_BLOC + '\n> '));
+  assert.ok(poser(L, 7)!.texte.includes('Suite collée.\n\n' + TITRE_BLOC + '\n> \n\n> [!info] Notion'));      // ligne vide après : pas de saut en plus
+  assert.ok(poser(L, 5)!.texte.includes('### Diapo 1\n\n' + TITRE_BLOC + '\n> \n\nTexte de la diapo.'));          // ligne vide survolée
+  assert.ok(poser(L, 9)!.texte.includes('> définition\n\n' + TITRE_BLOC + '\n> \n\n```'));                      // dans un encadré : après lui
+  assert.ok(poser(L, 18)!.texte.endsWith('Fin.\n\n' + TITRE_BLOC + '\n> '));
+  for (const i of [0, 1, 2, 12, 13, 14, 15, 16, 17]) assert.equal(insertionMesNotes(L, i), null);              // en-tête, code, formule
+  assert.equal(poser(L, 99)!.texte, poser(L, 18)!.texte);
+  assert.deepEqual(insertionMesNotes([], 0), { apresLigne: -1, texte: TITRE_BLOC + '\n> ', curseur: TITRE_BLOC.length + 3 });
+  assert.ok(insertionMesNotes(['$$a$$ en ligne', 'x'], 1) !== null);
+});
+
+// ───────── étiquette devant le titre des encadrés (Concept :, Formule :, Point clé :) ─────────
+import { etiquetteEncadre } from '../src/core/etiquettes';
+test('étiquettes : le rôle de l\'encadré devant son titre, sans doublon', () => {
+  assert.deepEqual(etiquetteEncadre('info', 'Transformations'), { prefixe: 'Concept : ', seul: false });
+  assert.deepEqual(etiquetteEncadre('INFO', 'credit-impaired financial asset'), { prefixe: 'Concept : ', seul: false });
+  assert.deepEqual(etiquetteEncadre('success', 'WACC'), { prefixe: 'Formule : ', seul: false });
+  assert.deepEqual(etiquetteEncadre('formule', '[[VAN (formule)]]'), { prefixe: 'Formule : ', seul: false });
+  assert.deepEqual(etiquetteEncadre('danger', 'Proposition 2'), { prefixe: 'Point clé : ', seul: false });
+  for (const [type, titre] of [['info', 'Concept'], ['info', 'Définition'], ['info', 'Squelette — écrivez vos notes'], ['info', 'Thèmes — mis à jour le 11.12'],
+    ['success', 'Formule'], ['success', 'Formules'], ['info', 'Notions'], ['success', 'Formule — diapo 4'], ['danger', 'Point clé'], ['abstract', 'Graphiques et tableaux'], ['mes-notes', '✍️ Mes notes'], ['quote', 'Note manuscrite']] as const)
+    assert.equal(etiquetteEncadre(type, titre), null, `${type} / ${titre}`);
+  assert.deepEqual(etiquetteEncadre('info', 'Conceptualisation'), { prefixe: 'Concept : ', seul: false });     // « concept » doit être un mot entier
+  assert.deepEqual(etiquetteEncadre('info', 'Info'), { prefixe: 'Concept', seul: true });                       // pas de titre : Obsidian affiche le type
+  assert.deepEqual(etiquetteEncadre('success', ''), { prefixe: 'Formule', seul: true });
+});
+
+test('plan : les titres de diapositive sont lus dans les deux écritures', () => {
+  const d = extraireDiapos('## Partie\n### Diapo 1 — AGENDA\n### 10. Le taux (Slide 2)\n### (sans titre) (Slide 3)\n### Diapo 4\n### Un titre (autre)\n');
+  assert.deepEqual(d.map(x => [x.num, x.reste]), [[1, 'AGENDA'], [2, '10. Le taux'], [3, '(sans titre)'], [4, '']]);
+  assert.deepEqual(entreesDepuisTitres(d).numerotees, [{ numero: '10', titre: 'Le taux' }]);
 });

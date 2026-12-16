@@ -71,7 +71,7 @@ Le moteur ne connaît aucune option : `main.ts` (ou le banc) lui injecte la list
     "ui":      { "fichiers": ["src/ui/*"],               "autorise": ["core", "noyau", "ui"] },
     "moteur":  { "fichiers": ["src/moteur.ts"],          "autorise": ["charte", "core", "ia", "noyau", "ui"] },
     "options": { "fichiers": ["src/options/*"],          "autorise": ["charte", "core", "ia", "noyau", "ui"] },
-    "app":     { "fichiers": ["src/main.ts", "src/reglages.ts", "src/index-concepts.ts", "src/telecommande.ts", "src/auto.ts", "src/vue-discussion.ts"], "autorise": ["charte", "core", "ia", "noyau", "ui", "moteur", "options", "app"] }
+    "app":     { "fichiers": ["src/main.ts", "src/reglages.ts", "src/index-concepts.ts", "src/telecommande.ts", "src/auto.ts", "src/vue-discussion.ts", "src/vue-arbre.ts"], "autorise": ["charte", "core", "ia", "noyau", "ui", "moteur", "options", "app"] }
   },
   "interdits_durs": [
     "une option n'importe jamais une autre option (seul src/options/registre.ts importe les options)",
@@ -86,7 +86,7 @@ En clair : supprimer une option = supprimer son fichier dans `src/options/` et s
 
 | Donnée | Où | Qui écrit |
 |---|---|---|
-| Règles, seuils, consignes, schémas | `../skill/charte.yaml` (+ `agents/*.md`), compilés dans `src/generated/` | Vincent ; build |
+| Règles, seuils, consignes, schémas | `../skill/charte.yaml` (+ `agents/*.md`), compilés dans `src/generated/` | l'utilisateur ; build |
 | Réglages + cartes en attente + orphelines | `data.json` du plugin | moteur (debounce) |
 | Journal d'exécution | `logs/<date>_run-<id>.jsonl` du plugin | noyau/journal (rotation) |
 | Clé API | coffre à secrets d'Obsidian | jamais le plugin |

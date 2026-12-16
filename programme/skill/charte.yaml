@@ -15,7 +15,7 @@ nommage:
   cours:
     note: "{cours} - Cours S{nn}.md"               # nn sur 2 chiffres : S02
     dossier: "{cours}"
-    dossier_images: "Attachments - {cours}"     # 2026-10-19 : « Attachments » en tête du nom (demande de Vincent)
+    dossier_images: "Attachments - {cours}"     # 2026-10-19 : « Attachments » en tête du nom (demande de l'utilisateur)
     prefixe: "{sigle}-{deck}"                      # ex. RF-Eval-P2
   document:                                        # étude, article, cas, rapport… sans cours ni plan
     note: "{titre}.md"                             # titre du document (1er titre trouvé), sinon nom du fichier
@@ -29,7 +29,7 @@ livraison:
   ecrit_dans_vault: false        # le programme ne touche jamais au vault
   format: zip
   zip_outil: python_zipfile      # drapeau UTF-8 ; jamais la commande zip
-  contenu_zip: ["{note}", "{dossier_images}/"]   # 2026-10-11 : à la racine du ZIP, sans dossier parent (demande de Vincent)
+  contenu_zip: ["{note}", "{dossier_images}/"]   # 2026-10-11 : à la racine du ZIP, sans dossier parent (demande de l'utilisateur)
   rapport: hors_zip              # livré à part, dans la conversation
 
 yaml:                            # propriétés en tête de la note, selon le mode
@@ -38,13 +38,13 @@ yaml:                            # propriétés en tête de la note, selon le mo
     cours: '"[[{cours} - HUB]]"'
     date: "{date_iso}"           # AAAA-MM-JJ
     semestre: "{semestre}"
-    statut: "à traiter"          # à traiter | traité | révisé
+    status: "à traiter"          # à traiter | traité | révisé
     source: "{nom_fichier_source}"
   document:
     type: document
     titre: '"{titre}"'
     date: "{date_iso}"           # date de conversion
-    statut: "à traiter"
+    status: "à traiter"
     source: "{nom_fichier_source}"
 
 # ─────────────────────────────────────────────────────────────
@@ -382,9 +382,9 @@ agents:
 # S'applique UNIQUEMENT aux supports de cours (PDF/PPTX de slides d'un cours).
 # Papers, recherches, cas, scans : flux normal, rien ne change.
 diaporama:
-  detection: "PPTX ; ou PDF dont toutes les pages sont en paysage (ratio > 1.25) et produit par PowerPoint, Keynote, Impress, Beamer ou Google Slides, ou ≥ 8 pages ; ce que dit Vincent l'emporte"
+  detection: "PPTX ; ou PDF dont toutes les pages sont en paysage (ratio > 1.25) et produit par PowerPoint, Keynote, Impress, Beamer ou Google Slides, ou ≥ 8 pages ; ce que dit l'utilisateur l'emporte"
   format_par_diapo:              # dans cet ordre, pour chaque diapositive, dans l'ordre du support
-    - "titre : « Diapo N — titre de la slide » (titre = plus grande police du quart supérieur)"
+    - "titre : « titre de la slide (Slide N) » — le numéro à la fin (titre = plus grande police du quart supérieur ; sans titre : « (sans titre) (Slide N) »)"
     - "PNG entier de la slide (largeur 1600 px), jamais découpé"
     - "UN SEUL callout replié [!abstract]- Graphiques et tableaux, seulement s'il y a des graphiques ou tableaux : par figure, « Description » (1 à 2 phrases) en haut, puis « Structure » (organigramme / arbre en liste imbriquée, schéma en chaînes A → B), « Tableau » (Markdown exact) ou « Texte » ; plusieurs figures = blocs séparés d'une ligne vide"
     - "texte de la slide recopié mot pour mot : titres, puces (une puce par élément), gras de la source"
@@ -588,7 +588,7 @@ defauts_connus:
     correctif_document: "réassembler avec assemble_slides corrigé"
     correctif_programme: "assemble_slides.py (voir corrige_le)"
   D20_ordre_lecture_diapositive:
-    constate: "2026-10-06 — PwC UNIL Seminar (signalé par Vincent, diapo 24) : texte recopié mais lu ligne par ligne sur des slides en cartes / étapes / colonnes : chiffres des cercles isolés, sous-titre d'une carte placé dans la carte suivante, « STEP N » séparé de son texte ; libellés de flèches côte à côte réunis par PyMuPDF dans un seul bloc, en ordre inversé (diapo 33)"
+    constate: "2026-10-06 — PwC UNIL Seminar (signalé par l'utilisateur, diapo 24) : texte recopié mais lu ligne par ligne sur des slides en cartes / étapes / colonnes : chiffres des cercles isolés, sous-titre d'une carte placé dans la carte suivante, « STEP N » séparé de son texte ; libellés de flèches côte à côte réunis par PyMuPDF dans un seul bloc, en ordre inversé (diapo 33)"
     statut: corrige
     corrige_le: "2026-10-06 — assemble_slides : Agent Diapo (consigne agents/diapo.md, schéma agents › agent_diapo) sur les slides à mise en page non linéaire, structure par identifiants de blocs (titre, sous_titre, paragraphe, liste, grille → tableau Markdown, retirer ≤ 3 caractères) ; garde-fous : chaque bloc une fois, mêmes mots que les blocs, sinon ordre du script ; separer_colonnes : lignes côte à côte d'un bloc PyMuPDF séparées (puce seule rattachée à son texte) ; sous-points d'une liste imbriqués, puces gardées dans les cellules ; testé sur PwC (35 slides structurées, 0 rejetée, 18 chiffres de cercle retirés et journalisés)"
     detecteur: non
@@ -732,7 +732,7 @@ defauts_connus:
     correctif_programme: "SKILL.md étape 1 (réinstaller à chaque conversion)"
 
   D37_phrase_coupee_par_le_retour_a_la_ligne:
-    constate: "2026-11-10 — trois supports « Théorie » (Transformation, Transfert de patrimoine, Fondation). La diapositive imprime une phrase sur deux lignes ; l'Agent Images recopie le retour à la ligne dans sa transcription, et l'assemblage en fait une puce tronquée (« …sans que les règles de formes propres au ») suivie d'un fragment orphelin posé en paragraphe (« transfert individuel de chacun de ces éléments patrimoniaux ne doivent être respectées. »). Le texte reste complet mais la lecture est cassée et la puce ne porte plus sa fin. Six occurrences au total : une dans Transfert de patrimoine signalée par Vincent, cinq autres trouvées seulement après l'écriture du détecteur (dont quatre dans Fondation, jamais signalées)"
+    constate: "2026-11-10 — trois supports « Théorie » (Transformation, Transfert de patrimoine, Fondation). La diapositive imprime une phrase sur deux lignes ; l'Agent Images recopie le retour à la ligne dans sa transcription, et l'assemblage en fait une puce tronquée (« …sans que les règles de formes propres au ») suivie d'un fragment orphelin posé en paragraphe (« transfert individuel de chacun de ces éléments patrimoniaux ne doivent être respectées. »). Le texte reste complet mais la lecture est cassée et la puce ne porte plus sa fin. Six occurrences au total : une dans Transfert de patrimoine signalée par l'utilisateur, cinq autres trouvées seulement après l'écriture du détecteur (dont quatre dans Fondation, jamais signalées)"
     statut: corrige
     corrige_le: "2026-11-10 — consigne Agent Images règle 4 : la transcription suit les phrases, pas la mise en page ; un retour à la ligne de la source au milieu d'une phrase n'est pas recopié, seul un vrai changement de puce ou de paragraphe en produit un. Détecteur ajouté à controle.py (detecter_phrase_coupee, motif D37_phrase_coupee) : ligne de prose finissant sans ponctuation forte suivie, après une ligne vide, d'une ligne commençant par une minuscule ou une conjonction, hors entête YAML, tableaux et callouts. Vérifié sur les trois notes : 6 alertes avant recollage, 0 après, aucune fausse alerte sur l'entête ni sur les tableaux"
     signature: "puce ou ligne de texte finissant sans point, suivie d'une ligne vide puis d'une ligne qui commence par une minuscule ou par « et / ou / que / qui / dont » (détecteur : controle.py, motif D37_phrase_coupee)"

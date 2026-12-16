@@ -1,10 +1,14 @@
 {
   "nom": "relais",
-  "version": 1,
-  "entre": ["extension", "relais"],
+  "version": 2,
+  "entre": [
+    "extension",
+    "relais"
+  ],
   "canal": "messagerie native de Brave (chrome.runtime.sendNativeMessage), message JSON avec un champ « action »",
   "actions": [
     "cartographier",
+    "changer_nature",
     "concepts_decider",
     "dossier_fichiers",
     "ecarter",

@@ -9,6 +9,8 @@ import { Moteur, Reglages, reglagesParDefaut, CarteStockee, optionActive } from 
 import { compterMots } from './core/normalise';
 import { Source, analyserPlan, comparer, construirePlan, entreesDepuisListe, entreesDepuisTitres, extraireDiapos, nomFichierPlan, scannerCouverture, serialiserPlan } from './core/plan';
 import { assemblerSynthese, controlerSynthese } from './core/synthese';
+import { choisirNotes, controlerGuide, modeleRegles, poserGuide, rendreGuide, sansGuide, type GuideIA } from './core/guide';
+import { sansDate, sectionsDepuisNote, tagNature } from './core/arbre';
 import { Extrait, Theme, ajouterAFiche, bandeFormule, blocAtlas, blocsExistants, contenuHub, controlerExtraits, controlerThemes, creerFicheConcept, creerFicheTheme, ficheFormuleAtlas, latexDe } from './core/atlas';
 import { nomFiche } from './core/formules';
 import { proteger } from './core/protection';
@@ -24,6 +26,10 @@ import { Journal, SupportJournal } from './noyau/journal';
 import { Telecommande } from './telecommande';
 import { PasseAuto } from './auto';
 import { VUE_DISCUSSION, VueDiscussion } from './vue-discussion';
+import { VUE_ARBRE, VueArbre } from './vue-arbre';
+import { boutonMesNotes } from './ui/bouton-mes-notes';
+import { etiquetteEncadre } from './core/etiquettes';
+import { ENCADRE_MES_NOTES, blocMesNotes } from './options/corriger';
 import type { Run } from './noyau/journal';
 import { CHARTE } from './charte';
 import { TAbstractFile, TFile, TFolder } from 'obsidian';
@@ -60,6 +66,7 @@ export default class RelectureIA extends Plugin {
       journal: { ...def.journal, ...(d.reglages?.journal ?? {}) },
       telecommande: { ...def.telecommande, ...(d.reglages?.telecommande ?? {}), active: false },   // l'interrupteur ne survit jamais à un redémarrage
       auto: { ...def.auto, ...(d.reglages?.auto ?? {}), options: { ...def.auto.options, ...(d.reglages?.auto?.options ?? {}) } },
+      affichage: { ...def.affichage, ...(d.reglages?.affichage ?? {}) },
     };
     // Migration des profils de résumé (charte v8). On ne remplace que si les profils enregistrés
     // sont EXACTEMENT d'anciens défauts jamais modifiés — sinon on ne touche à rien.
@@ -145,7 +152,7 @@ export default class RelectureIA extends Plugin {
 
     const champ = champCartes(this.moteur);
     enregistrerChamp(champ);
-    this.registerEditorExtension([champ, pastille((view, ancre, evt) => this.menu(view, evt)), this.passeAuto.extension()]);
+    this.registerEditorExtension([champ, pastille((view, ancre, evt) => this.menu(view, evt)), this.passeAuto.extension(), boutonMesNotes()]);
 
     const surVue = (f: (v: EditorView) => void) => (checking: boolean) => {
       const v = this.vueActive(); if (!v) return false; if (!checking) f(v); return true;
@@ -155,7 +162,7 @@ export default class RelectureIA extends Plugin {
       this.addCommand({ id: cmd.id, name: cmd.nom, checkCallback: (checking: boolean) => {
         if (!optionActive(this.reglages, option.id)) return false;
         const v = this.vueActive(); if (!v) return false;
-        if (!checking) this.moteur.lancer(v, option.id, cmd.params ?? {});
+        if (!checking) this.lancerOption(v, option.id, cmd.params ?? {});
         return true;
       } });
     }
@@ -164,7 +171,7 @@ export default class RelectureIA extends Plugin {
     this.registerEvent(this.app.workspace.on('editor-menu', (menu, _editor, info) => {
       const chemin = info.file?.path; if (!chemin) return;
       const n = this.moteur.store[chemin]?.length ?? 0; if (!n) return;
-      menu.addItem(i => i.setTitle(`MagnaTabula : retirer ${n > 1 ? `les ${n} cartes` : 'la carte'} en attente`).setIcon('x')
+      menu.addItem(i => i.setTitle(`SmartExplorerOBS : retirer ${n > 1 ? `les ${n} cartes` : 'la carte'} en attente`).setIcon('x')
         .onClick(() => { for (const v of this.vuesDe(chemin)) this.moteur.fermerTout(v); }));
     }));
     this.registerEvent(this.app.workspace.on('file-menu', (menu, fichier) => this.menuExplorateur(menu, [fichier])));
@@ -181,7 +188,57 @@ export default class RelectureIA extends Plugin {
       modeles: () => this.modelesDisponibles,
       chargerModeles: async () => (this.modelesDisponibles = await listerModeles(this.ia)),
     }));
-    this.addRibbonIcon('messages-square', 'MagnaTabula — Discussion', () => this.ouvrirDiscussion());
+    this.addRibbonIcon('messages-square', 'SmartExplorerOBS — Discussion', () => this.ouvrirDiscussion());
+    // Panneau Arbre du cours : les notes d'un cours en arbre, vue Moodle ou vue Cours ; ranger = propriétés de la note.
+    // Bloc « ✍️ Mes notes » : un bouton dans le bloc (et une commande) envoie tout son contenu à la correction d'orthographe.
+    this.addCommand({ id: 'corriger-mes-notes', name: 'Corriger l\'orthographe de mon bloc « Mes notes » (curseur dans le bloc)', checkCallback: (checking: boolean) => {
+      const v = this.cmDe(this.app.workspace.getActiveViewOfType(MarkdownView));
+      if (!v || !optionActive(this.reglages, 'correction')) return false;
+      if (!checking) this.corrigerMesNotes(v, v.state.selection.main.head);
+      return true;
+    } });
+    this.registerMarkdownPostProcessor((el) => {
+      // Étiquette devant le titre des encadrés de leçon (Concept :, Formule :, Point clé :) : affichage seulement.
+      if (this.reglages.affichage.etiquettes) {
+        const encadres = el.matches?.('.callout[data-callout]') ? [el] : Array.from(el.querySelectorAll<HTMLElement>('.callout[data-callout]'));
+        for (const e of encadres) {
+          const int = e.querySelector<HTMLElement>(':scope > .callout-title > .callout-title-inner');
+          if (!int || int.querySelector('.mt-etiquette')) continue;
+          const et = etiquetteEncadre(e.dataset.callout ?? '', int.textContent ?? '');
+          if (!et) continue;
+          if (et.seul) int.empty();
+          int.prepend(createSpan({ cls: 'mt-etiquette', text: et.prefixe }));
+        }
+      }
+      const blocs = el.matches?.(`.callout[data-callout="${ENCADRE_MES_NOTES}"]`) ? [el] : Array.from(el.querySelectorAll<HTMLElement>(`.callout[data-callout="${ENCADRE_MES_NOTES}"]`));
+      for (const bloc of blocs) {
+        const titre = bloc.querySelector<HTMLElement>('.callout-title');
+        if (!titre || titre.querySelector('.mt-mes-notes-corriger')) continue;
+        const b = titre.createEl('button', { cls: 'mt-mes-notes-corriger', text: 'Corriger l\'orthographe', attr: { title: 'Corrige l\'orthographe de tout ce bloc, sans toucher au fond' } });
+        b.addEventListener('click', ev => {
+          ev.preventDefault(); ev.stopPropagation();
+          const v = this.cmDe(this.app.workspace.getActiveViewOfType(MarkdownView));
+          if (!v || !v.dom.contains(bloc)) { new Notice('SmartExplorerOBS : passez la note en mode édition pour corriger ce bloc.'); return; }
+          let pos: number;
+          try { pos = v.posAtDOM(bloc); } catch { new Notice('SmartExplorerOBS : bloc introuvable dans l\'éditeur.'); return; }
+          this.corrigerMesNotes(v, pos);
+        });
+      }
+    });
+    // Guide de résolution d'un exercice : lit l'exercice, les notes de cours et le document de règles du cours.
+    this.addCommand({ id: 'guide-exercice', name: 'Guide de résolution — créer / mettre à jour (note d\'exercice ouverte)', callback: () => { const f = this.app.workspace.getActiveFile(); if (f) void this.guide(f); } });
+    this.addCommand({ id: 'regles-cours', name: 'Règles du cours — créer / ouvrir le document de règles', callback: () => { const f = this.app.workspace.getActiveFile(); if (f) void this.reglesCours(f, true); } });
+    this.registerEvent(this.app.workspace.on('file-menu', (menu, fichier) => {
+      if (fichier instanceof TFile && fichier.extension === 'md')
+        menu.addItem(i => i.setTitle('SmartExplorerOBS : Guide de résolution de l\'exercice').setIcon('route').onClick(() => void this.guide(fichier)));
+    }));
+    const fichierArbre = `${this.manifest.dir}/arbre.json`;      // noms de branches et thèmes par cours, jamais dans les notes
+    this.registerView(VUE_ARBRE, leaf => new VueArbre(leaf, {
+      charger: async () => { try { return (await ad().exists(fichierArbre)) ? JSON.parse(await ad().read(fichierArbre)) : {}; } catch { return {}; } },
+      sauver: async r => { await ad().write(fichierArbre, JSON.stringify(r, null, 2)); },
+    }));
+    this.addRibbonIcon('list-tree', 'SmartExplorerOBS — Arbre du cours', () => this.ouvrirArbre());
+    this.addCommand({ id: 'arbre-cours', name: 'Arbre du cours — ouvrir le panneau', callback: () => this.ouvrirArbre() });
     this.addCommand({ id: 'discussion', name: 'Discussion — ouvrir le panneau', callback: () => this.ouvrirDiscussion() });
 
     this.addCommand({ id: 'fermer-cartes', name: 'Fermer toutes les cartes de la note', checkCallback: surVue(v => this.moteur.fermerTout(v)) });
@@ -215,6 +272,14 @@ export default class RelectureIA extends Plugin {
     const restaurer = () => { for (const leaf of this.app.workspace.getLeavesOfType('markdown')) { const cm = this.cmDe(leaf.view as MarkdownView); if (cm) this.moteur.restaurer(cm); } };
     this.app.workspace.onLayoutReady(restaurer);
     this.registerEvent(this.app.workspace.on('file-open', () => setTimeout(restaurer, 50)));
+    // Propriétés repliées à l'ouverture d'une note (réglage Affichage) ; un clic sur « Propriétés » les rouvre.
+    const replierProprietes = () => {
+      if (!this.reglages.affichage.proprietesRepliees) return;
+      const me = (this.app.workspace.getActiveViewOfType(MarkdownView) as any)?.metadataEditor;
+      if (me && me.collapsed === false && typeof me.setCollapse === 'function') me.setCollapse(true, false);
+    };
+    this.registerEvent(this.app.workspace.on('file-open', () => window.setTimeout(replierProprietes, 120)));
+    this.app.workspace.onLayoutReady(() => window.setTimeout(replierProprietes, 300));
     this.registerEvent(this.app.vault.on('rename', (f, ancien) => {
       if (this.moteur.store[ancien]) { this.moteur.store[f.path] = this.moteur.store[ancien].map(c => ({ ...c, chemin: f.path })); delete this.moteur.store[ancien]; this.sauverPlusTard(); }
     }));
@@ -230,6 +295,26 @@ export default class RelectureIA extends Plugin {
   private cmDe(v: MarkdownView | null): EditorView | null {
     return ((v?.editor as any)?.cm as EditorView) ?? null;
   }
+  /** Ouvre (ou révèle) le panneau Arbre du cours dans la barre latérale gauche. */
+  private async ouvrirArbre() {
+    const existante = this.app.workspace.getLeavesOfType(VUE_ARBRE)[0];
+    const leaf = existante ?? this.app.workspace.getLeftLeaf(false);
+    if (!leaf) return;
+    if (!existante) await leaf.setViewState({ type: VUE_ARBRE, active: true });
+    this.app.workspace.revealLeaf(leaf);
+  }
+  /** Lance une option depuis la pastille ou la palette. « Prompt libre » ne réécrit plus le texte : la question part
+   *  dans la Discussion, avec toute la note et la sélection mise en évidence, et la réponse s'y affiche. */
+  private lancerOption(view: EditorView, id: string, params: Record<string, unknown>) {
+    if (id !== 'prompt_libre') { void this.moteur.lancer(view, id as any, params as any); return; }
+    new ModalTexte(this.app, 'Question sur la sélection', 'Ta question — toute la note est envoyée, la sélection est mise en évidence', async q => {
+      if (!q) return;
+      await this.ouvrirDiscussion();
+      const vue = this.app.workspace.getLeavesOfType(VUE_DISCUSSION)[0]?.view;
+      if (vue instanceof VueDiscussion) await vue.demander(q);
+    }).open();
+  }
+
   /** Ouvre (ou révèle) le panneau Discussion dans la barre latérale droite. */
   private async ouvrirDiscussion() {
     const existante = this.app.workspace.getLeavesOfType(VUE_DISCUSSION)[0];
@@ -264,19 +349,19 @@ export default class RelectureIA extends Plugin {
   private menuExplorateur(menu: Menu, fichiers: TAbstractFile[]) {
     const notes = this.notesDe(fichiers);
     if (!notes.length) return;
-    // Plans, portée cours : clic sur un dossier, ou sur un fichier plan MagnaTabula (→ son dossier).
+    // Plans, portée cours : clic sur un dossier, ou sur un fichier plan SmartExplorerOBS (→ son dossier).
     const estNotrePlan = (f: TAbstractFile) => f instanceof TFile && this.app.metadataCache.getFileCache(f)?.frontmatter?.genere_par === 'magna-tabula';
     const dossierCours = (fichiers.find(f => f instanceof TFolder) as TFolder | undefined)
       ?? (fichiers.find(estNotrePlan) as TFile | undefined)?.parent ?? null;
-    // Atlas : entrée au même niveau que MagnaTabula dans le menu (choix de Vincent, 18.10), pas dans le sous-menu.
+    // Atlas : entrée au même niveau que SmartExplorerOBS dans le menu (choix de l'utilisateur, 18.10), pas dans le sous-menu.
     if (dossierCours)
       menu.addItem(i => i.setTitle('Atlas — construire / densifier le second cerveau').setIcon('brain').onClick(() => this.atlasCours(dossierCours)));
     menu.addItem(item => {
-      item.setTitle('MagnaTabula').setIcon('sparkles');
+      item.setTitle('SmartExplorerOBS').setIcon('sparkles');
       // setSubmenu existe depuis Obsidian 1.1 mais n'est pas dans les typings publics ; repli en liste plate sinon.
       const sous: Menu | null = (item as any).setSubmenu?.() ?? null;
       const cible = sous ?? menu;
-      const prefixe = sous ? '' : 'MagnaTabula : ';
+      const prefixe = sous ? '' : 'SmartExplorerOBS : ';
       // Les deux entrées Plan sont collées, dans l'ordre d'usage : d'abord le fichier plan du cours, ensuite la mise en correspondance des notes.
       if (dossierCours && optionActive(this.reglages, 'plans'))
         cible.addItem(i => i.setTitle(prefixe + 'Plan du cours — créer / mettre à jour le fichier _Tabula (à faire d\'abord)').setIcon('list-tree').onClick(() => this.planCours(dossierCours)));
@@ -299,7 +384,7 @@ export default class RelectureIA extends Plugin {
 
   // ───────── option Plans, portée cours : création puis mise à jour du fichier plan ─────────
 
-  /** Fichier plan MagnaTabula du cours d'une note : celui dont le dossier est l'ancêtre le plus proche de la note. */
+  /** Fichier plan SmartExplorerOBS du cours d'une note : celui dont le dossier est l'ancêtre le plus proche de la note. */
   private async fichierPlanDe(cheminNote: string): Promise<{ chemin: string; contenu: string } | null> {
     let meilleur: TFile | null = null; let prof = -1;
     for (const f of this.app.vault.getMarkdownFiles()) {
@@ -337,7 +422,7 @@ export default class RelectureIA extends Plugin {
       const plan = construirePlan(dossier.name, sources, auj);
       scannerCouverture(plan, contenus);
       run.noter('info', 'plans', 'proposition_creation', { entrees: plan.entrees.length, notes: contenus.length });
-      if (!plan.entrees.length) { new Notice(`MagnaTabula : aucune entrée de plan détectée dans « ${dossier.name} ».`); run.finir({ statut: 'aucune' }); return; }
+      if (!plan.entrees.length) { new Notice(`SmartExplorerOBS : aucune entrée de plan détectée dans « ${dossier.name} ».`); run.finir({ statut: 'aucune' }); return; }
       const lignes = plan.entrees.map(e => `${e.id} · ${e.numero ? e.numero + '. ' : ''}${e.titre}${e.etat === 'provisoire' ? '  (provisoire)' : ''}`);
       const ok = await new Promise<boolean>(res => new ModalConfirme(this.app,
         `Créer le fichier plan de « ${dossier.name} » ?`, lignes,
@@ -351,7 +436,7 @@ export default class RelectureIA extends Plugin {
       new Notice(`Fichier plan créé : ${chemin}`, 8000);
     } else {
       const plan = analyserPlan(await this.app.vault.cachedRead(notrePlan));
-      if (!plan) { new Notice(`MagnaTabula : fichier plan illisible — ${notrePlan.path}`); run.finir({ statut: 'echec' }); return; }
+      if (!plan) { new Notice(`SmartExplorerOBS : fichier plan illisible — ${notrePlan.path}`); run.finir({ statut: 'echec' }); return; }
       const chg = comparer(plan, detectees, auj);
       scannerCouverture(plan, contenus);
       const mappees = plan.entrees.filter(e => e.etat === 'mappé').length;
@@ -388,7 +473,7 @@ export default class RelectureIA extends Plugin {
       const mots = compterMots(await this.app.vault.cachedRead(n));
       if (mots) plan.push({ note: n, mots }); else sautees++;
     }
-    if (!plan.length) { new Notice('MagnaTabula : rien à traiter (notes vides ou cartes déjà en attente).'); return; }
+    if (!plan.length) { new Notice('SmartExplorerOBS : rien à traiter (notes vides ou cartes déjà en attente).'); return; }
     const titreEntree = option.menu(this.reglages).find(e => (e.params as any)?.profil?.nom === params.profil?.nom)?.titre ?? option.titre;
     if (plan.length > 1) {
       const blocs = plan.reduce((s, p) => s + Math.max(1, Math.ceil(p.mots / this.reglages.tailleMax)), 0);
@@ -400,13 +485,13 @@ export default class RelectureIA extends Plugin {
 
   private async executerLot(action: Carte['action'], plan: { note: TFile }[], opts: { profil?: ProfilResume; consigne?: string }, sautees: number) {
     const lot = `lot-${Date.now().toString(36)}`;
-    if (plan.length > 1) new Notice(`MagnaTabula — lot lancé : ${plan.length} notes.`);
+    if (plan.length > 1) new Notice(`SmartExplorerOBS — lot lancé : ${plan.length} notes.`);
     let faites = 0; const refus: string[] = [];
     for (const { note } of plan) {
       const r = await this.moteur.lancerSurTexte(note.path, await this.app.vault.cachedRead(note), action, { ...opts, lot });
       if (r.ok) faites++; else refus.push(`${note.basename} : ${r.refus}`);
     }
-    let msg = plan.length > 1 ? `MagnaTabula — lot terminé : ${faites}/${plan.length} notes traitées.` : (faites ? 'MagnaTabula : cartes prêtes — ouvre la note pour valider.' : '');
+    let msg = plan.length > 1 ? `SmartExplorerOBS — lot terminé : ${faites}/${plan.length} notes traitées.` : (faites ? 'SmartExplorerOBS : cartes prêtes — ouvre la note pour valider.' : '');
     if (sautees) msg += ` ${sautees} sautée(s) (cartes en attente ou note vide).`;
     if (refus.length) msg += ` Refus — ${refus.slice(0, 3).join(' ; ')}${refus.length > 3 ? '…' : ''}`;
     if (msg) new Notice(msg, 10000);
@@ -453,7 +538,7 @@ export default class RelectureIA extends Plugin {
       if (!okApercu) { run.finir({ statut: 'annule' }); return; }
       // 3. Cartographe : thèmes dérivés des plans et des titres uniquement, contrôlés puis validés.
       const ia: ContexteIA = { ...this.ia, noter: run.noter };
-      const titresNotes = notes.flatMap(n => [...n.contenu.matchAll(/^#{1,3} (?!Diapo \d)([^\n]{3,80})$/gm)].map(m => m[1].trim())).slice(0, 150);
+      const titresNotes = notes.flatMap(n => [...n.contenu.matchAll(/^#{1,3} (?!Diapo \d)([^\n]{3,80})$/gm)].map(m => m[1].trim()).filter(t => !/\(Slide \d+\)$/.test(t))).slice(0, 150);
       const sourcesValides = [...(plan?.entrees.map(e => e.titre) ?? []), ...titresNotes, ...notes.map(n => n.fichier.basename)];
       const rc = await appelerAgent<{ themes: Theme[] }>(ia, 'cartographe',
         `THÈMES EXISTANTS DE L'ATLAS :\n${themesExistants.join('\n') || '—'}\n\nPLANS ET TITRES DU COURS :\n${[...(plan?.entrees.map(e => `${e.numero}. ${e.titre}`) ?? []), ...titresNotes].join('\n')}\n\nCONCEPTS DU COURS ([[ ]] relevés) :\n${[...concepts].join('\n') || '—'}`,
@@ -535,7 +620,7 @@ export default class RelectureIA extends Plugin {
         props.map(p => ({ titre: `${p.fichier ? 'Compléter' : 'Créer'} [[${p.nom}]] · thème ${p.theme}${p.bandes.length ? ' · + formule intégrée' : ''}`, nom: p.nom, blocs: p.blocs.map(b => ({ cle: b.cle, label: b.label })) })),
         rejets, res).open());
       if (!choix) { run.noter('info', 'atlas', 'validation_refusee', {}); run.finir({ statut: 'annule' }); return; }
-      // 7. Écriture : dossiers, fiches formule, fiches concept (zone de Vincent contrôlée), thèmes, HUB, état.
+      // 7. Écriture : dossiers, fiches formule, fiches concept (zone de l'utilisateur contrôlée), thèmes, HUB, état.
       for (const d of [A.racine, A.themes, A.concepts]) if (!this.app.vault.getAbstractFileByPath(d)) await this.app.vault.createFolder(d).catch(() => {});
       let crees = 0, completees = 0, surs = 0;
       for (const p of props) {
@@ -575,12 +660,113 @@ export default class RelectureIA extends Plugin {
   }
 
   // ───────── option Synthèse : note « Synthèse - <note> » créée à côté du cours, validée avant écriture ─────────
+  /** Envoie tout le contenu du bloc « Mes notes » situé à `pos` à l'option Corriger, en une seule carte. */
+  private corrigerMesNotes(v: EditorView, pos: number) {
+    const doc = v.state.doc, n = doc.lineAt(Math.min(Math.max(pos, 0), doc.length)).number;
+    const lignes: string[] = []; for (let i = 1; i <= doc.lines; i++) lignes.push(doc.line(i).text);
+    // La position d'un bloc rendu est celle de son titre : on cherche depuis la ligne trouvée, puis depuis la suivante.
+    const b = blocMesNotes(lignes, n - 1) ?? blocMesNotes(lignes, n);
+    if (!b) { new Notice('SmartExplorerOBS : pas de texte à corriger dans ce bloc « Mes notes ».'); return; }
+    void this.moteur.lancer(v, 'correction', { plage: { from: doc.line(b.debut + 1).from, to: doc.line(b.fin + 1).to }, unBloc: true });
+  }
+
+  /** Cours d'une note : sa propriété « cours », sinon le dossier de premier niveau où elle se trouve. */
+  private coursDe(f: TFile): string | null {
+    const v = this.app.metadataCache.getFileCache(f)?.frontmatter?.cours;
+    const t = typeof v === 'string' ? v.trim().replace(/^\[\[|\]\]$/g, '').split('|')[0].replace(/ - HUB$/, '').trim() : '';
+    return t || (f.path.includes('/') ? f.path.split('/')[0] : null);
+  }
+
+  /** Document de règles du cours d'une note : la note à la racine du dossier du cours dont le nom commence par « Règles ».
+   *  creer = true : le crée depuis le modèle s'il n'existe pas, et l'ouvre. */
+  private async reglesCours(note: TFile, creer: boolean): Promise<TFile | null> {
+    const cours = this.coursDe(note);
+    if (!cours) { if (creer) new Notice('SmartExplorerOBS : cette note n\'appartient à aucun cours.'); return null; }
+    const prefixe = cle(String(CHARTE.guide?.prefixe_regles ?? 'Règles'));
+    const dossier = this.app.vault.getAbstractFileByPath(cours);
+    let regles = dossier instanceof TFolder
+      ? (dossier.children.find(c => c instanceof TFile && c.extension === 'md' && cle(c.basename).startsWith(prefixe)) as TFile | undefined) ?? null : null;
+    if (!regles && creer) {
+      if (!(dossier instanceof TFolder)) { new Notice(`SmartExplorerOBS : pas de dossier « ${cours} » à la racine du coffre.`); return null; }
+      regles = await this.app.vault.create(`${cours}/Règles — ${cours}.md`, modeleRegles(cours));
+    }
+    if (regles && creer) await this.app.workspace.getLeaf(false).openFile(regles);
+    return regles;
+  }
+
+  /** Guide de résolution : un appel à l'agent guide, contrôle des sources, aperçu, puis pose en bas de la note d'exercice. */
+  private async guide(note: TFile) {
+    const C = CHARTE.guide ?? {};
+    const run = this.journal.demarrer('guide', { note: note.path });
+    try {
+      const cours = this.coursDe(note);
+      if (!cours) { new Notice('SmartExplorerOBS : cette note n\'appartient à aucun cours (propriété « cours » ou dossier du cours).'); run.finir({ statut: 'refus' }); return; }
+      const exercice = sansGuide(await this.app.vault.cachedRead(note));
+      if (exercice.length > (C.max_caracteres_exercice ?? 60000)) { new Notice('SmartExplorerOBS : note d\'exercice trop longue pour un guide en un morceau.'); run.finir({ statut: 'refus' }); return; }
+      const props = (f: TFile) => (this.app.metadataCache.getFileCache(f)?.frontmatter ?? {}) as Record<string, unknown>;
+      const texteProp = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+      // Notes du cours : les notes « cours » ; si aucune n'est taguée, toutes sauf exercices, squelettes et notes générées.
+      const duCours = this.app.vault.getMarkdownFiles().filter(f => f.path !== note.path && this.coursDe(f) === cours
+        && !['carte-moodle', 'plan-cours', 'regles-cours', 'synthese', 'plan'].includes(String(props(f).type)));
+      let sources = duCours.filter(f => tagNature(props(f).nature) === 'cours');
+      if (!sources.length) sources = duCours.filter(f => !['exercice', 'squelette', 'quiz'].includes(String(tagNature(props(f).nature))));
+      // Chapitres : parties de « Plan — <cours> », sinon sections de « Moodle — <cours> » sans leur date.
+      const generee = (type: string) => this.app.vault.getMarkdownFiles().find(f => props(f).type === type && this.coursDe(f) === cours) ?? null;
+      const noteStructure = generee('plan-cours') ?? generee('carte-moodle');
+      const titres = noteStructure ? (this.app.metadataCache.getFileCache(noteStructure)?.headings ?? []).map(h => ({ titre: h.heading, niveau: h.level, ligne: h.position.start.line })) : [];
+      const chapitres = [...new Set(sectionsDepuisNote(titres, []).map(x => sansDate(x.titre)))];
+      const regles = await this.reglesCours(note, false);
+      const texteRegles = regles ? (await this.app.vault.cachedRead(regles)).slice(0, C.max_caracteres_regles ?? 20000) : '';
+      const lues = await Promise.all(sources.map(async f => ({ nom: f.basename, texte: await this.app.vault.cachedRead(f), theme: texteProp(props(f).theme) })));
+      const { envoyees, ecartees } = choisirNotes(lues, texteProp(props(note).theme) ?? texteProp(props(note).chapitre), C.max_caracteres_cours ?? 150000);
+      if (!envoyees.length) { new Notice(`SmartExplorerOBS : aucune note de cours trouvée pour « ${cours} » — le guide a besoin des cours.`, 10000); run.finir({ statut: 'refus' }); return; }
+      new Notice(`Guide de « ${note.basename} » en cours… (${envoyees.length} note${envoyees.length > 1 ? 's' : ''} de cours lue${envoyees.length > 1 ? 's' : ''})`, 8000);
+      const message = [`COURS : ${cours}`, '', 'CHAPITRES :', chapitres.length ? chapitres.map(c => '- ' + c).join('\n') : '(aucun)', '',
+        'RÈGLES DU COURS :', texteRegles.trim() || '(aucune règle écrite)', '', 'NOTES DE COURS :',
+        ...envoyees.map(n => `=== ${n.nom} ===\n${n.texte}\n=== fin de ${n.nom} ===`), '', `EXERCICE : ${note.basename}`, exercice].join('\n');
+      const ia: ContexteIA = { ...this.ia, noter: run.noter };
+      const noms = envoyees.map(n => n.nom);
+      const r = await appelerAgent<GuideIA>(ia, 'guide', message, x => controlerGuide(x, noms, chapitres), 1);
+      const ecart = controlerGuide(r.res, noms, chapitres);
+      if (ecart && /source/.test(ecart.motif)) {      // source inventée malgré la relance : on la retire plutôt que de poser un lien faux
+        const connues = new Set(noms.map(cle));
+        const nettoyer = (e: GuideIA['exercices'][number]['etapes'][number]) => { if (e.source.trim() && !connues.has(cle(e.source.split('›')[0]))) e.source = ''; (e.sous_etapes ?? []).forEach(nettoyer); };
+        r.res.exercices.forEach(x => x.etapes.forEach(nettoyer));
+      }
+      if (r.res.chapitre.trim() && !chapitres.some(c => cle(c) === cle(r.res.chapitre))) r.res.chapitre = '';
+      const date = new Date().toLocaleDateString('fr-CH', { day: '2-digit', month: '2-digit', year: 'numeric' });
+      const bloc = rendreGuide(r.res, noms, date);
+      run.noter('info', 'guide', 'proposition', { notes_cours: noms.length, ecartees: ecartees.length, regles: !!regles, etapes: r.res.exercices.reduce((t, x) => t + x.etapes.length, 0), essais: r.essais });
+      const apercu = [
+        `Cours lus : ${noms.join(', ')}` + (ecartees.length ? ` — non lus faute de place : ${ecartees.join(', ')}` : ''),
+        regles ? `Règles lues : ${regles.basename}` : 'Aucun document de règles pour ce cours (commande « Règles du cours — créer »).',
+        ...(ecart ? [`⚠ Écart corrigé : ${ecart.motif}`] : []),
+        '────────────────────────', bloc,
+      ];
+      const ok = await new Promise<boolean>(res => new ModalConfirme(this.app, `Poser le guide dans « ${note.basename} » ?`, apercu,
+        'Le guide est posé en bas de la note, entre deux marques ; l\'énoncé n\'est pas touché. L\'en-tête reçoit demande, domaine, chapitre et le tag exercice.',
+        'Poser le guide', res).open());
+      if (!ok) { run.noter('info', 'guide', 'refuse', {}); run.finir({ statut: 'annule' }); return; }
+      await this.app.vault.process(note, actuel => poserGuide(actuel, bloc));
+      await this.app.fileManager.processFrontMatter(note, fm => {
+        fm.nature = 'exercice'; fm.demande = r.res.demande.replace(/\s+/g, ' ').trim();
+        if (r.res.domaine.trim()) fm.domaine = r.res.domaine.trim();
+        if (r.res.chapitre.trim()) { fm.chapitre = r.res.chapitre.trim(); if (!fm.theme) fm.theme = r.res.chapitre.trim(); }
+      });
+      run.noter('info', 'guide', 'pose', {}); run.finir({ statut: 'ok' });
+      new Notice('Guide de résolution posé en bas de la note.', 6000);
+    } catch (e: any) {
+      run.noter('error', 'guide', 'echec', { motif: String(e?.message ?? e) }); run.finir({ statut: 'echec' });
+      new Notice('Guide : ' + (e?.message ?? e), 10000);
+    }
+  }
+
   private async synthese(note: TFile) {
     const C = CHARTE.synthese ?? {};
     const run = this.journal.demarrer('synthese', { note: note.path });
     const texte = await this.app.vault.cachedRead(note);
     if (texte.length > (C.taille_max_caracteres ?? 100000)) {
-      new Notice('MagnaTabula : note trop longue pour une synthèse en un morceau.'); run.finir({ statut: 'refus' }); return;
+      new Notice('SmartExplorerOBS : note trop longue pour une synthèse en un morceau.'); run.finir({ statut: 'refus' }); return;
     }
     new Notice(`Synthèse de « ${note.basename} » en cours…`, 8000);
     try {
@@ -626,11 +812,14 @@ export default class RelectureIA extends Plugin {
       if (!optionActive(this.reglages, option.id)) continue;
       if (option.id === 'prompt_libre') m.addSeparator();
       for (const e of option.menu(this.reglages))
-        m.addItem(i => i.setTitle(e.titre).setIcon(option.icone).onClick(() => this.moteur.lancer(view, option.id, e.params ?? {})));
+        m.addItem(i => i.setTitle(e.titre).setIcon(option.icone).onClick(() => this.lancerOption(view, option.id, e.params ?? {})));
     }
     m.showAtMouseEvent(evt);
   }
 }
+
+/** Forme de comparaison d'un nom : sans accents ni casse, espaces tassés. */
+const cle = (t: string) => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 
 class ModalTexte extends Modal {
   private valeur = '';

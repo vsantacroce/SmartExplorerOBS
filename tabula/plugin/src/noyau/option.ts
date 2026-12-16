@@ -22,7 +22,7 @@ export interface ContexteOption {
   extra?: { contexteNote: string };
   profil?: ProfilResume;          // résumé : profil choisi au lancement
   noter?: Noter;                  // journal du run en cours
-  /** Plans : fichier plan MagnaTabula du cours de cette note (fourni par l'hôte, null si absent). */
+  /** Plans : fichier plan SmartExplorerOBS du cours de cette note (fourni par l'hôte, null si absent). */
   planDe?(cheminNote: string): Promise<{ chemin: string; contenu: string } | null>;
   /** Formules : existence d'une note du vault (chemin complet avec .md). */
   noteExiste?(chemin: string): boolean;

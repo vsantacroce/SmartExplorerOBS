@@ -2,7 +2,7 @@
 <html lang="fr">
 <head>
   <meta charset="utf-8">
-  <title>SmartExplorerOBS</title>
+  <title>SmartExplorerMoodle</title>
   <link rel="stylesheet" href="menu.css">
 </head>
 <body>
@@ -19,8 +19,9 @@
       <div class="statut" id="statut-envoi"></div>
     </div>
 
-    <h2>Notes <span id="compte-actives"></span></h2>
+    <span id="compte-actives" hidden></span>
     <div id="actives"><p class="vide">Chargement…</p></div>
+    <div id="recents"></div>
   </section>
 
   <section id="vue-archive" hidden>
@@ -63,12 +64,12 @@
 
   <template id="modele-prete">
     <div class="carte note">
-      <div class="ligne"><span class="pastille ok">Prête</span><span class="petit date"></span></div>
+      <div class="ligne tete-carte"><span class="pastille ok">Prête à envoyer</span><span class="titre titre-source"></span></div>
       <label>Nom<input class="nom" type="text"></label>
       <label>Cours<select class="cours"></select></label>
-      <div class="petit mesures"></div>
-      <div class="petit alertes"></div>
       <div class="resume-bloc"></div>
+      <div class="petit a-verifier"></div>
+      <div class="petit alertes"></div>
       <div class="boutons">
         <button class="principal envoyer">Envoyer</button>
         <button class="envoyer-sans" hidden>Envoyer sans résumé</button>
@@ -76,6 +77,7 @@
         <button class="ecarter discret">Écarter</button>
       </div>
       <div class="statut"></div>
+      <details class="plus"><summary>Résumé et détails</summary><div class="resume-texte"></div><div class="petit mesures"></div></details>
     </div>
   </template>
 

@@ -13,10 +13,25 @@ import { reglagesParDefaut } from './noyau/reglages';
 /** Identifiant de secret accepté par Obsidian : minuscules, chiffres et tirets. */
 const ID_SECRET_OK = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 
-const AGENTS: [NomAgent, string][] = [
-  ['correcteur', 'Correcteur'], ['correcteur_extra', 'Correcteur — Tentative Extra'], ['decoupeur', 'Découpeur'], ['elements_cles', 'Éléments clés'], ['resumeur', 'Résumeur'],
-  ['reecriture', 'Réécriture (Prompt)'], ['concepts', 'Concepts (formulations différentes)'], ['formules', 'Formules'], ['verificateur', 'Vérificateur'], ['synthese', 'Synthèse'], ['cartographe', 'Atlas — cartographe'], ['extracteur', 'Atlas — extracteur'], ['discussion', 'Discussion (panneau latéral)'],
-];
+import { CHARTE } from './charte';
+// Chaque appel à l'IA a son modèle, choisi ici. La liste suit la charte : un agent ajouté à `modeles` apparaît tout seul.
+const LIBELLES_AGENTS: Record<string, string> = {
+  correcteur: 'Correcteur',
+  correcteur_extra: 'Correcteur — Tentative Extra',
+  decoupeur: 'Découpeur',
+  elements_cles: 'Éléments clés',
+  resumeur: 'Résumeur',
+  reecriture: 'Réécriture (Prompt)',
+  concepts: 'Concepts (formulations différentes)',
+  formules: 'Formules',
+  verificateur: 'Vérificateur',
+  synthese: 'Synthèse',
+  cartographe: 'Atlas — cartographe',
+  extracteur: 'Atlas — extracteur',
+  discussion: 'Discussion (panneau latéral)',
+  guide: 'Guide de résolution des exercices',
+};
+const AGENTS: [NomAgent, string][] = Object.keys(CHARTE.modeles).map(a => [a as NomAgent, LIBELLES_AGENTS[a] ?? a]);
 
 export class OngletReglages extends PluginSettingTab {
   constructor(app: App, private plugin: RelectureIA) { super(app, plugin); }
@@ -80,6 +95,12 @@ export class OngletReglages extends PluginSettingTab {
       new Setting(c).setName(o.titre.replace(/…$/, '')).setDesc('Désactivée : absente du menu et des commandes.')
         .addToggle(t => t.setValue(R.optionsActives[o.id] !== false).onChange(async v => { R.optionsActives[o.id] = v; await sauver(); }));
     }
+
+    new Setting(c).setName('Affichage').setHeading();
+    new Setting(c).setName('Étiquette devant le titre des encadrés').setDesc('« Concept : », « Formule : », « Point clé : » devant le titre, pour reconnaître l\'encadré sans compter sur sa couleur. Affichage seulement : la note n\'est pas modifiée. Rouvrir la note pour voir le changement.')
+      .addToggle(t => t.setValue(R.affichage.etiquettes).onChange(async v => { R.affichage.etiquettes = v; await sauver(); }));
+    new Setting(c).setName('Propriétés repliées à l\'ouverture').setDesc('À l\'ouverture d\'une note, le bloc des propriétés est replié ; un clic sur « Propriétés » le rouvre.')
+      .addToggle(t => t.setValue(R.affichage.proprietesRepliees).onChange(async v => { R.affichage.proprietesRepliees = v; await sauver(); }));
 
     new Setting(c).setName('Journal').setHeading();
     new Setting(c).setName('Niveau').setDesc('debug archive aussi les échanges IA complets ; info note les décisions et leurs raisons.')

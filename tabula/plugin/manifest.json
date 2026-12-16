@@ -1,9 +1,9 @@
 {
   "id": "magna-tabula",
-  "name": "MagnaTabula",
-  "version": "0.16.1",
+  "name": "SmartExplorerOBS",
+  "version": "0.26.0",
   "minAppVersion": "1.11.4",
-  "description": "Corriger, résumer et lier les concepts d'une sélection avec Claude, bloc par bloc, avec contrôle avant/après.",
-  "author": "Vincent Santacroce",
+  "description": "Le côté Obsidian de SmartExplorer : arbre du cours (Moodle / Cours), correction, concepts, formules, plans, synthèse et discussion sur les notes, avec contrôle avant/après.",
+  "author": "Go",
   "isDesktopOnly": true
 }

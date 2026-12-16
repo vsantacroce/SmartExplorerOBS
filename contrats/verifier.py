@@ -76,7 +76,7 @@ def juger(r, c, point, attendu, trouve, ecarts, cote):
         r.conforme(c, point, cote)
         return
     for e in ecarts:
-        if e["point"] == point and e.get("valeur") == trouve:
+        if e["point"] == point and e.get("valeur") == trouve and e.get("cote", cote) == cote:
             r.ecart(c, point, f"{cote} a « {trouve} », contrat « {attendu} » ({e['resolution']})")
             return
     r.rupture(c, point, f"{cote} a « {trouve} », contrat « {attendu} », écart non déclaré")
@@ -132,7 +132,7 @@ def verifier_note(r):
         sous = chercher(r"^  " + mode + r":[^\n]*\n((?:    [^\n]*\n)+)", bloc, "yaml." + mode)
         trouve = re.findall(r"^    ([a-z_]+):", sous, re.M)
         juger(r, "note", "proprietes." + mode, ", ".join(attendu), ", ".join(trouve), ecarts, "relais")
-    statut = chercher(r"^    statut:[^#\n]*#\s*([^\n]+)", bloc, "valeurs de statut")
+    statut = chercher(r"^    status:[^#\n]*#\s*([^\n]+)", bloc, "valeurs de statut")
     juger(r, "note", "statut_valeurs", " | ".join(c["statut_valeurs"]), statut.strip(), ecarts, "relais")
 
     plan_ts = lire("tabula", "plugin", "src", "core", "plan.ts")
@@ -140,6 +140,17 @@ def verifier_note(r):
     juger(r, "note", "marque_plan", c["marque_plan_regex"], tab, ecarts, "tabula")
     relais = "".join(lire("programme", f) for f in sorted(os.listdir(os.path.join(RACINE, "programme"))) if f.endswith(".py"))
     juger(r, "note", "marque_plan", c["marque_plan_regex"], "présente" if re.search(r"%% ?\*? ?plan:", relais) else "absente", ecarts, "relais")
+    enc = c["encadre_mes_notes"]["callout"]
+    tab_src = "".join(open(os.path.join(dp, f), encoding="utf-8").read()
+                      for dp, _, fs in os.walk(os.path.join(RACINE, "tabula", "plugin", "src")) if "generated" not in dp
+                      for f in fs if f.endswith(".ts"))
+    sq = lire("programme", "squelette.py")
+    actuel = "présent" if "[!" + enc + "]" in relais else (
+        "[!note] ✍️ Mes notes" if '"> [!note] {titre}"' in sq and 'titre="✍️ Mes notes"' in sq else "absent")
+    juger(r, "note", "encadre_mes_notes", "présent", actuel, ecarts, "relais")
+    # côté Obsidian, la règle du contrat est « Corriger ne fait que l'orthographe dans le bloc » : c'est l'option Corriger qui compte
+    corriger = lire("tabula", "plugin", "src", "options", "corriger.ts")
+    juger(r, "note", "encadre_mes_notes", "présent", "présent" if enc in corriger else "absent", ecarts, "tabula")
     for d in c.get("a_decider", []):
         r.lignes.append(f"  ? note.{d['point']} — à décider : {d['question']}")
 
@@ -160,6 +171,26 @@ def verifier_concept(r):
     juger(r, "concept", "ecriture", "n'écrit pas de fiches", "écrit des fiches" if "cheminFiche" in formules_ts else "n'écrit pas de fiches", ecarts, "tabula")
 
 
+def verifier_fiche(r):
+    """La fiche docs/FONCTIONS.md cite chaque action du relais et chaque commande du plugin Obsidian."""
+    try:
+        fiche = lire("docs", "FONCTIONS.md")
+    except OSError:
+        r.rupture("fiche", "lecture", "docs/FONCTIONS.md introuvable")
+        return
+    manquants = [a for a in contrat("relais")["actions"] if "`" + a + "`" not in fiche]
+    commandes = set(re.findall(r"addCommand\(\{ id: '([a-z-]+)'", lire("tabula", "plugin", "src", "main.ts")))
+    dossier = os.path.join(RACINE, "tabula", "plugin", "src", "options")
+    for f in sorted(os.listdir(dossier)):
+        if f.endswith(".ts"):
+            commandes |= set(re.findall(r"commandes: \(\) => \[\{ id: '([a-z-]+)'", lire("tabula", "plugin", "src", "options", f)))
+    manquants += [c for c in sorted(commandes) if "`" + c + "`" not in fiche]
+    if manquants:
+        r.rupture("fiche", "fonctions", "absentes de docs/FONCTIONS.md : " + ", ".join(manquants))
+    else:
+        r.conforme("fiche", "fonctions", f"{len(contrat('relais')['actions'])} actions et {len(commandes)} commandes citées")
+
+
 def main(args):
     if args[:1] == ["--accepter"]:
         if len(args) != 2 or args[1] not in CONTRATS:
@@ -174,7 +205,8 @@ def main(args):
         return 0
 
     r = Rapport()
-    for nom, fn in (("relais", verifier_relais), ("dossiers", verifier_dossiers), ("note", verifier_note), ("concept", verifier_concept)):
+    for nom, fn in (("relais", verifier_relais), ("dossiers", verifier_dossiers), ("note", verifier_note), ("concept", verifier_concept),
+                    ("fiche", verifier_fiche)):
         r.lignes.append(nom)
         try:
             fn(r)

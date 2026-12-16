@@ -12,7 +12,7 @@ def fmt(v):
 def main(src, dest, titre):
     wb = openpyxl.load_workbook(src, data_only=True)
     out = ["---", "type: document", f'titre: "{titre}"',
-           f"date: {datetime.date.today().isoformat()}", "statut: à traiter",
+           f"date: {datetime.date.today().isoformat()}", "status: à traiter",
            f"source: {os.path.basename(src)}", "---", "", f"# {titre}", ""]
     for ws in wb.worksheets:
         lignes = []

@@ -13,7 +13,7 @@ VAULT = os.path.join(BASE, "vault")
 ARRIVEE = os.path.join(BASE, "arrivee")
 os.makedirs(VAULT)
 os.makedirs(ARRIVEE)
-json.dump({"vault": VAULT, "arrivee": ARRIVEE}, open(os.path.join(INSTALL, "config.json"), "w", encoding="utf-8-sig"), ensure_ascii=False)
+json.dump({"vault": VAULT, "arrivee": ARRIVEE, "squelette_auto": False}, open(os.path.join(INSTALL, "config.json"), "w", encoding="utf-8-sig"), ensure_ascii=False)
 
 res = []
 def verif(nom, cond, detail=""):

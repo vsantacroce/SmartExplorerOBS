@@ -1,6 +1,6 @@
 {
   "nom": "note",
-  "version": 1,
+  "version": 10,
   "entre": [
     "relais",
     "tabula"
@@ -11,14 +11,14 @@
       "cours",
       "date",
       "semestre",
-      "statut",
+      "status",
       "source"
     ],
     "document": [
       "type",
       "titre",
       "date",
-      "statut",
+      "status",
       "source"
     ]
   },
@@ -32,13 +32,9 @@
   "a_decider": [
     {
       "point": "suivi des révisions",
-      "question": "ajouter last_reviewed et next_review (repris d'obsidian-university-workflow) ; garder « statut » ou passer à « status » ; qui remplit next_review",
-      "source": "tabula/docs/inspiration-university-workflow.md"
-    },
-    {
-      "point": "encadré « mes notes »",
-      "question": "type de callout qui entoure les notes personnelles, pour que Corriger ne fasse que l'orthographe dedans",
-      "source": "liste des fonctions, point 6-7"
+      "question": "ajouter last_reviewed et next_review (repris d'obsidian-university-workflow) ; qui remplit next_review",
+      "source": "tabula/docs/inspiration-university-workflow.md",
+      "decide": "status remplace statut (décision du 08.12.2026)"
     }
   ],
   "ecarts_connus": [
@@ -48,5 +44,54 @@
       "resolution": "fusion étape 2 : le plan vient du relais, la marque reste posée par Tabula",
       "valeur": "absente"
     }
-  ]
+  ],
+  "encadre_mes_notes": {
+    "callout": "mes-notes",
+    "ecriture": "> [!mes-notes]",
+    "definition": "apparence définie par notre fichier CSS theme/snippets/mes-notes.css, à copier dans <vault>/.obsidian/snippets (décision du 11.12.2026, remplace Callout Manager) ; à terme dans le styles.css de Tabula",
+    "regle": "dans SmartExplorerOBS, le bouton du bloc et la commande « corriger-mes-notes » envoient tout le contenu du bloc à Corriger, qui ne corrige que l'orthographe ; le reste de la note est le contenu converti",
+    "squelette": "à la conversion, le squelette porte un bloc > [!mes-notes] vide sous chaque diapositive ; la fusion le reprend à la même place dans la note complète"
+  },
+  "nature": {
+    "propriete": "nature",
+    "valeurs": [
+      "cours",
+      "exercice",
+      "syllabus",
+      "annexe",
+      "quiz",
+      "squelette"
+    ],
+    "regle": "tag de la note, lu et écrit dans son en-tête par le menu (action changer_nature) comme par Obsidian : la note est la seule source ; un squelette porte « squelette » jusqu'à la note complète"
+  },
+  "arbre": {
+    "proprietes": {
+      "section": "section de la vue Moodle choisie à la main (titre sans date ; « — » = hors des sections)",
+      "theme": "thème de la vue Cours choisi à la main (« — » = cours non classé)",
+      "ordre": "rang de la note dans sa branche (nombre)",
+      "moodle": "numéro du document sur Moodle (cmid). Posé par SmartExplorerMoodle quand il place une note ; posé aussi par SmartExplorerOBS quand une note est glissée sur un document manquant de la vue Moodle : la note tient alors la place de ce document des deux côtés"
+    },
+    "regle": "écrites par SmartExplorerOBS quand une note est glissée dans l'arbre du cours ; SmartExplorerMoodle ne les lit pas et ne les retire pas ; sans ces propriétés, le rangement vient des liens des notes « Moodle — <cours> » et « Plan — <cours> »"
+  },
+  "index_moodle": {
+    "format": "dans la note « Moodle — <cours> », un commentaire Obsidian « %%moodle-index » … « %% » : une ligne « numéro⇥adresse⇥nom » par ressource vivante, dans l'ordre des sections",
+    "ecrit_par": "SmartExplorerMoodle (carte.rendre)",
+    "lu_par": "SmartExplorerOBS (core/arbre.indexMoodle) pour donner son numéro Moodle à chaque ligne de l'arbre, quiz et documents reçus compris"
+  },
+  "exercice": {
+    "proprietes": {
+      "demande": "ce que l'exercice fait résoudre, en une phrase",
+      "domaine": "type de problème",
+      "chapitre": "thème du plan du cours auquel l'exercice se rattache"
+    },
+    "guide": {
+      "marques": [
+        "%% smartexplorer:guide %%",
+        "%% fin smartexplorer:guide %%"
+      ],
+      "contenu": "« ## Guide de résolution » : demande, données utiles, étapes en arbre (formule et renvoi au cours), points d'attention, non trouvé dans les cours ; aucun résultat chiffré"
+    },
+    "regles": "note « Règles — <cours> » (type: regles-cours) à la racine du dossier du cours, écrite par l'utilisateur, lue à chaque guide",
+    "ecrit_par": "SmartExplorerOBS, à la demande, après validation ; SmartExplorerMoodle ne lit ni n'écrit ces éléments"
+  }
 }

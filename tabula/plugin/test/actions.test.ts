@@ -215,3 +215,16 @@ test('Discussion : les blocs de réflexion signés sont retirés de l\'historiqu
   nettoyerPensees(seul);
   assert.deepEqual(seul[1].content, [{ type: 'text', text: '…' }]);
 });
+
+// ───────── bloc « ✍️ Mes notes » : plage envoyée à Corriger ─────────
+import { blocMesNotes, ENCADRE_MES_NOTES } from '../src/options/corriger';
+test('mes notes : lignes du bloc qui contient la ligne, sans le titre ni les lignes vides de bord', () => {
+  const L = ['### Diapo 1', '', '> [!mes-notes] ✍️ Mes notes', '>', '> le prof insiste', '> - question 2025', '>', '', 'Texte', '> [!info] Autre', '> x', '> [!mes-notes] ✍️ Mes notes', '>', '> [!mes-notes]', '> seule'];
+  assert.equal(ENCADRE_MES_NOTES, 'mes-notes');
+  for (const i of [2, 3, 4, 5, 6]) assert.deepEqual(blocMesNotes(L, i), { debut: 4, fin: 5 });
+  for (const i of [0, 1, 7, 8, 9, 10, -1, 99]) assert.equal(blocMesNotes(L, i), null);
+  assert.equal(blocMesNotes(L, 11), null);           // bloc vide
+  assert.equal(blocMesNotes(L, 12), null);
+  assert.deepEqual(blocMesNotes(L, 13), { debut: 14, fin: 14 });
+  assert.deepEqual(blocMesNotes(L, 14), { debut: 14, fin: 14 });
+});

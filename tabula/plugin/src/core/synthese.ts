@@ -32,7 +32,7 @@ date: ${date}
 
 # Synthèse — ${nomNote}
 
-> Générée par MagnaTabula depuis [[${nomNote}]] le ${date}. Les formules sont reprises du cours à l'identique.
+> Générée par SmartExplorerOBS depuis [[${nomNote}]] le ${date}. Les formules sont reprises du cours à l'identique.
 
 ${corps}
 `;

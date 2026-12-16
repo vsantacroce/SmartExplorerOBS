@@ -15,7 +15,17 @@ MARQUE_NOTIONS = "%% smartexplorer:notions %%"
 MARQUE_RESUME = "%% smartexplorer:resume %%"
 
 _TITRE = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
-_DIAPO = re.compile(r"^#{1,4}\s+Diapo\s+(\d+)\b\s*(?:[—–-]\s*(.*?))?\s*$")
+_DIAPO = re.compile(r"^#{1,4}\s+Diapo\s+(\d+)\b\s*(?:[—–-]\s*(.*?))?\s*$")          # ancien titre : « ### Diapo 3 — Titre »
+_DIAPO_FIN = re.compile(r"^#{1,4}\s+(.*?)\s*\(Slide\s+(\d+)\)\s*$")              # titre actuel : « ### Titre (Slide 3) »
+
+
+def _diapo(ligne):
+    """(numéro, titre) si la ligne est le titre d'une diapositive (les deux écritures), sinon None."""
+    m = _DIAPO_FIN.match(ligne)
+    if m:
+        return int(m.group(2)), m.group(1).strip()
+    m = _DIAPO.match(ligne)
+    return (int(m.group(1)), (m.group(2) or "").strip()) if m else None
 _ENCADRE = re.compile(r"^>\s*\[!(success|info)\][-+]?\s*(.*?)\s*$", re.I)
 _ANCRE = re.compile(r"^\^(formule|notion)-(\d+)$")
 _TYPES = {"success": "formule", "info": "notion"}
@@ -68,9 +78,9 @@ def sections(md):
     titres = []
     for i in _hors_code(lignes, debut, fin_corps):
         l = lignes[i].rstrip("\r")
-        m = _DIAPO.match(l)
+        m = _diapo(l)
         if m:
-            titres.append((i, f"diapo {int(m.group(1))}", int(m.group(1)), (m.group(2) or "").strip()))
+            titres.append((i, f"diapo {m[0]}", m[0], m[1]))
             continue
         m = _TITRE.match(l)
         if m and m.group(2).strip():
@@ -222,7 +232,7 @@ REPERE = "RÉSUMÉ DE CONTENU"
 _IMAGE = re.compile(r"!\[\[[^\]]*\]\]|!\[[^\]]*\]\([^)]*\)")
 DEBUT_LECON, FIN_LECON = "=====DEBUT_LECON=====", "=====FIN_LECON====="
 DEBUT_RESUMES, FIN_RESUMES = "=====DEBUT_RESUMES=====", "=====FIN_RESUMES====="
-_LISTES = ("deroule", "points_cles", "liens", "notions", "synonymes_proposes", "sujets", "structure_annoncee",
+_LISTES = ("deroule", "resume_parties", "points_cles", "liens", "notions", "synonymes_proposes", "sujets", "structure_annoncee",
            "divergences")
 MOTS_MIN = 3
 
@@ -305,6 +315,7 @@ _FORMAT = """{
   "question": "la problématique traitée, en une ou deux phrases",
   "idee_centrale": "la thèse ou le message principal",
   "deroule": ["Partie 1 …", "Partie 2 …"],
+  "resume_parties": [{"partie": "titre de la partie, repris de deroule", "texte": "3 à 6 phrases rédigées par toi", "source": "<source autorisée>"}],
   "points_cles": [{"texte": "affirmation rédigée par toi", "source": "<source autorisée>"}],
   "liens": ["renvoi à une autre séance, lecture ou chapitre cité dans le texte"],
   "notions": [{"nom": "…", "definition": "citation exacte", "source": "<source autorisée>",
@@ -325,7 +336,8 @@ _REGLES = """Règles :
 6. `nature` : une valeur parmi cours, syllabus, lecture, cas, exercice, corrige, article, autre.
 7. `deroule` : les parties dans l'ordre, une courte ligne chacune. `liens` : renvois cités dans le texte.
 8. `sujets` : grands sujets traités, "connu": false. `structure_annoncee` et `position` : seulement si le texte annonce un plan ou un « où en sommes-nous » ; sinon [] et "". `divergences` : [].
-9. Rédige en français ; les citations restent dans la langue du texte."""
+9. Rédige en français ; les citations restent dans la langue du texte.
+9 bis. `resume_parties` : une entrée par partie de `deroule`, dans le même ordre. `texte` : 3 à 6 phrases rédigées par toi qui disent ce que la partie établit — raisonnement, conditions, exceptions, chiffres et seuils donnés — de sorte qu'on puisse réviser la partie sans la relire. Nomme les notions et les formules utilisées par leur nom exact, sans recopier les formules. `source` : la source autorisée où la partie commence. Rien qui ne soit dans le texte."""
 
 
 def _liste_sources(sources):
@@ -400,6 +412,7 @@ _MARQUE_LISTE = re.compile(r"^(?:\s*(?:>|-\s|\*\s|\+\s))+\s*")
 _TYPO = {"’": "'", "‘": "'", "“": '"', "”": '"'}
 _ABSTRACT = re.compile(r"^>\s*\[!abstract\]", re.I)
 POINTS_MAX = 7
+PARTIES_MAX = 20
 
 
 def _carte(texte):
@@ -543,6 +556,17 @@ def valider(reponse_texte, md, sujets=()):
         c[cle] = v if isinstance(v, list) else []
     c["deroule"] = [_texte(x) for x in c["deroule"] if _texte(x)]
     c["liens"] = [_texte(x) for x in c["liens"] if _texte(x)]
+    parties = []                                   # résumé par partie : texte rédigé, source gardée seulement si elle existe
+    for p in c["resume_parties"]:
+        partie, texte = (_une_ligne(p.get("partie")), _texte(p.get("texte"))) if isinstance(p, dict) else ("", "")
+        if not partie or not texte:
+            rejets.append(f"résumé de partie vide\t{_abrege(p)}")
+        elif len(parties) >= PARTIES_MAX:
+            rejets.append(f"résumé de partie au-delà de {PARTIES_MAX}\t{_abrege(partie)}")
+        else:
+            src = p.get("source")
+            parties.append({"partie": partie, "texte": texte, "source": src if isinstance(src, str) and src in corpus else ""})
+    c["resume_parties"] = parties
     titres = (_une_ligne(s.get("titre")) if isinstance(s, dict) and isinstance(s.get("titre"), str)
               else _une_ligne(s) if isinstance(s, str) else "" for s in c["sujets"])
     connus = {_une_ligne(s).casefold() for s in sujets or ()}
@@ -612,9 +636,11 @@ def _rubrique(nom, valeur):
     return [f"> **{nom} :** {_sans_lien(_une_ligne(valeur)) or '—'}"]
 
 
-def partie_resume(contenu, etat, raison=""):
+def partie_resume(contenu, etat, raison="", notions=(), formules=()):
     """Partie Résumé (spec 7.1). etat : "pret" (rubriques), "erreur" (« Résumé indisponible : raison »),
-    "non_attendu" (envoyé sans résumé). La ligne Repères est complétée par script à l'envoi."""
+    "non_attendu" (envoyé sans résumé). La ligne Repères est complétée par script à l'envoi.
+    Résumé complet (quand l'IA a rendu `resume_parties`) : après le déroulé viennent le résumé de chaque partie, puis
+    les noms des notions et des formules de la leçon (`notions`, `formules` : celles des parties Notions et Formules)."""
     out = [MARQUE_RESUME, "## Résumé", "> [!abstract] Résumé de la leçon", "> **Repères :** à compléter à l'envoi"]
     if etat == "erreur":
         out.append(f"> Résumé indisponible : {_sans_lien(_abrege(raison or 'erreur inconnue', 200))}")
@@ -625,6 +651,18 @@ def partie_resume(contenu, etat, raison=""):
         out += _rubrique("Question traitée", contenu.get("question", ""))
         out += _rubrique("Idée centrale", contenu.get("idee_centrale", ""))
         out += _rubrique("Déroulé", contenu.get("deroule") or [])
+        parties = contenu.get("resume_parties") or []
+        if parties:
+            out.append("> **Résumé par partie :**")
+            for p in parties:
+                out.append(f"> - **{_sans_lien(_une_ligne(p['partie']))}** — {_sans_lien(_une_ligne(p['texte']))}"
+                           + (f" ({p['source']})" if p.get("source") else ""))
+            noms_n = list(dict.fromkeys(_une_ligne(n) for n in notions if _une_ligne(n)))
+            noms_f = list(dict.fromkeys(_une_ligne(n) for n in formules if _une_ligne(n)))
+            if noms_n:
+                out.append("> **Concepts :** " + _sans_lien(" · ".join(noms_n)) + " — détail dans la partie Notions")
+            if noms_f:
+                out.append("> **Formules :** " + _sans_lien(" · ".join(noms_f)) + " — détail dans la partie Formules")
         out += _rubrique("Points clés", [f"{p['texte']} ({p['source']})" for p in contenu.get("points_cles") or []])
         out += _rubrique("Liens", contenu.get("liens") or [])
     return "\n".join(out)
@@ -635,7 +673,7 @@ def partie_resume(contenu, etat, raison=""):
 def _appel_ia(cfg, consigne, travail, mesures):
     import convertir                      # import tardif : convertir importera resumer (tâche 3)
     debut = time.time()
-    code, sortie, err = convertir.appeler_claude(cfg, consigne, travail, [], modele=cfg.get("modele_resume") or "sonnet",
+    code, sortie, err = convertir.appeler_claude(cfg, consigne, travail, [], modele=cfg.get("modele_resume") or "opus",
                                                  outils=False)
     mesures.append(convertir.mesures_depuis(sortie, debut))
     if code != 0 or sortie.get("is_error"):
@@ -779,7 +817,9 @@ def _resumer(cfg, ident, ctx, mesures, debut):
     ajoutees = [{"nom": n["nom"], "definition": n["definition"], "source": n["source"]}
                 for n in (contenu or {}).get("notions", [])]
     nouveau = ecrire_parties(md, partie_formules(enc), partie_notions(enc, ajoutees),
-                             partie_resume(contenu, etat, raison))
+                             partie_resume(contenu, etat, raison,
+                                           [e["nom"] for e in enc if e["type"] == "notion"] + [n["nom"] for n in ajoutees],
+                                           [e["nom"] for e in enc if e["type"] == "formule"]))
 
     # Juste avant d'écrire : la fiche a pu changer (relance, Placer avec « Envoyer sans résumé »).
     # Placement en cours (placement_en_cours) : Placer a déjà préparé la note, elle n'est plus touchée.

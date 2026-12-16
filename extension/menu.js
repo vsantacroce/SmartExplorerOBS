@@ -6,6 +6,8 @@ let etat = { cours: [], actives: [], archive: [] };
 let pageMoodle = false;                    // l'onglet actif est une page de cours Moodle
 let planCours = [];
 let notionsAReunir = [];
+let moodleIdPage = "";                    // identifiant Moodle du cours de la page ouverte ("" hors d'une page de cours)
+const coursDeplies = new Set();           // cours dépliés à la main dans « Plan de cours » (gardés entre deux rafraîchissements)
 let plansCours = [];                      // plan_etat().plans : propositions de l'IA par cours
 let dernierPlanVu = null;
 const messagesDecision = {};              // dernier retour de décision, par slug : survit au re-rendu
@@ -78,6 +80,7 @@ async function initPage() {
   try { chemin = new URL((tab && tab.url) || "").pathname; } catch (e) { /* adresse illisible */ }
   if (chemin.includes("/course/view.php")) {
     pageMoodle = true;
+    try { moodleIdPage = new URL(tab.url).searchParams.get("id") || ""; } catch (e) { moodleIdPage = ""; }
     $("#plan-hors-moodle").hidden = true;
     $("#zone-planifier").hidden = false;
     $("#plan-page-titre").textContent = tab.title || "";
@@ -155,7 +158,9 @@ function carteSimple(f, pastille, classe, texte, boutons) {
   return d;
 }
 
-const NATURES = ["cours", "syllabus", "lecture", "cas", "exercice", "corrige", "article", "autre"];
+const NATURES = ["cours", "exercice", "syllabus", "annexe", "quiz"];      // tags d'une note (programme/tags.py) ; « squelette » est posé par le programme
+const ANCIENNES_NATURES = { corrige: "exercice", cas: "exercice", lecture: "annexe", article: "annexe", autre: "annexe" };
+const LIBELLES_NATURE = { cours: "Cours", exercice: "Exercice", syllabus: "Syllabus", annexe: "Annexe", quiz: "Quiz", squelette: "Squelette" };
 const FORMAT_DATE = /^\d{2}\.\d{2}\.\d{4}$/;
 
 function champResume(libelle, el, classe, large) {
@@ -168,25 +173,30 @@ function champResume(libelle, el, classe, large) {
 }
 
 function blocResume(d, f) {
-  const zone = $(".resume-bloc", d), c = f.contenu || {};
-  const ligne = (cls, txt) => { const p = document.createElement("div"); p.className = "petit " + cls; p.textContent = txt; zone.appendChild(p); return p; };
-  if (f.contenu_etat === "en_cours") { ligne("question", "Résumé en cours…"); return; }
-  if (f.contenu_etat === "erreur") { ligne("question err", "Résumé indisponible : " + (f.contenu_erreur || "")); return; }
+  const zone = $(".resume-bloc", d), texte = $(".resume-texte", d), c = f.contenu || {};
+  const ligne = (ou, cls, txt) => { const p = document.createElement("div"); p.className = "petit " + cls; p.textContent = txt; ou.appendChild(p); return p; };
+  if (f.contenu_etat === "en_cours") { ligne(zone, "attente", "Résumé en cours…"); return; }
+  if (f.contenu_etat === "erreur") { ligne(zone, "err", "Résumé indisponible : " + (f.contenu_erreur || "")); return; }
   if (f.contenu_etat !== "pret") return;
-  ligne("question", "Question traitée : " + (c.question || ""));
-  ligne("idee", "Idée centrale : " + (c.idee_centrale || ""));
+  if (c.question) { const q = ligne(texte, "question", ""); const b = document.createElement("b"); b.textContent = "Question : "; q.append(b, c.question); }
+  if (c.idee_centrale) { const q = ligne(texte, "idee", ""); const b = document.createElement("b"); b.textContent = "Idée centrale : "; q.append(b, c.idee_centrale); }
   const champs = document.createElement("div");
   champs.className = "champs-resume";
   const nat = document.createElement("select");
-  for (const n of NATURES) { const o = document.createElement("option"); o.value = n; o.textContent = n; if (n === c.nature) o.selected = true; nat.appendChild(o); }
+  const natureResume = ANCIENNES_NATURES[c.nature] || c.nature;
+  for (const n of NATURES) { const o = document.createElement("option"); o.value = n; o.textContent = LIBELLES_NATURE[n]; if (n === natureResume) o.selected = true; nat.appendChild(o); }
   const seance = document.createElement("input"); seance.type = "text"; seance.inputMode = "numeric"; seance.maxLength = 4; seance.placeholder = "ex. 10";
   const date = document.createElement("input"); date.type = "text"; date.placeholder = "JJ.MM.AAAA";
+  // Préremplis, modifiables : les repères trouvés par le résumé, sinon ceux proposés à la réception (section Moodle, nom du document, date du jour).
+  const rep = c.reperes || {};
+  seance.value = String(rep.seance || f.seance_proposee || "");
+  date.value = String(rep.date || f.date_proposee || "");
   const sujets = document.createElement("input"); sujets.type = "text";
   sujets.value = (Array.isArray(c.sujets) ? c.sujets : [])
     .map((s) => (s && typeof s.titre === "string" ? s.titre.replace(/;/g, ",").trim() : "")).filter(Boolean).join(" ; ");
-  champs.append(champResume("Nature", nat, "res-nature"), champResume("Séance", seance, "res-seance"),
-    champResume("Date de la séance", date, "res-date"), champResume("Sujets (séparés par des points-virgules)", sujets, "res-sujets", true));
+  champs.append(champResume("Tag", nat, "res-nature"), champResume("Séance", seance, "res-seance"), champResume("Date", date, "res-date"));
   zone.appendChild(champs);
+  texte.appendChild(champResume("Sujets (séparés par des points-virgules)", sujets, "res-sujets", true));
 }
 
 function etiquettesSaisies(d) {
@@ -201,7 +211,10 @@ function etiquettesSaisies(d) {
 function cartePrete(f) {
   const d = $("#modele-prete").content.firstElementChild.cloneNode(true);
   d.dataset.id = f.id;
-  $(".date", d).textContent = "Reçue le " + dateCourte(f.recu_le);
+  // Le document d'origine en titre de la carte : on sait d'un coup d'œil de quelle référence il s'agit.
+  const source = $(".titre-source", d);
+  source.textContent = (f.titre || f.nom_fichier || f.url || f.id).replace(/\.pdf$/i, "");
+  source.title = (f.url ? f.url + "\n" : "") + "Reçue le " + dateCourte(f.recu_le);
   const sq = f.squelette || {};
   const avecNotes = sq.etat === "place";
   $(".nom", d).value = (avecNotes && sq.nom) || f.nom_propose || f.titre || "";
@@ -211,15 +224,16 @@ function cartePrete(f) {
     $(".envoyer", d).textContent = "Envoyer avec mes notes";
     const info = document.createElement("div");
     info.className = "petit";
-    info.textContent = "Vos notes du squelette seront reprises sous chaque diapositive, puis le squelette sera rangé dans "
-      + etat.depot + "/Archiver. Terminez d'abord votre dernière phrase.";
-    $(".mesures", d).before(info);
+    info.className = "petit info-notes";
+    info.textContent = "✍️ Vos notes du squelette seront reprises sous chaque diapositive.";
+    info.title = "Le squelette sera ensuite rangé dans " + etat.depot + "/Archiver. Terminez d'abord votre dernière phrase.";
+    $(".boutons", d).before(info);
   }
   const r = f.resume || {};
   const det = [texteMesures(f.mesures)];
   if (r.pages) det.push(`${r.pages} pages`);
-  if (r.a_verifier) det.push(`${r.a_verifier} valeur(s) ⚠ à vérifier`);
   $(".mesures", d).textContent = det.filter(Boolean).join(" · ");
+  if (r.a_verifier) $(".a-verifier", d).textContent = `⚠ ${r.a_verifier} valeur(s) à vérifier dans la note`;
   if ((f.alertes || []).length) $(".alertes", d).textContent = "🔔 Défaut connu : " + f.alertes.join(" ; ");
   blocResume(d, f);
   const btn = $(".envoyer", d), st = $(".statut", d), sans = $(".envoyer-sans", d);
@@ -278,22 +292,22 @@ function texteEstimation(f, ecoule) {
 function carteEnCours(f) {
   const d = document.createElement("div");
   d.className = "carte";
-  d.innerHTML = `<div class="ligne"><span class="pastille">En conversion</span><span class="titre"></span></div>
+  d.innerHTML = `<div class="ligne tete-carte"><span class="pastille">En conversion</span><span class="titre"></span><span class="boutons"></span></div>
     <progress max="100"></progress>
-    <div class="ligne-prog"><span class="etape"></span><span class="pct"></span></div>
-    <div class="petit temps"></div><div class="petit estim"></div><div class="boutons"></div>`;
-  $(".titre", d).textContent = f.titre || f.nom_fichier || f.url || f.id;
+    <div class="ligne-prog"><span class="etape"></span><span class="pct"></span></div>`;
+  $(".titre", d).textContent = (f.titre || f.nom_fichier || f.url || f.id).replace(/\.pdf$/i, "");
+  $(".titre", d).title = f.titre || f.nom_fichier || f.url || "";
   const p = f.progression || { pct: 3, etape: "En attente de démarrage" };
   $("progress", d).value = p.pct;
   $(".etape", d).textContent = p.etape;
-  $(".pct", d).textContent = p.pct + " %";
   const debut = f.debut_conversion || f.recu_le;
   const ecoule = debut ? Math.round((Date.now() - new Date(debut)) / 1000) : 0;
+  const e = f.estimation || {}, reste = e.total_s ? e.total_s - ecoule : null;
+  $(".pct", d).textContent = p.pct + " %" + (reste == null ? "" : reste > 0 ? ` · ~${Math.max(1, Math.round(reste / 60))} min` : " · plus long que prévu");
   const quoi = f.pages ? ` · ${f.pages} pages${f.scan ? " scannées" : ""}` : "";
-  $(".temps", d).textContent = "Écoulé : " + duree(ecoule) + quoi;
-  $(".estim", d).textContent = texteEstimation(f, ecoule);
+  d.title = "Écoulé : " + duree(ecoule) + quoi + "\n" + texteEstimation(f, ecoule);
   const b = document.createElement("button");
-  b.textContent = "Dossier"; b.className = "discret";
+  b.textContent = "Dossier"; b.className = "discret petit-bouton";
   b.onclick = () => relais({ action: "ouvrir", id: f.id, quoi: "dossier" });
   $(".boutons", d).appendChild(b);
   const sq = f.squelette || {};
@@ -301,9 +315,10 @@ function carteEnCours(f) {
   else if (sq.etat === "place") {
     const s = document.createElement("div");
     s.className = "squelette";
-    s.innerHTML = `<div class="petit">✍️ Squelette dans <b></b> : prenez vos notes, elles seront reprises dans la note complète.</div>`;
-    $("b", s).textContent = sq.chemin_vault;
-    const o = document.createElement("button"); o.textContent = "Ouvrir le squelette";
+    s.className = "squelette squelette-place";
+    s.innerHTML = `<span class="petit">✍️ Squelette prêt : vos notes seront reprises.</span>`;
+    s.title = sq.chemin_vault;
+    const o = document.createElement("button"); o.textContent = "Ouvrir";
     o.onclick = () => relais({ action: "ouvrir", id: f.id, quoi: "squelette" });
     s.appendChild(o);
     d.appendChild(s);
@@ -346,14 +361,14 @@ function blocSquelette(f) {
 
 function afficherActives(force) {
   const zone = $("#actives");
-  if (!force) {                             // ne pas reconstruire sous les doigts de Vincent
+  if (!force) {                             // ne pas reconstruire sous les doigts de l'utilisateur
     const a = document.activeElement;
     const enSaisie = a && zone.contains(a) && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName);
     const message = [...zone.querySelectorAll(".statut")].some(statutRetient);
     if (enSaisie || message) { rafraichirEnAttente = true; return; }   // reporté au prochain rafraîchissement
   }
   rafraichirEnAttente = false;
-  const saisies = {};                       // garde ce que Vincent a déjà tapé lors d'un rafraîchissement
+  const saisies = {};                       // garde ce que l'utilisateur a déjà tapé lors d'un rafraîchissement
   const CH = [".res-nature", ".res-seance", ".res-date", ".res-sujets"];
   zone.querySelectorAll(".note[data-id]").forEach((c) => (saisies[c.dataset.id] = { nom: $(".nom", c).value, cours: $(".cours", c).value,
     res: CH.map((k) => { const e = $(k, c); return e ? e.value : null; }) }));
@@ -363,7 +378,13 @@ function afficherActives(force) {
   const actives = etat.actives;
   $("#compte-actives").textContent = actives.length ? `(${actives.length})` : "";
   if (!actives.length) { zone.innerHTML = `<p class="vide">Aucune note en attente.</p>`; return; }
-  for (const f of actives) {
+  // Deux groupes : ce qui se convertit encore (ou a échoué), puis ce qui est prêt à envoyer dans Obsidian.
+  const prets = actives.filter((f) => f.etat === "prete"), autres = actives.filter((f) => f.etat !== "prete");
+  const groupe = (texte, n) => { const h = document.createElement("h2"); h.textContent = `${texte} (${n})`; zone.appendChild(h); };
+  let titrePrets = false;
+  if (autres.length) groupe("En cours de conversion", autres.length);
+  for (const f of [...autres, ...prets]) {
+    if (f.etat === "prete" && !titrePrets) { groupe("Prêtes à envoyer dans Obsidian", prets.length); titrePrets = true; }
     if (f.etat === "prete") {
       const c = cartePrete(f);
       if (saisies[f.id]) { $(".nom", c).value = saisies[f.id].nom; $(".cours", c).value = saisies[f.id].cours; $(".nom", c).oninput();
@@ -384,6 +405,43 @@ function afficherActives(force) {
       zone.appendChild(c);
     }
   }
+}
+
+/** Bas de la fenêtre : les derniers documents envoyés dans Obsidian, puis un accès à tout l'historique. */
+const NB_DERNIERS = 3;
+function afficherRecents() {
+  const zone = $("#recents");
+  zone.textContent = "";
+  const placees = [...(etat.archive || [])].sort((a, b) => String(b.place_le || "").localeCompare(String(a.place_le || "")));
+  const h = document.createElement("h2");
+  h.textContent = "Derniers envoyés";
+  zone.appendChild(h);
+  const liste = document.createElement("div");
+  liste.className = "carte derniers";
+  zone.appendChild(liste);
+  if (!placees.length) { const p = document.createElement("div"); p.className = "vide dernier"; p.textContent = "Rien d'envoyé pour l'instant."; liste.appendChild(p); }
+  else {
+    for (const f of placees.slice(0, NB_DERNIERS)) {
+      const l = document.createElement("div");
+      l.className = "dernier";
+      const t = document.createElement("div");
+      t.className = "dernier-texte";
+      const nom = document.createElement("div"); nom.className = "dernier-nom"; nom.textContent = f.nom || f.titre || f.id;
+      const sous = document.createElement("div"); sous.className = "petit"; sous.textContent = [f.cours, f.place_le ? dateCourte(f.place_le) : ""].filter(Boolean).join(" · ");
+      t.append(nom, sous);
+      const o = document.createElement("button"); o.className = "petit-bouton"; o.textContent = "Ouvrir";
+      o.title = f.chemin_vault || "";
+      o.onclick = () => relais({ action: "ouvrir", id: f.id, quoi: "note" });
+      l.append(t, o);
+      liste.appendChild(l);
+    }
+  }
+  // Collé au bas du bloc : un clic ouvre tout l'historique.
+  const b = document.createElement("button");
+  b.className = "lien-historique";
+  b.textContent = (placees.length ? `Voir tout l'historique (${placees.length} document${placees.length > 1 ? "s" : ""})` : "Voir l'historique") + " ›";
+  b.onclick = () => montrerVue("archive");
+  liste.appendChild(b);
 }
 
 async function relancer(f, bouton) {
@@ -462,7 +520,7 @@ function carteCoursPlan(c) {
   const st = $(".statut", d), b = c.bilan || {};
   const garde = messagesPlan[c.slug];
   if (garde && Date.now() - garde.le < DUREE_MESSAGE_PLAN) poserStatut(st, garde.texte, garde.type);
-  $(".titre", d).textContent = c.cours_vault;
+  $(".titre", d).textContent = "Suivi Moodle — " + c.cours_vault;
   $(".resume", d).textContent = (c.derniere_carte ? "Carte du " + dateCourte(c.derniere_carte) : "Pas encore de carte")
     + ` · ${b.recues || 0} reçues / ${b.total || 0} · ${(c.a_envoyer || []).length} à envoyer`;
 
@@ -486,7 +544,9 @@ function carteCoursPlan(c) {
     zone.appendChild(ul);
   }
 
-  const aEnvoyer = c.a_envoyer || [];
+  // La liste « À envoyer » répétait la structure Moodle affichée juste au-dessus (lignes ○, un clic ouvre le document) :
+  // elle n'est plus dessinée ; le nombre reste dans la ligne de résumé de la carte.
+  const aEnvoyer = [];
   if (aEnvoyer.length) {
     const zone = $(".a-envoyer", d);
     zone.appendChild(titreH3("À envoyer"));
@@ -597,7 +657,7 @@ function ligneNotionAReunir(p) {
 function blocPlanCours(p, aCarte) {
   const d = document.createElement("div");
   d.className = "carte bloc-plan-cours";
-  d.appendChild(titreH3("Plan du cours — " + p.cours_vault));
+  d.appendChild(titreH3("Plan du cours (parties et thèmes) — " + p.cours_vault));
   const msg = document.createElement("div");
   msg.className = "petit";
   msg.textContent = p.message || "";
@@ -685,6 +745,133 @@ function blocPlanCours(p, aCarte) {
   return d;
 }
 
+const MARQUES_ETAT = { placee: ["●", "dans le vault"], recue: ["◐", "reçue, pas encore placée"], a_envoyer: ["○", "à envoyer"], autre: ["·", "rien à convertir"] };
+
+/** Pastille du tag d'une note du vault : une liste qui écrit le choix dans l'en-tête de la note (propriété nature). */
+function pastilleNature(r) {
+  const sel = document.createElement("select");
+  sel.className = "tag-nature" + (r.nature ? " nature-" + r.nature : " sans-nature");
+  sel.title = "Tag de la note (propriété « nature » dans Obsidian)";
+  const choix = r.nature === "squelette" ? ["squelette", ...NATURES] : NATURES;
+  if (!r.nature) { const o = document.createElement("option"); o.value = ""; o.textContent = "— tag —"; o.selected = true; sel.appendChild(o); }
+  for (const n of choix) { const o = document.createElement("option"); o.value = n; o.textContent = LIBELLES_NATURE[n]; if (n === r.nature) o.selected = true; sel.appendChild(o); }
+  sel.onchange = async () => {
+    if (!sel.value) return;
+    sel.disabled = true;
+    const rep = await relais({ action: "changer_nature", chemin: r.chemin, nature: sel.value });
+    if (!rep.ok) sel.title = rep.refus || rep.erreur || "Tag non enregistré";
+    chargerPlan();
+  };
+  return sel;
+}
+
+/** Avancement : documents à convertir (tout sauf « rien à convertir ») et, parmi eux, ceux déjà dans le vault. */
+function avancement(ressources) {
+  const utiles = ressources.filter((r) => r.etat !== "autre");
+  return { faits: utiles.filter((r) => r.etat === "placee").length, total: utiles.length };
+}
+
+/** Pastille « faits / total » : verte quand tout est dans le vault, orange s'il en manque, grise sans document. */
+function compteur({ faits, total }, classe = "compteur") {
+  const s = document.createElement("span");
+  s.className = classe + (!total ? " vide" : faits === total ? " complet" : " incomplet");
+  s.textContent = `${faits} / ${total}`;
+  s.title = total ? `${faits} document(s) sur ${total} dans le vault` : "Aucun document à convertir";
+  return s;
+}
+
+/** Structure Moodle d'un cours : en-tête avec l'avancement, puis les sections dans l'ordre, chaque ressource avec son
+ *  état et son tag, clic = ouvrir dans Moodle. */
+function blocStructure(c) {
+  const d = document.createElement("div");
+  d.className = "carte structure-moodle";
+  const sections = c.structure || [];
+  const legende = document.createElement("div");
+  legende.className = "etiquette-structure";
+  legende.textContent = "Structure Moodle";
+  d.appendChild(legende);
+  const tete = document.createElement("div");
+  tete.className = "tete-cours";
+  const nomCours = document.createElement("span");
+  nomCours.className = "nom-cours";
+  nomCours.textContent = c.cours_vault;
+  tete.appendChild(nomCours);
+  const tout = avancement(sections.flatMap((s) => s.ressources));
+  if (sections.length) tete.appendChild(compteur(tout));
+  d.appendChild(tete);
+  if (sections.length) {
+    const barre = document.createElement("div");
+    barre.className = "barre-avancement";
+    const plein = document.createElement("div");
+    plein.style.width = (tout.total ? Math.round(100 * tout.faits / tout.total) : 0) + "%";
+    barre.appendChild(plein);
+    d.appendChild(barre);
+  }
+  if (!sections.length) {
+    const p = document.createElement("div");
+    p.className = "petit";
+    p.textContent = "Structure indisponible : cliquez sur « Planifier ce cours » sur la page Moodle du cours.";
+    d.appendChild(p);
+    return d;
+  }
+  for (const s of sections) {
+    const h = document.createElement("div");
+    h.className = "section-moodle";
+    const neufs = s.ressources.filter((r) => r.nouveau).length;
+    const t = document.createElement("span");
+    t.className = "titre-section";
+    t.textContent = s.titre;
+    h.appendChild(t);
+    if (neufs) { const n = document.createElement("span"); n.className = "nouveau"; n.textContent = neufs + " new"; h.appendChild(n); }
+    h.appendChild(compteur(avancement(s.ressources), "compteur-section"));
+    d.appendChild(h);
+    const ul = document.createElement("ul");
+    for (const r of s.ressources) {
+      const [signe, sens] = MARQUES_ETAT[r.etat] || MARQUES_ETAT.autre;
+      const li = document.createElement("li");
+      li.className = "ress-moodle etat-" + r.etat;
+      const m = document.createElement("span");
+      m.className = "marque point-" + r.etat;
+      m.title = sens;
+      m.setAttribute("aria-label", signe + " " + sens);
+      const a = document.createElement("a");
+      a.textContent = r.nom || "(sans nom)";
+      a.className = "nom-ress";
+      a.title = `${r.nom} — ${TYPES_RESSOURCE[r.type] || r.type || "Ressource"} · ${sens}`;
+      if (r.url) { a.href = r.url; a.onclick = (e) => { e.preventDefault(); chrome.tabs.create({ url: r.url }); }; }
+      li.append(m, a);
+      if (r.nouveau) { const n = document.createElement("span"); n.className = "nouveau"; n.textContent = "new"; n.title = "Apparu à la dernière planification"; li.appendChild(n); }
+      if (r.chemin) li.appendChild(pastilleNature(r));
+      ul.appendChild(li);
+    }
+    d.appendChild(ul);
+  }
+  const leg = document.createElement("div");
+  leg.className = "petit legende";
+  for (const [etat, texte] of [["placee", "dans le vault"], ["recue", "reçue"], ["a_envoyer", "à envoyer"], ["autre", "rien à convertir"]]) {
+    const i = document.createElement("span");
+    i.className = "legende-item";
+    const p = document.createElement("span");
+    p.className = "marque point-" + etat;
+    i.append(p, document.createTextNode(texte));
+    leg.appendChild(i);
+  }
+  d.appendChild(leg);
+  return d;
+}
+
+/** Tout ce qui concerne un cours : structure Moodle, carte du cours, plan du cours. */
+function blocsDuCours(c, courant) {
+  const suivi = carteCoursPlan(c);
+  // Cours de la page : la structure dit déjà le cours et ce qui manque ; la carte de suivi ne garde que ses boutons,
+  // les changements et les ressemblances.
+  if (courant) suivi.classList.add("compacte");
+  const blocs = [blocStructure(c), suivi];
+  const p = plansCours.find((x) => x.slug === c.slug);
+  if (p) blocs.push(blocPlanCours(p, true));
+  return blocs;
+}
+
 function afficherPlan() {
   const zone = $("#plan");
   zone.textContent = "";
@@ -705,10 +892,33 @@ function afficherPlan() {
     zone.appendChild(p);
     return;
   }
+  // Le cours de la page ouverte en haut, déplié ; les autres dessous, un bloc replié par cours.
+  const courant = moodleIdPage ? planCours.find((c) => String((c.cours_moodle || {}).id) === moodleIdPage) : null;
+  // Bouton du haut : un cours déjà planifié se met à jour, il ne se planifie pas une deuxième fois.
+  $("#btn-planifier").textContent = courant ? "Mettre à jour le plan" : "Planifier ce cours";
+  if (courant) for (const b of blocsDuCours(courant, true)) zone.appendChild(b);
+  else if (pageMoodle) {
+    const p = document.createElement("p");
+    p.className = "petit";
+    p.textContent = "Ce cours n'est pas encore planifié : cliquez sur « Planifier ce cours » ci-dessus.";
+    zone.appendChild(p);
+  }
   for (const c of planCours) {
-    zone.appendChild(carteCoursPlan(c));
-    const p = plansCours.find((x) => x.slug === c.slug);
-    if (p) zone.appendChild(blocPlanCours(p, true));
+    if (c === courant) continue;
+    const det = document.createElement("details");
+    det.className = "cours-replie";
+    det.open = coursDeplies.has(c.slug);
+    det.ontoggle = () => { if (det.open) coursDeplies.add(c.slug); else coursDeplies.delete(c.slug); };
+    const sm = document.createElement("summary");
+    const nom = document.createElement("span");
+    nom.className = "nom-cours";
+    nom.textContent = c.cours_vault;
+    sm.appendChild(nom);
+    if ((c.structure || []).length) sm.appendChild(compteur(avancement(c.structure.flatMap((s) => s.ressources))));
+    else { const b = c.bilan || {}; const x = document.createElement("span"); x.className = "petit"; x.textContent = `${b.recues || 0} reçues / ${b.total || 0}`; sm.appendChild(x); }
+    det.appendChild(sm);
+    for (const bloc of blocsDuCours(c, false)) det.appendChild(bloc);
+    zone.appendChild(det);
   }
   for (const p of plansCours) if (!planCours.some((c) => c.slug === p.slug)) zone.appendChild(blocPlanCours(p, false));
 }
@@ -743,6 +953,7 @@ async function charger(force) {
   etat = rep;
   afficherActives(force === true);
   afficherArchive();
+  afficherRecents();
   afficherDernierPlan();
   chrome.runtime.sendMessage({ cmd: "badge" });
 }

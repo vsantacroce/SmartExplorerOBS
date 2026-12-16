@@ -16,7 +16,7 @@ ARRIVEE = os.path.join(BASE, "arrivee")
 for d in ("MAS1_IA", "MAS1_Séminaire de restructuration"):
     os.makedirs(os.path.join(VAULT, d))
 os.makedirs(ARRIVEE)
-json.dump({"vault": VAULT, "arrivee": ARRIVEE}, open(os.path.join(INSTALL, "config.json"), "w", encoding="utf-8-sig"), ensure_ascii=False)
+json.dump({"vault": VAULT, "arrivee": ARRIVEE, "squelette_auto": False}, open(os.path.join(INSTALL, "config.json"), "w", encoding="utf-8-sig"), ensure_ascii=False)
 
 res = []
 def verif(nom, cond, detail=""):
@@ -281,7 +281,7 @@ for d in ("MAS1_IA", "MAS1_Séminaire de restructuration"):
 os.makedirs(ARRIVEE2)
 cmd2 = os.path.join(ICI, "faux_claude_plan.cmd")
 open(cmd2, "w").write(f'@echo off\r\n"{sys.executable}" "{os.path.join(ICI, "faux_claude.py")}"\r\n')
-json.dump({"vault": VAULT2, "arrivee": ARRIVEE2, "claude": cmd2, "skill": os.path.join(INSTALL2, "programme", "skill")},
+json.dump({"vault": VAULT2, "arrivee": ARRIVEE2, "squelette_auto": False, "claude": cmd2, "skill": os.path.join(INSTALL2, "programme", "skill")},
           open(os.path.join(INSTALL2, "config.json"), "w", encoding="utf-8-sig"), ensure_ascii=False)
 RELAIS2 = os.path.join(INSTALL2, "programme", "relais.py")
 PDF_B64 = base64.b64encode(b"%PDF-1.4\n" + b"0" * 500).decode()

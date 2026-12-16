@@ -36,6 +36,26 @@ Vos documents, `Documents\Obsidian-Arrivée` et le vault ne sont jamais effacés
 
 ---
 
+## v0.7.0 — Encadré « ✍️ Mes notes » et propriété `status` · 11.12.2026 (en test, pas encore étiquetée)
+
+- **Squelette** : un bloc `> [!mes-notes] ✍️ Mes notes` vide sous chaque diapositive ou page. Les notes écrites dedans, ou sous le titre comme avant, sont reprises.
+- **Note complète** : les notes arrivent sous la même diapositive dans un seul encadré `[!mes-notes]` (avant : `[!note]`). Un bloc laissé vide ne crée rien. Le type `mes-notes` se colore avec le plugin Callout Manager.
+- **En-tête des notes** : `status` remplace `statut` (mêmes valeurs).
+- **`programme/migrer_notes.py`** : met les notes existantes au nouveau format, à blanc par défaut, avec copie des originaux hors du vault.
+- **Contrats** (`contrats/`) : quatre contrats entre l'extension, le relais et Tabula, vérifiés par `python contrats/verifier.py`.
+- **Plan de cours** : structure Moodle du cours de la page en haut (pastilles ✓ ● ○ ·, clic = ouvrir sur Moodle), autres cours repliés ; pastille rouge « new » sur ce qui est apparu depuis la planification précédente ; titre de section complété par le thème annoncé (« Topic 3 — La fusion ») ; index caché des documents dans la note « Moodle — <cours> ».
+- **Tags** : Cours, Exercice, Syllabus, Annexe, Quiz, Squelette (`programme/tags.py`) ; changement du tag depuis la structure (action `changer_nature`), écrit dans l'en-tête de la note.
+- **Fenêtre Brave, direction « Tableau de bord »** : couleurs neutres, compteur « faits / total » et barre d'avancement par cours, compteur par section, pastilles d'état dessinées, tags en couleur, cours repliés avec leur compteur.
+- **« Envoyer une leçon » allégée** : tag, séance et date sur une ligne ; « ⚠ valeurs à vérifier » en évidence ; question, idée centrale, sujets, durée et coût repliés dans « Résumé et détails » ; carte de conversion sur trois lignes (étape, %, minutes restantes).
+- **Titres de diapositive « Titre (Slide N) »** : le numéro à la fin, dans le squelette et la note convertie (`assemble_slides.py`, `squelette.py`) ; les anciens titres restent lus (`squelette.tete`, `resumer._diapo`) ; `migrer_notes.py` convertit les notes existantes.
+- **Structure Moodle** : disque vert ● quand la note est dans le vault, ◐ reçue, ○ à envoyer.
+- **Squelette placé d'office** quand le cours est connu (réglage `squelette_auto`), avec cours, date et séance proposés ; ouvert dans Obsidian.
+- **Résumé complet** : nouvelle rubrique « Résumé par partie » (consigne du résumé complétée), noms des concepts et des formules ; modèle du résumé par défaut : Opus.
+- **Repères préremplis** (`programme/reperes.py`) : cours, date et numéro de séance proposés à la réception, modifiables.
+- **Noms** : l'extension et son programme s'appellent SmartExplorerMoodle ; le plugin Obsidian, SmartExplorerOBS.
+- **Fiche des fonctions** : `docs/FONCTIONS.md`, tenue à jour par le vérificateur des contrats.
+- Essais : `essai_mes_notes.py` (15), `essai_tags.py` (15), `essai_structure.py` (14), `essai_reperes.py` (10), `essai_resume_complet.py` (16), `essai_migration.py` (13), `essai_convertisseur.py` (226), `essai_concepts.py` (147).
+
 ## v0.6.1 — Plan du cours : leçon lue en entier · 24.11.2026
 
 **Correction :** la comparaison d'une leçon avec le plan du cours lit maintenant tout le document. Une leçon longue est découpée en morceaux de 60'000 caractères au plus, aux titres de section, comme pour le résumé. Chaque morceau voit les parties déjà proposées par les morceaux précédents et ne les répète pas. Le coût affiché additionne tous les appels.

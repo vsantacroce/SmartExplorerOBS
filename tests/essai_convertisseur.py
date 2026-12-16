@@ -444,7 +444,7 @@ if os.path.exists(PDF):
             note = z.read(rap["note"]).decode("utf-8").replace("\r\n", "\n")   # note écrite en mode texte : CRLF sous Windows
         secs, cle = {}, None
         for l in note.split("\n"):
-            m = re.match(r"^#+ Diapo (\d+) — ", l)
+            m = re.search(r"^#+ .*\(Slide (\d+)\)$", l)
             if m:
                 cle = int(m.group(1))
             elif re.match(r"^#+ ", l):
@@ -622,7 +622,7 @@ def formules5(W):
 
 
 # note produite par le code d'avant la tâche 5 (encadré avec le texte brut)
-NOTE5_AVANT = ('---\ntype: document\ntitre: "Cout du capital"\ndate: 2026-11-23\nstatut: à traiter\nsource: essai.pdf\n---\n\n'
+NOTE5_AVANT = ('---\ntype: document\ntitre: "Cout du capital"\ndate: 2026-11-23\nstatus: à traiter\nsource: essai.pdf\n---\n\n'
                + PHRASE5 + "\n\n> [!success] Formule\n> " + WACC5 + "\n")
 W5 = fabriquer5([WACC5])
 W6 = None

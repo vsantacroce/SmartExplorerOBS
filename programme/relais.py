@@ -30,7 +30,9 @@ import concepts
 import placer
 import plan
 import plan_relais
+import reperes
 import squelette
+import tags
 
 ICI = os.path.dirname(os.path.abspath(__file__))
 TAILLE_MAX_REPONSE = 900_000          # Chromium refuse une réponse de plus de 1 Mo
@@ -56,7 +58,7 @@ def resume_fiche(f):
     cles = ("id", "etat", "type", "titre", "url", "nom_fichier", "nom_propose", "cours_propose", "nom", "cours",
             "recu_le", "termine_le", "place_le", "erreur", "interrompue_le", "relances", "alertes", "a_verifier", "resume", "mesures",
             "chemin_vault", "remarques_placement", "signalements", "etape", "pages", "scan", "debut_conversion",
-            "squelette", "moodle", "contenu", "contenu_etat", "contenu_erreur", "mesures_resume",
+            "squelette", "moodle", "date_proposee", "seance_proposee", "contenu", "contenu_etat", "contenu_erreur", "mesures_resume",
             "contenu_apres_placement", "plan_reconciliation")
     r = {k: f.get(k) for k in cles if f.get(k) is not None}
     if plan_relais.reconciliation_interrompue(r.get("plan_reconciliation")):   # affichage seulement : fiche intacte
@@ -282,10 +284,43 @@ def action_envoyer(cfg, msg):
             fiche["cours_propose"] = fiche["cours_propose"] or c["cours_vault"]
         else:                              # cours pas encore cartographié : rapproché à la cartographie
             fiche["moodle"] = {"cmid": cmid, "cours": None, "cours_id": cours_id}
+    # Repères préremplis dans le menu (modifiables) : date et numéro de séance ; cours du jour si rien ne l'a trouvé.
+    try:
+        import datetime
+        jour = datetime.date.today()
+        c_doc = (carte.par_moodle(cfg, cours_id) if cours_id else None) or (plan_relais.par_cmid(cfg, cmid) if cmid else None)
+        fiche.update(reperes.proposer(c_doc, cmid, (msg.get("titre"), nom), jour))
+        if not fiche.get("cours_propose"):
+            fiche["cours_propose"] = (c_doc or {}).get("cours_vault") or reperes.cours_du_jour(carte.toutes(cfg), jour)
+    except Exception:                      # une proposition manquée ne bloque jamais la réception
+        pass
     commun.ecrire_fiche(cfg, fiche)
     commun.journal(cfg, "envois", f"{ident}\t{typ}\t{msg.get('url') or nom}")
+    squelette_auto(cfg, fiche)
     lancer_conversion(cfg, ident, fiche["essai"])
     return {"ok": True, "id": ident}
+
+
+def squelette_auto(cfg, fiche, ouvrir=True):
+    """Place le squelette tout de suite, sans clic, quand le cours est connu (réglage `squelette_auto`, vrai par défaut) :
+    on peut prendre des notes pendant que la conversion tourne. Cours inconnu ou nom déjà pris : le squelette reste
+    à placer à la main dans le menu. Ne lève jamais : un placement manqué ne bloque pas la conversion."""
+    sq = fiche.get("squelette") or {}
+    if not cfg.get("squelette_auto", True) or sq.get("etat") != "pret" or not fiche.get("cours_propose"):
+        return False
+    try:
+        reperes_ = {"date_seance": fiche.get("date_proposee"), "seance": fiche.get("seance_proposee")}
+        placee = placer.placer_squelette(cfg, fiche["id"], sq.get("nom_propose") or "Notes", fiche["cours_propose"], reperes_)
+    except (placer.Refus, OSError, ValueError) as e:
+        commun.journal(cfg, "envois", f"{fiche['id']}\tsquelette non placé d'office\t{e}")
+        return False
+    commun.journal(cfg, "envois", f"{fiche['id']}\tsquelette placé d'office\t{placee['squelette'].get('chemin_vault')}")
+    if ouvrir:
+        try:
+            os.startfile(placer.lien_obsidian(cfg, {"chemin_vault": placee["squelette"]["chemin_vault"]}))
+        except (OSError, AttributeError):
+            pass
+    return True
 
 
 def action_placer_squelette(cfg, msg):
@@ -411,7 +446,7 @@ ACTIONS = {"etat": action_etat, "envoyer": action_envoyer, "placer": action_plac
            "cartographier": plan_relais.cartographier, "plan_etat": plan_relais.plan_etat, "concepts_decider": action_concepts_decider,
            "plan_decider": action_plan_decider,
            "rattacher": plan_relais.rattacher, "mettre_a_jour": plan_relais.mettre_a_jour,
-           "dossier_fichiers": plan_relais.dossier_fichiers, "ping": lambda c, m: {"ok": True, "pong": True}}
+           "dossier_fichiers": plan_relais.dossier_fichiers, "changer_nature": tags.action_changer, "ping": lambda c, m: {"ok": True, "pong": True}}
 
 
 def main():

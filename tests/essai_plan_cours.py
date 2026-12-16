@@ -14,7 +14,7 @@ ARRIVEE = os.path.join(BASE, "arrivee")
 os.makedirs(os.path.join(VAULT, "MAS1_Test"))
 os.makedirs(ARRIVEE)
 with open(os.path.join(INSTALL, "config.json"), "w", encoding="utf-8-sig") as f:
-    json.dump({"vault": VAULT, "arrivee": ARRIVEE}, f, ensure_ascii=False)
+    json.dump({"vault": VAULT, "arrivee": ARRIVEE, "squelette_auto": False}, f, ensure_ascii=False)
 
 def lit(chemin, mode="r"):
     with open(chemin, mode, **({} if "b" in mode else {"encoding": "utf-8"})) as f:
@@ -761,7 +761,7 @@ verif("rendu_reference : nom de la note", plan.nom_note(plan_reference()) == "Pl
 verif("rendu_reference : en-tête", md.startswith('---\ntype: plan-cours\ncours: "MAS1_Test"\nmise_a_jour: "')
       and "\n---\n# Plan — MAS1_Test\n" in md, md[:200])
 verif("rendu_reference : ligne de bilan exacte",
-      "\n> 3 parties · 1 faite · 1 en cours · 1 repoussée · 2 propositions en attente dans SmartExplorerOBS\n" in md, md[:300])
+      "\n> 3 parties · 1 faite · 1 en cours · 1 repoussée · 2 propositions en attente dans SmartExplorerMoodle\n" in md, md[:300])
 verif("rendu_reference : partie faite ✅", "\n## 1. Principes ✅\n" in md)
 verif("rendu_reference : partie en cours ⏳", "\n## 2. Impôt sur le revenu ⏳\n" in md)
 verif("rendu_reference : partie repoussée", "\n## 3. TVA ↪ repoussée à la séance 9\n" in md)
@@ -788,7 +788,7 @@ p1 = plan.vide(SLUG)
 p1["parties"] = [partie("p1", 1, "Seule")]
 p1["propositions"] = [prop_ajout("op-1", "n1", "Autre")]
 mdp = plan.rendre(CFG, p1)
-verif("pluriel : 1 partie, 1 proposition", "\n> 1 partie · 1 proposition en attente dans SmartExplorerOBS\n" in mdp, mdp[:200])
+verif("pluriel : 1 partie, 1 proposition", "\n> 1 partie · 1 proposition en attente dans SmartExplorerMoodle\n" in mdp, mdp[:200])
 verif("pluriel : sans séance ni changement", "Aucune séance enregistrée." in mdp and "Aucun changement." in mdp)
 verif("rendu : partie prévue sans suffixe ni ligne vide", "\n## 1. Seule\n\n## Séances" in mdp, mdp)
 p1["propositions"] = []

@@ -17,6 +17,7 @@ import concepts
 import moodle
 import placer
 import plan
+import tags
 
 PAS_MOODLE = "Cette page ne ressemble pas à une page de cours Moodle."
 SANS_RESSOURCE = "La page n'a montré aucune ressource : rechargez la page du cours puis relancez Planifier."
@@ -118,7 +119,7 @@ def cartographier(cfg, msg):
             return {"ok": False, "refus": "cours inconnu : " + str(cours_vault)}
         if commun.nettoyer_nom(cours_vault) != cours_vault:
             return {"ok": False, "refus": "le nom du dossier « " + cours_vault + " » contient des caractères interdits pour "
-                                          "SmartExplorerOBS (\\ / : * ? \" < > | # ^ [ ]) : renommez le dossier du cours dans le vault."}
+                                          "SmartExplorerMoodle (\\ / : * ? \" < > | # ^ [ ]) : renommez le dossier du cours dans le vault."}
         if precedente and precedente.get("cours_vault") != cours_vault:
             return {"ok": False, "refus": "ce cours Moodle est déjà relié à « " + str(precedente.get("cours_vault")) + " »."
                     + _changer_liaison(cfg, precedente["cours_vault"])}
@@ -166,6 +167,36 @@ def cartographier(cfg, msg):
     return {"ok": True, "slug": slug, "bilan": bilan, "differences_nouvelles": diffs}
 
 
+def structure(c, a_envoyer=(), cfg=None):
+    """Structure Moodle du cours pour le menu : les sections dans l'ordre, et pour chacune ses ressources
+    (non disparues) avec leur état : "placee" (dans le vault), "recue" (convertie, pas encore placée),
+    "a_envoyer" (convertible, pas encore reçue) ou "autre" (forum, quiz… rien à convertir).
+    "nouveau": True sur une ressource apparue à la dernière planification du cours.
+    Avec `cfg`, une ressource dans le vault porte aussi "chemin" (sa note) et "nature" (le tag lu dans la note)."""
+    manquantes = set(a_envoyer)
+    # Nouveau = vu pour la première fois à la dernière planification (jamais à la toute première : tout y serait nouveau).
+    derniere = c.get("derniere_carte") if len(c.get("cartes") or []) >= 2 else None
+    sortie = []
+    for s in sorted(c.get("sections", []), key=lambda x: x.get("ordre", 0)):
+        ress = []
+        for cmid, r in sorted(c.get("ressources", {}).items(), key=lambda x: int(x[0]) if x[0].isdigit() else 0):
+            if r.get("section") != s["id"] or r.get("disparue_le"):
+                continue
+            e = r.get("etat") or {}
+            etat = ("placee" if e.get("place") or e.get("copie_vault") else "recue" if e.get("recu")
+                    else "a_envoyer" if cmid in manquantes else "autre")
+            ligne = {"cmid": cmid, "nom": r.get("nom", ""), "url": r.get("url", ""), "type": r.get("type"), "etat": etat}
+            if derniere and r.get("premiere_vue") == derniere:
+                ligne["nouveau"] = True
+            chemin = (e.get("place") or [None])[0] or e.get("copie_vault")
+            if cfg and etat == "placee" and chemin:
+                ligne["chemin"] = chemin.replace("\\", "/")
+                ligne["nature"] = tags.lire(cfg, chemin)
+            ress.append(ligne)
+        sortie.append({"titre": carte._titre_section(s), "ressources": ress})
+    return sortie
+
+
 def _resume_cours(cfg, c, fiches):
     slug = commun.nettoyer_nom(c["cours_vault"])
     avant = _etats(c)
@@ -198,7 +229,8 @@ def _resume_cours(cfg, c, fiches):
               and c.get("empreinte_note") == empreinte(carte.rendre(c, bilan, cfg)))
     return {"slug": slug, "cours_vault": c["cours_vault"], "cours_moodle": c.get("cours_moodle"),
             "derniere_carte": c.get("derniere_carte"), "derniere_note": note, "bilan": bilan, "a_envoyer": a_envoyer,
-            "differences_nouvelles": diffs, "ressemblances": ressemblances, "a_mettre_a_jour": not a_jour}
+            "differences_nouvelles": diffs, "ressemblances": ressemblances, "a_mettre_a_jour": not a_jour,
+            "structure": structure(c, bilan["a_envoyer"], cfg)}
 
 
 def _cours_du_plan(cfg):

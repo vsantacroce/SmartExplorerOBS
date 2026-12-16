@@ -50,7 +50,7 @@ Règles (celles du convertisseur Obsidian, adaptées au HTML) :
    type: document
    titre: "<titre>"
    date: "{date}"
-   statut: "à traiter"
+   status: "à traiter"
    source: "{url}"
    ---
 8. Écris la note dans {travail}\\livraison\\<titre>.md. <titre> = le titre principal de la page, sans caractères interdits dans un nom de fichier (\\ / : * ? " < > | # ^ [ ]).

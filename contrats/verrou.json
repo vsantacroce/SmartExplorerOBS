@@ -8,11 +8,11 @@
     "version": 1
   },
   "note": {
-    "sha256": "f315b83cfaafed53e6a7d42f3cb10983c5c94b59467e7fe9eb319d040fcd02d4",
-    "version": 1
+    "sha256": "b7de83af983eff88c6c72f4baf2bb44fe74ea2a690c9aecf6e5d4a6bec7b1b92",
+    "version": 10
   },
   "relais": {
-    "sha256": "af66e6c6605444c498244f1cb2b8499817a5c125b51052febed2e02e1726ab3b",
-    "version": 1
+    "sha256": "23a4544af210631a8db591617e5678b34fa2be1c4b3419b192fc3377f1fb2f6f",
+    "version": 2
   }
 }

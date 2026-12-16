@@ -13,7 +13,7 @@ export function pastille(ouvrir: OuvrirMenu) {
     constructor(readonly view: EditorView) {
       this.dom = document.createElement('div');
       this.dom.className = 'mtb-pastille';
-      this.dom.setAttribute('aria-label', 'MagnaTabula');
+      this.dom.setAttribute('aria-label', 'SmartExplorerOBS');
       this.dom.textContent = '✦';
       this.dom.style.display = 'none';
       this.dom.addEventListener('mousedown', e => { e.preventDefault(); e.stopPropagation(); });

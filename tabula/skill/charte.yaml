@@ -2,7 +2,7 @@
 # Source unique des règles. Le code du plugin lit ces valeurs ; les consignes des agents (agents/*.md) en découlent.
 # Version 6 · 2026-10-16 (renommage : le programme s'appelle MagnaTabula)
 
-charte_version: 19
+charte_version: 22
 
 # Journal d'exécution (JSONL, un fichier par run, dossier logs/ du plugin).
 journal:
@@ -50,6 +50,7 @@ modeles:                           # réglable par agent dans les options
   cartographe:   { id: claude-sonnet-5-5, max_tokens: 3000 }
   extracteur:    { id: claude-haiku-4-5-20251001, max_tokens: 4000, temperature: 0 }
   discussion:    { id: claude-sonnet-5-5, max_tokens: 4000 }
+  guide:         { id: claude-sonnet-5-5, max_tokens: 6000 }      # guide de résolution d'un exercice
   # Aucun paramètre de réflexion envoyé (vitesse). Si l'API refuse l'outil imposé, repli automatique
   # sur tool_choice auto, puis lecture du JSON dans le texte.
 
@@ -62,6 +63,7 @@ blocs:
   titres_respectes: true
   fusion_petites_sections: false
   contexte_selection_partielle: phrase   # phrase entourant une sélection partielle, en lecture seule
+  facteur_correction: 2            # Corriger : blocs deux fois plus grands (taille max et taille min × 2) — demandé le 11.12.2026
 
 # Zones intouchables : remplacées par un repère avant tout envoi, remises en place par le code.
 # Appliquées dans cet ordre ; une zone déjà remplacée n'est plus examinée.
@@ -87,7 +89,7 @@ protection:
     - { nom: tag,           regex: '(?<=^|\s)#[\p{L}\p{N}_/-]*[\p{L}_/-][\p{L}\p{N}_/-]*', drapeaux: 'gmu' }
     - { nom: id_bloc,       regex: '(?<=\s)\^[A-Za-z0-9-]+$', drapeaux: 'gm' }
 
-# Termes marqués par Vincent : obligatoires dans un résumé (non décochables).
+# Termes marqués par l'utilisateur : obligatoires dans un résumé (non décochables).
 marques_obligatoires:
   - { nom: gras,     regex: '\*\*([^*\n]+?)\*\*|__([^_\n]+?)__', drapeaux: 'g' }
   - { nom: surligne, regex: '==([^=\n]+?)==', drapeaux: 'g' }
@@ -139,7 +141,7 @@ resume:
   formes: [puces, prose, mixte]
   longueur_min_pct: 20
   longueur_max_pct: 80
-  profils:                        # modifiables dans les options ; le premier est le profil par défaut (charte v8 : 2 profils, noms choisis par Vincent)
+  profils:                        # modifiables dans les options ; le premier est le profil par défaut (charte v8 : 2 profils, noms choisis par l'utilisateur)
     - nom: Résumé Compréhensif
       prompt_general: "Résumé pour retravailler le cours : garder les définitions, les conditions, les exceptions, les chiffres et les enchaînements d'idées. Compréhensible sans relire l'original."
       style: academique
@@ -184,10 +186,16 @@ synthese:
   prefixe_fichier: "Synthèse - "   # la note créée s'appelle « Synthèse - <note> », à côté de la note
   taille_max_caracteres: 100000    # au-delà, refus propre (note à synthétiser par parties)
 
+guide:                             # guide de résolution en bas d'une note d'exercice (sans résultat chiffré)
+  prefixe_regles: "Règles"         # document de règles du cours : note à la racine du dossier du cours dont le nom commence ainsi
+  max_caracteres_exercice: 60000   # au-delà, refus propre
+  max_caracteres_cours: 150000     # budget total des notes de cours envoyées (celles du même chapitre d'abord)
+  max_caracteres_regles: 20000
+
 atlas:                             # option Atlas (Programme 3 « Synapse » intégré au plugin)
   racine: "Atlas Synaptique"
   themes: "Atlas Synaptique/Thèmes"
-  concepts: "VAULT CONCEPTS"                   # les fiches concept restent dans VAULT CONCEPTS, à la racine du vault (décision de Vincent, 18.10) ; seuls Thèmes et HUB vivent dans Atlas Synaptique
+  concepts: "VAULT CONCEPTS"                   # les fiches concept restent dans VAULT CONCEPTS, à la racine du vault (décision de l'utilisateur, 18.10) ; seuls Thèmes et HUB vivent dans Atlas Synaptique
   hub: "Atlas Synaptique/Atlas - HUB.md"
   etat: "Atlas Synaptique/atlas-etat.json"     # mtimes des notes traitées : une relance ne retraite que le nouveau/modifié
   parallelisme: 4                              # extracteurs en parallèle
@@ -200,6 +208,7 @@ discussion:                        # panneau latéral « Discussion » — quest
   max_outils_complet: 40           # plafond en mode « Accès complet » (gros travaux : exploration note par note)
   max_resultats_recherche: 20      # notes au plus renvoyées par une recherche dans le vault
   caracteres_max_note: 30000       # une note lue par l'agent est tronquée au-delà (pagination : lire_note accepte `depuis`)
+  caracteres_max_note_active: 600000   # la note ouverte part EN ENTIER avec la question (demandé le 11.12.2026) ; au-delà seulement, coupée et signalée
   caracteres_max_note_complet: 100000   # plafond PAR APPEL en mode « Accès complet » (gros travaux) ; la pagination couvre le reste
   historique_max: 16               # messages gardés dans le contexte de la conversation
   max_discussions_par_note: 20     # au-delà, la plus ancienne discussion de la note est oubliée
@@ -216,7 +225,7 @@ passage_automatique:
   min_mots: 20                     # taille minimale d'un passage envoyé
 
 formules:
-  dossier: "VAULT CONCEPTS"        # où vivent les fiches de formules (choix de Vincent, 16.10)
+  dossier: "VAULT CONCEPTS"        # où vivent les fiches de formules (choix de l'utilisateur, 16.10)
   suffixe: " (formule)"            # nom de fiche = <Nom> (formule)
   callout: formule                 # type de callout du bloc vert (stylé par styles.css)
 
@@ -298,6 +307,57 @@ schemas:
             nom: { type: string, description: "nom court de la formule, sans « formule »" }
             latex: { type: string, description: "la formule en LaTeX, sans $$" }
             passage: { type: string, description: "texte exact de l'extrait contenant la formule" }
+  guide:
+    type: object
+    required: [demande, domaine, chapitre, donnees, exercices, attention, manque]
+    additionalProperties: false
+    properties:
+      demande: { type: string, description: "ce que l'exercice fait résoudre, en une phrase" }
+      domaine: { type: string, description: "type de problème, en quelques mots" }
+      chapitre: { type: string, description: "un titre de la liste CHAPITRES recopié tel quel, sinon chaîne vide" }
+      donnees:
+        type: array
+        items:
+          type: object
+          required: [nom, ou]
+          additionalProperties: false
+          properties:
+            nom: { type: string }
+            ou: { type: string, description: "où la donnée se trouve dans l'énoncé" }
+      exercices:
+        type: array
+        minItems: 1
+        items:
+          type: object
+          required: [titre, etapes]
+          additionalProperties: false
+          properties:
+            titre: { type: string, description: "titre de l'exercice ou de la question" }
+            etapes:
+              type: array
+              minItems: 1
+              items:
+                type: object
+                required: [titre, action, formule, source]
+                additionalProperties: false
+                properties:
+                  titre: { type: string }
+                  action: { type: string, description: "quoi faire et avec quelles données, sans le résultat" }
+                  formule: { type: string, description: "LaTeX sans $, recopiée du cours ; chaîne vide si aucune" }
+                  source: { type: string, description: "nom exact d'une note de cours, puis « › titre de diapositive » si possible ; chaîne vide si aucune" }
+                  sous_etapes:
+                    type: array
+                    items:
+                      type: object
+                      required: [titre, action, formule, source]
+                      additionalProperties: false
+                      properties:
+                        titre: { type: string }
+                        action: { type: string }
+                        formule: { type: string }
+                        source: { type: string }
+      attention: { type: array, items: { type: string } }
+      manque: { type: array, items: { type: string }, description: "ce que les notes de cours et les règles ne donnent pas" }
   synthese:
     type: object
     required: [synthese]

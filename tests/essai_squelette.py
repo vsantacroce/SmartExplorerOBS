@@ -14,7 +14,7 @@ os.makedirs(os.path.join(VAULT, "MAS1_Séminaire de restructuration"))
 ARRIVEE = os.path.join(BASE, "Arrivée")
 cmd = os.path.join(ICI, "faux_claude_slides.cmd")
 open(cmd, "w").write(f'@echo off\r\n"{sys.executable}" "{os.path.join(ICI, "faux_claude_slides.py")}"\r\n')
-json.dump({"vault": VAULT, "arrivee": ARRIVEE, "claude": cmd}, open(os.path.join(INSTALL, "config.json"), "w", encoding="utf-8"), ensure_ascii=False)
+json.dump({"vault": VAULT, "arrivee": ARRIVEE, "squelette_auto": False, "claude": cmd}, open(os.path.join(INSTALL, "config.json"), "w", encoding="utf-8"), ensure_ascii=False)
 RELAIS = os.path.join(INSTALL, "programme", "relais.py")
 
 def appel(msg):
@@ -51,7 +51,7 @@ verif("squelette dans SmartExplorer", os.path.isfile(chemin_sq))
 r = appel({"action": "placer_squelette", "id": ident, "nom": "Fusion - Théorie", "cours": "MAS1_Séminaire de restructuration", "ouvrir": False})
 verif("pas de second placement du squelette", not r["ok"], r)
 
-# Vincent écrit ses notes dans Obsidian
+# l'utilisateur écrit ses notes dans Obsidian
 t = open(chemin_sq, encoding="utf-8").read()
 t = t.replace("## Diapo 2 — Les modes de fusion\n", "## Diapo 2 — Les modes de fusion\nle prof insiste : absorption = cas le + fréquent\n- question d'examen 2025\n")
 t = t.replace("## Diapo 1 — Introduction\n", "Cours du 17.11, salle 2034\n## Diapo 1 — Introduction\n") if False else t
@@ -77,9 +77,9 @@ final = open(chemin_sq, encoding="utf-8").read()
 i2, i3 = final.index("## Diapo 2"), final.index("## Diapo 3")
 bloc2 = final[i2:i3]
 verif("notes de la diapo 2 sous la diapo 2, après son texte",
-      "> [!note] ✍️ Mes notes\n> le prof insiste : absorption = cas le + fréquent\n> - question d'examen 2025" in bloc2
+      "> [!mes-notes] ✍️ Mes notes\n> le prof insiste : absorption = cas le + fréquent\n> - question d'examen 2025" in bloc2
       and bloc2.index("Fusion par combinaison") < bloc2.index("Mes notes"), bloc2)
-verif("notes générales en tête", "> [!note] ✍️ Mes notes générales\n> Cours du 17.11, salle 2034" in final.split("## Diapo 1")[0], final[:600])
+verif("notes générales en tête", "> [!mes-notes] ✍️ Mes notes générales\n> Cours du 17.11, salle 2034" in final.split("## Diapo 1")[0], final[:600])
 verif("note d'une diapo absente gardée en fin de note", "## ✍️ Notes non rattachées" in final and "> note sur une diapo absente" in final)
 verif("images de la note complète copiées", os.path.isfile(os.path.join(VAULT, "SmartExplorer", "Attachments - Fusion - Théorie", "FT_fig02_p02.png")))
 archive = os.path.join(VAULT, "SmartExplorer", "Archiver", "Fusion - Théorie (squelette).md")

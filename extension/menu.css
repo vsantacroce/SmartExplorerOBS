@@ -1,12 +1,22 @@
 :root {
-  --fond: #ffffff; --carte: #f6f5fb; --texte: #1f1d2b; --doux: #6b6880; --bord: #e2e0ee;
-  --accent: #7c3aed; --accent-texte: #ffffff; --ok: #15803d; --ok-fond: #dcfce7; --err: #b91c1c; --err-fond: #fee2e2;
-  --att: #a16207; --att-fond: #fef3c7;
+  /* Direction « Tableau de bord » : surfaces neutres, l'état et les tags portent la couleur. */
+  --fond: #ffffff; --carte: #f7f7f6; --texte: #1d1d1b; --doux: #6b6b68; --bord: #e4e4e1;
+  --accent: #1d1d1b; --accent-texte: #ffffff; --ok: #0f6e56; --ok-fond: #e1f5ee; --err: #a32d2d; --err-fond: #fcebeb;
+  --att: #854f0b; --att-fond: #faeeda;
+  --point-ok: #1d9e75; --point-recu: #ba7517; --point-vide: #878787;
+  --tag-cours: #0c447c; --tag-cours-fond: #e6f1fb; --tag-exercice: #633806; --tag-exercice-fond: #faeeda;
+  --tag-syllabus: #3c3489; --tag-syllabus-fond: #eeedfe; --tag-annexe: #444444; --tag-annexe-fond: #efefef;
+  --tag-quiz: #712b13; --tag-quiz-fond: #faece7;
 }
 @media (prefers-color-scheme: dark) {
   :root {
-    --fond: #17161f; --carte: #222030; --texte: #ecebf3; --doux: #a19db8; --bord: #34314a;
-    --accent: #8b5cf6; --ok: #4ade80; --ok-fond: #14321f; --err: #f87171; --err-fond: #3b1717; --att: #fbbf24; --att-fond: #3a2e0d;
+    --fond: #1b1b1a; --carte: #242423; --texte: #ececea; --doux: #a3a3a0; --bord: #383836;
+    --accent: #ececea; --accent-texte: #1b1b1a; --ok: #5dcaa5; --ok-fond: #0b3b30; --err: #f09595; --err-fond: #3b1717;
+    --att: #fac775; --att-fond: #3a2a0d;
+    --point-ok: #5dcaa5; --point-recu: #ef9f27; --point-vide: #8a8a87;
+    --tag-cours: #b5d4f4; --tag-cours-fond: #0c2f52; --tag-exercice: #fac775; --tag-exercice-fond: #3d2a08;
+    --tag-syllabus: #cecbf6; --tag-syllabus-fond: #2c2765; --tag-annexe: #d1d1d1; --tag-annexe-fond: #333332;
+    --tag-quiz: #f5c4b3; --tag-quiz-fond: #4a1b0c;
   }
 }
 * { box-sizing: border-box; }
@@ -61,13 +71,92 @@ progress::-webkit-progress-value { background: var(--accent); border-radius: 4px
 .ressemblance { margin-top: 6px; font-size: 12px; }
 .ressemblance .ligne { margin-bottom: 2px; }
 
-.resume-bloc { margin: 6px 0; }
-.resume-bloc .question, .resume-bloc .idee { font-size: 12px; margin: 2px 0; }
-.resume-bloc .champs-resume { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; }
-.resume-bloc .champs-resume .large { grid-column: 1 / -1; }
-.resume-bloc .err { color: #b3261e; }
+/* Fenêtre « Envoyer une leçon » : l'essentiel visible, le reste dans « Résumé et détails » */
+.tete-carte { margin-bottom: 4px; }
+.tete-carte .date { margin-left: auto; }
+.tete-carte .titre { flex: 1; min-width: 0; }
+.tete-carte .boutons { margin: 0; flex: none; }
+.petit-bouton { padding: 1px 6px; font-size: 11px; }
+.resume-bloc { margin: 4px 0 0; }
+.resume-bloc .champs-resume { display: grid; grid-template-columns: 1.3fr .7fr 1fr; gap: 6px; }
+.resume-bloc .err { color: var(--err); }
+.resume-bloc .attente { margin-top: 6px; }
+.a-verifier:not(:empty) { margin-top: 6px; padding: 3px 7px; border-radius: 6px; background: var(--att-fond); color: var(--att); }
+.info-notes { margin-top: 6px; }
+details.plus { margin-top: 8px; border-top: 1px solid var(--bord); padding-top: 6px; }
+details.plus > summary { cursor: pointer; font-size: 11px; color: var(--doux); }
+details.plus .question, details.plus .idee { font-size: 12px; margin: 4px 0; color: var(--texte); }
+details.plus .mesures { margin-top: 4px; }
+.squelette-place { display: flex; align-items: center; gap: 8px; }
+.squelette-place .petit { flex: 1; }
+.squelette-place button { margin: 0; flex: none; }
 .carte.notions-a-reunir h3 { font-size: 12px; margin: 0 0 4px; color: var(--doux); font-weight: 600; }
 .notion-a-reunir { margin: 6px 0; font-size: 12px; }
 .notion-a-reunir .boutons-notion { display: flex; gap: 6px; margin-top: 3px; }
 .notion-a-reunir button { padding: 2px 8px; font-size: 12px; }
 .proposition-plan { margin: 8px 0; padding-top: 6px; border-top: 1px solid var(--bord, #ddd); font-size: 12px; }
+
+/* Plan de cours : structure Moodle du cours de la page, autres cours repliés */
+.structure-moodle .section-moodle { font-size: 12px; font-weight: 600; margin: 8px 0 2px; }
+.structure-moodle ul { list-style: none; margin: 0; padding-left: 4px; }
+.ress-moodle { display: flex; align-items: center; gap: 7px; font-size: 12px; margin: 3px 0; }
+.ress-moodle a { color: inherit; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+.ress-moodle a:hover { text-decoration: underline; }
+.ress-moodle.etat-a_envoyer { font-weight: 600; }
+.ress-moodle.etat-autre { color: var(--doux); }
+/* En-tête : nom du cours, compteur, barre d'avancement */
+.structure-moodle { background: var(--fond); }
+.structure-moodle .etiquette-structure { font-size: 10px; text-transform: uppercase; letter-spacing: .06em; color: var(--doux); }
+.tete-cours { display: flex; align-items: center; gap: 8px; margin: 2px 0 6px; }
+.tete-cours .nom-cours { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.compteur, .compteur-section { flex: none; font-size: 11px; font-variant-numeric: tabular-nums; padding: 1px 7px; border-radius: 6px; }
+.compteur.complet { background: var(--ok-fond); color: var(--ok); }
+.compteur.incomplet { background: var(--att-fond); color: var(--att); }
+.compteur.vide { background: var(--carte); color: var(--doux); }
+.compteur-section { margin-left: auto; padding: 0 0 0 6px; color: var(--doux); }
+.compteur-section.complet { color: var(--ok); }
+.barre-avancement { height: 4px; border-radius: 2px; background: var(--bord); overflow: hidden; margin-bottom: 8px; }
+.barre-avancement > div { height: 100%; background: var(--point-ok); border-radius: 2px; }
+.structure-moodle .section-moodle { font-size: 11px; color: var(--doux); margin: 10px 0 3px; padding-bottom: 2px; border-bottom: 1px solid var(--bord); gap: 4px; }
+.structure-moodle .section-moodle .titre-section { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.structure-moodle ul { list-style: none; margin: 0; padding: 0; }
+/* Pastilles d'état : disque plein = dans le vault, plein orange = reçu, cercle vide = à envoyer, petit point = rien à convertir */
+.marque { flex: none; width: 8px !important; height: 8px; border-radius: 50%; box-sizing: border-box; font-size: 0; }
+.marque.point-placee { background: var(--point-ok); }
+.marque.point-recue { background: var(--point-recu); }
+.marque.point-a_envoyer { border: 1.5px solid var(--point-vide); }
+.marque.point-autre { width: 4px !important; height: 4px; margin: 0 2px; background: var(--bord); }
+.structure-moodle .legende { margin-top: 10px; display: flex; flex-wrap: wrap; gap: 4px 12px; }
+.legende-item { display: inline-flex; align-items: center; gap: 5px; }
+details.cours-replie { margin-bottom: 8px; }
+details.cours-replie > summary { cursor: pointer; display: flex; align-items: center; gap: 8px; padding: 8px 10px; background: var(--carte); border: 1px solid var(--bord); border-radius: 8px; font-size: 13px; font-weight: 600; list-style: none; }
+details.cours-replie > summary::-webkit-details-marker { display: none; }
+details.cours-replie > summary::before { content: "›"; color: var(--doux); transition: transform .15s; }
+details.cours-replie[open] > summary::before { transform: rotate(90deg); }
+details.cours-replie > summary .nom-cours { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+details.cours-replie[open] > summary { margin-bottom: 8px; }
+.ress-moodle { align-items: center; }
+.ress-moodle a.nom-ress { flex: 1; min-width: 0; }
+select.tag-nature { flex: none; width: auto; margin: 0; font-size: 11px; padding: 0 4px; border-radius: 6px; border: 1px solid var(--bord); background: var(--carte); color: inherit; max-width: 92px; }
+select.tag-nature.nature-cours { background: var(--tag-cours-fond); color: var(--tag-cours); border-color: transparent; }
+select.tag-nature.nature-exercice { background: var(--tag-exercice-fond); color: var(--tag-exercice); border-color: transparent; }
+select.tag-nature.nature-syllabus { background: var(--tag-syllabus-fond); color: var(--tag-syllabus); border-color: transparent; }
+select.tag-nature.nature-annexe { background: var(--tag-annexe-fond); color: var(--tag-annexe); border-color: transparent; }
+select.tag-nature.nature-quiz { background: var(--tag-quiz-fond); color: var(--tag-quiz); border-color: transparent; }
+select.tag-nature.nature-squelette, select.tag-nature.sans-nature { color: var(--doux); border-style: dashed; }
+.nouveau { flex: none; margin-left: 4px; padding: 0 4px; border-radius: 6px; background: #dc2626; color: #fff; font-size: 8px; line-height: 12px; font-weight: 700; text-transform: lowercase; }
+/* une entrée = une ligne : le nom est coupé par « … », la pastille new et le tag gardent leur place */
+.ress-moodle { flex-wrap: nowrap; min-width: 0; }
+.ress-moodle a { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.structure-moodle .section-moodle { display: flex; align-items: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.structure-moodle ul { min-width: 0; }
+.carte.cours-plan.compacte > .ligne, .carte.cours-plan.compacte > .resume { display: none; }
+.carte.cours-plan.compacte .boutons { margin-top: 0; }
+/* Bas de « Envoyer une leçon » : derniers envoyés et accès à l'historique */
+.derniers { padding: 4px 10px; }
+.dernier { display: flex; align-items: center; gap: 8px; padding: 6px 0; }
+.dernier + .dernier { border-top: 1px solid var(--bord); }
+.dernier-texte { flex: 1; min-width: 0; }
+.dernier-nom { font-size: 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lien-historique { display: block; width: calc(100% + 20px); margin: 4px -10px -4px; padding: 7px 10px; text-align: left; border: 0; border-top: 1px solid var(--bord); border-radius: 0 0 8px 8px; background: none; color: var(--doux); font-size: 12px; }
+.lien-historique:hover { color: var(--texte); background: var(--bord); }

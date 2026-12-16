@@ -38,6 +38,26 @@ export async function corriger(ia: ContexteIA, bloc: BlocPrepare, contexte = '',
   return { statut: 'ok', texte, alertes };
 }
 
+/** Type de l'encadré des notes de l'utilisateur (contrats/note.json) : le bouton du bloc et la commande « Corriger mon bloc
+ *  Mes notes » envoient tout le contenu du bloc à cette option, qui ne corrige que l'orthographe (jamais le fond). */
+export const ENCADRE_MES_NOTES = 'mes-notes';
+
+/** Lignes du contenu du bloc « Mes notes » qui contient la ligne donnée : { debut, fin } (indices de lignes, bornes
+ *  comprises, sans la ligne de titre du bloc), ou null si la ligne n'est pas dans un tel bloc ou si le bloc est vide. */
+export function blocMesNotes(lignes: string[], ligne: number): { debut: number; fin: number } | null {
+  const titre = (l: string) => new RegExp('^>\\s*\\[!' + ENCADRE_MES_NOTES + '\\]', 'i').test(l);
+  if (ligne < 0 || ligne >= lignes.length || !lignes[ligne].startsWith('>')) return null;
+  let t = ligne;
+  while (t >= 0 && lignes[t].startsWith('>') && !titre(lignes[t])) t--;
+  if (t < 0 || !titre(lignes[t])) return null;
+  let fin = t;
+  while (fin + 1 < lignes.length && lignes[fin + 1].startsWith('>') && !titre(lignes[fin + 1])) fin++;
+  let debut = t + 1;
+  while (debut <= fin && !lignes[debut].replace(/^>\s?/, '').trim()) debut++;
+  while (fin >= debut && !lignes[fin].replace(/^>\s?/, '').trim()) fin--;
+  return debut <= fin ? { debut, fin } : null;
+}
+
 export const OPTION_CORRIGER: Option = {
   id: 'correction',
   titre: 'Corriger',

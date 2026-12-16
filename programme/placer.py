@@ -1,6 +1,6 @@
 """placer.py — le SEUL code qui écrit dans le vault. Aucune IA.
 
-Appelé par le relais quand Vincent clique « Envoyer » dans le menu de l'extension.
+Appelé par le relais quand l'utilisateur clique « Envoyer » dans le menu de l'extension.
 Règles fixes :
   1. Toutes les retouches (nom, propriétés, images en conflit) se font dans le dossier
      d'arrivée, hors du vault.
@@ -27,6 +27,7 @@ import urllib.parse
 import commun
 import resumer
 import squelette
+import tags
 
 IMAGES = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".bmp")
 LIEN = re.compile(r"!\[\[([^\]|#]+)([^\]]*)\]\]")
@@ -144,8 +145,7 @@ def etiquettes_du_resume(contenu, etiquettes):
             pass
         return None
 
-    natures = {n.casefold(): n for n in resumer.NATURES}
-    nature = premier(lambda v: natures.get(v.casefold()), etiquettes.get("nature"), contenu.get("nature"))
+    nature = premier(tags.tag, etiquettes.get("nature"), contenu.get("nature"))   # tag canonique (tags.TAGS)
     seance = premier(lambda v: v if re.fullmatch(r"[0-9]{1,4}", v) else None,
                      etiquettes.get("seance"), reperes.get("seance"))
     date = premier(date_reelle, etiquettes.get("date_seance"), reperes.get("date"))
@@ -377,7 +377,7 @@ def _verifier_nom_cours(cfg, nom, cours):
     return nom, vault, depot
 
 
-def placer_squelette(cfg, ident, nom, cours):
+def placer_squelette(cfg, ident, nom, cours, reperes=None):
     """Place la note « titres seulement » dans SmartExplorer, pour prendre des notes. Ajout seulement."""
     fiche = commun.lire_fiche(cfg, ident)
     sq = fiche.get("squelette") or {}
@@ -394,6 +394,9 @@ def placer_squelette(cfg, ident, nom, cours):
     entete, corps = lire_proprietes(texte)
     poser_propriete(entete, "titre", nom)
     poser_propriete(entete, "cours", cours)
+    for cle, valeur in ((reperes or {}).items()):                      # date et numéro de séance proposés à la réception
+        if cle in ("date_seance", "seance") and isinstance(valeur, str) and valeur.strip():
+            poser_propriete(entete, cle, valeur.strip())
     corps = re.sub(r"^# .*$", lambda m: "# " + nom, corps, count=1, flags=re.M)
     os.makedirs(depot, exist_ok=True)
     with open(dest, "x", encoding="utf-8") as f:                       # « x » : jamais d'écrasement

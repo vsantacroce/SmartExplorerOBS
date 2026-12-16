@@ -17,7 +17,7 @@ open(os.path.join(VAULT, "MAS1_IA", "Séance 1", "doublon.png"), "wb").write(b"x
 ARRIVEE = os.path.join(BASE, "Obsidian-Arrivée")
 cmd = os.path.join(ICI, "faux_claude.cmd")
 open(cmd, "w").write(f'@echo off\r\n"{sys.executable}" "{os.path.join(ICI, "faux_claude.py")}"\r\n')
-json.dump({"vault": VAULT, "arrivee": ARRIVEE, "claude": cmd, "skill": os.path.join(INSTALL, "programme", "skill")},
+json.dump({"vault": VAULT, "arrivee": ARRIVEE, "squelette_auto": False, "claude": cmd, "skill": os.path.join(INSTALL, "programme", "skill")},
           open(os.path.join(INSTALL, "config.json"), "w", encoding="utf-8-sig"), ensure_ascii=False)
 RELAIS = os.path.join(INSTALL, "programme", "relais.py")
 

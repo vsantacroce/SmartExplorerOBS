@@ -2,7 +2,7 @@
 
 Processus détaché lancé par le relais une fois la leçon placée dans le vault : attend le résumé, interroge Claude
 (sans outils) sur le plan du cours et sur la leçon, fait vérifier les opérations proposées par `plan.valider`,
-puis les range comme propositions dans plan.json. Rien n'est appliqué sans décision de Vincent.
+puis les range comme propositions dans plan.json. Rien n'est appliqué sans décision de l'utilisateur.
 
 Ce module ne reçoit ni n'ouvre le chemin du vault : il ne lit que la fiche, la note de `livraison\\` et plan.json.
 Usage : python reconcilier.py <id>
@@ -236,7 +236,7 @@ def _reconcilier(cfg, ident, fiche):
     slug = commun.nettoyer_nom(cours)                                  # dossier de travail
     if slug != cours:                                                  # même refus que Planifier (chantier 1)
         return {"etat": "saute", "raison": "le nom du dossier « " + cours + " » contient des caractères interdits "
-                "pour SmartExplorerOBS (\\ / : * ? \" < > | # ^ [ ]) : renommez le dossier du cours dans le vault."}
+                "pour SmartExplorerMoodle (\\ / : * ? \" < > | # ^ [ ]) : renommez le dossier du cours dans le vault."}
     contenu = fiche.get("contenu")
     if fiche.get("contenu_etat") != "pret" or not isinstance(contenu, dict):
         return {"etat": "saute", "raison": "résumé indisponible"}

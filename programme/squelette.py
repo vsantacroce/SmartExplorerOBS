@@ -11,9 +11,24 @@
 """
 import re
 
-TETE = re.compile(r"^(#{1,6})\s+(Diapo|Page)\s+(\d+)\b", re.IGNORECASE)
+TETE = re.compile(r"^(#{1,6})\s+(Diapo|Page)\s+(\d+)\b", re.IGNORECASE)          # ancien titre : « ## Diapo 3 — Titre »
+TETE_FIN = re.compile(r"^(#{1,6})\s+.*\((Slide|Page)\s+(\d+)\)\s*$", re.IGNORECASE)  # titre actuel : « ## Titre (Slide 3) »
+
+
+def tete(ligne):
+    """(niveau, numéro) si la ligne est le titre d'une diapositive ou d'une page (les deux écritures), sinon None."""
+    m = TETE_FIN.match(ligne) or TETE.match(ligne)
+    return (len(m.group(1)), int(m.group(3))) if m else None
+
+
+def titre_tete(niveau, libelle, numero, titre):
+    """Ligne de titre d'une diapositive : le titre d'abord, « (Slide N) » ou « (Page N) » à la fin."""
+    mot = "Slide" if libelle.lower() == "diapo" else libelle
+    return f"{'#' * niveau} {titre or '(sans titre)'} ({mot} {numero})"
 TITRE_NOTE = re.compile(r"^#{1,6}\s")
 CALLOUT_AIDE = "> [!info] Squelette"
+CALLOUT_MES_NOTES = "> [!mes-notes]"          # contrat contrats/note.json : encadre_mes_notes
+TITRE_MES_NOTES = "✍️ Mes notes"
 
 
 def _titre_page(page):
@@ -46,14 +61,14 @@ def creer(chemin_pdf, ident, nom, url=None):
         libelle = "Diapo" if paysage >= max(1, doc.page_count / 2) else "Page"
         titres = [_titre_page(p) for p in doc]
         n = doc.page_count
-    lignes = ["---", "type: squelette", f'titre: "{nom}"', 'statut: "notes en cours"', f'conversion: "{ident}"', "squelette: true"]
+    lignes = ["---", "type: squelette", f'titre: "{nom}"', 'status: "notes en cours"', 'nature: "squelette"', f'conversion: "{ident}"', "squelette: true"]
     if url:
         lignes.append(f'source: "{url}"')
     lignes += ["---", "", f"# {nom}", "",
-               f"{CALLOUT_AIDE} — écrivez vos notes sous chaque {libelle.lower()}. Quand la note complète sera prête, "
+               f"{CALLOUT_AIDE} — écrivez vos notes dans le bloc « {TITRE_MES_NOTES} » de chaque {libelle.lower()}. Quand la note complète sera prête, "
                "elle reprendra vos notes et ce squelette sera rangé dans SmartExplorer/Archiver.", ""]
     for i, t in enumerate(titres, 1):
-        lignes += [f"## {libelle} {i}" + (f" — {t}" if t else ""), "", ""]
+        lignes += [titre_tete(2, libelle, i, t), "", f"{CALLOUT_MES_NOTES} {TITRE_MES_NOTES}", ">", ""]
     return "\n".join(lignes), n, libelle
 
 
@@ -73,13 +88,29 @@ def _nettoyer(lignes):
     return lignes
 
 
+def _deballer(lignes):
+    """Retire l'encadré « Mes notes » autour des lignes écrites dedans : la ligne de titre du bloc disparaît,
+    chaque ligne du bloc perd un niveau de « > ». Le texte écrit hors du bloc est gardé tel quel."""
+    sortie, dans = [], False
+    for l in lignes:
+        if l.startswith(CALLOUT_MES_NOTES):
+            dans = True
+            continue
+        if dans and l.startswith(">"):
+            sortie.append(l[2:] if l.startswith("> ") else l[1:])
+            continue
+        dans = False
+        sortie.append(l)
+    return sortie
+
+
 def extraire_notes(texte_squelette):
     """{numéro: [lignes]} et la liste des notes générales (avant la première diapositive)."""
     notes, generales, courant = {}, [], None
     for ligne in _corps(texte_squelette).split("\n"):
-        m = TETE.match(ligne)
+        m = tete(ligne)
         if m:
-            courant = int(m.group(3))
+            courant = m[1]
             notes.setdefault(courant, [])
             continue
         if courant is None:
@@ -88,19 +119,19 @@ def extraire_notes(texte_squelette):
             generales.append(ligne)
         else:
             notes[courant].append(ligne)
-    notes = {k: _nettoyer(v) for k, v in notes.items()}
-    return {k: v for k, v in notes.items() if v}, _nettoyer(generales)
+    notes = {k: _nettoyer(_deballer(v)) for k, v in notes.items()}
+    return {k: v for k, v in notes.items() if v}, _nettoyer(_deballer(generales))
 
 
-def _encadre(lignes, titre="✍️ Mes notes"):
-    return [f"> [!note] {titre}"] + [("> " + l) if l.strip() else ">" for l in lignes]
+def _encadre(lignes, titre=TITRE_MES_NOTES):
+    return [f"{CALLOUT_MES_NOTES} {titre}"] + [("> " + l) if l.strip() else ">" for l in lignes]
 
 
 def fusionner(texte_final, notes, generales):
     """Insère les notes dans la note complète. Retourne (texte, nombre_de_slides_annotees, non_rattachees)."""
     lignes = texte_final.split("\n")
     # repérer les blocs « Diapo N » / « Page N » de la note complète
-    tetes = [(i, int(m.group(3)), len(m.group(1))) for i, l in enumerate(lignes) for m in [TETE.match(l)] if m]
+    tetes = [(i, m[1], m[0]) for i, l in enumerate(lignes) for m in [tete(l)] if m]
     fins = {}
     for k, (i, num, niv) in enumerate(tetes):
         fin = len(lignes)
@@ -145,7 +176,7 @@ def fusionner(texte_final, notes, generales):
 
 
 def verifier(texte_final, notes, generales):
-    """Lignes écrites par Vincent absentes de la note complète (doit être vide)."""
+    """Lignes écrites par l'utilisateur absentes de la note complète (doit être vide)."""
     present = {l.strip().lstrip(">").strip() for l in texte_final.split("\n")}
     manquantes = []
     for l in [x for v in notes.values() for x in v] + generales:

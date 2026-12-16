@@ -20,7 +20,7 @@ export const OPTION_PLANS: Option = {
     const fichier = await ctx.planDe?.(ctx.chemin ?? '');
     if (!fichier) {
       ctx.noter?.('info', 'plans', 'sans_fichier_plan', { carte: c.id });
-      return { etape: 'echec', message: 'Aucun fichier plan MagnaTabula pour ce cours. Clic droit sur le dossier du cours → « Plan du cours » pour le créer.' };
+      return { etape: 'echec', message: 'Aucun fichier plan SmartExplorerOBS pour ce cours. Clic droit sur le dossier du cours → « Plan du cours » pour le créer.' };
     }
     const plan = analyserPlan(fichier.contenu);
     if (!plan || !plan.entrees.length) return { etape: 'echec', message: `Fichier plan illisible ou vide : ${fichier.chemin}` };

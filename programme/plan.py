@@ -1,7 +1,7 @@
 """Plan du cours, partie données : <arrivee>/cours/<cours>/plan.json (hors vault) et validation des
 propositions d'opérations de l'IA (spec 8.1 à 8.3).
 
-Rien n'est appliqué ici sans décision de Vincent : `valider` filtre la sortie de l'IA, `ajouter_propositions`
+Rien n'est appliqué ici sans décision de l'utilisateur : `valider` filtre la sortie de l'IA, `ajouter_propositions`
 la range dans `propositions`, sous le verrou `plan.lock` du cours.
 """
 import datetime as dt
@@ -368,7 +368,7 @@ def ajouter_propositions(cfg, slug, cours_vault, props, _attente=None):
         return ajoutees
 
 
-# ───────────── Décision de Vincent sur une proposition (spec 8.3) ─────────────
+# ───────────── Décision de l'utilisateur sur une proposition (spec 8.3) ─────────────
 
 _SANS_OBJET = "sans objet"
 _CYCLE = "déplacement impossible : la partie deviendrait sa propre sous-partie"
@@ -596,7 +596,7 @@ def _appliquer(plan_, prop, choix, rv):
 
 
 def decider(cfg, slug, pid, choix, _attente=None):
-    """Applique la décision de Vincent sur la proposition `pid`, sous verrou, après relecture du plan.
+    """Applique la décision de l'utilisateur sur la proposition `pid`, sous verrou, après relecture du plan.
     Renvoie {"ok": True, "texte"} ou {"ok": False, "refus"}. Rien n'est écrit en cas de refus."""
     try:
         with verrou(cfg, slug, _attente):
@@ -761,7 +761,7 @@ def rendre(cfg, plan_):
     if n_repousse:
         bilan.append(carte._plur(n_repousse, "repoussée"))
     if n_prop:
-        bilan.append(carte._plur(n_prop, "proposition") + " en attente dans SmartExplorerOBS")
+        bilan.append(carte._plur(n_prop, "proposition") + " en attente dans SmartExplorerMoodle")
 
     L = ["---", "type: plan-cours", "cours: " + carte._yaml(cours),
          "mise_a_jour: " + carte._yaml(carte._heure(commun.maintenant())), "---",

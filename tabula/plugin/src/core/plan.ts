@@ -32,11 +32,12 @@ export function prefixeCours(nom: string): string {
 
 export interface Diapo { index: number; longueur: number; niveau: string; num: number; reste: string; }
 
-/** Titres « Diapo N — … » générés par le convertisseur (reste vide pour « (sans titre) »). */
+/** Titres de diapositive générés par le convertisseur, dans l'ordre de la note : « Titre (Slide N) » (écriture actuelle)
+ *  ou « Diapo N — Titre » (ancienne). reste = le titre seul. */
 export function extraireDiapos(texte: string): Diapo[] {
   const res: Diapo[] = [];
-  for (const m of texte.matchAll(/^(#{2,5})[ \t]+Diapo[ \t]+(\d+)(?:[ \t]*[—:–-][ \t]*(.*))?$/gm))
-    res.push({ index: m.index!, longueur: m[0].length, niveau: m[1], num: parseInt(m[2], 10), reste: (m[3] ?? '').trim() });
+  for (const m of texte.matchAll(/^(#{2,5})[ \t]+(?:Diapo[ \t]+(\d+)(?:[ \t]*[—:–-][ \t]*(.*))?|(.*?)[ \t]*\(Slide[ \t]+(\d+)\)[ \t]*)$/gm))
+    res.push({ index: m.index!, longueur: m[0].length, niveau: m[1], num: parseInt(m[2] ?? m[5], 10), reste: (m[3] ?? m[4] ?? '').trim() });
   return res;
 }
 
@@ -146,7 +147,7 @@ export function scannerCouverture(plan: Plan, notes: { chemin: string; contenu: 
 
 const propre = (t: string) => t.replace(/[|`]/g, "'");
 
-/** Format « table des matières » (décision de Vincent, 16.10) : une entrée par ligne, détails en sous-points, jamais de tableau. */
+/** Format « table des matières » (décision de l'utilisateur, 16.10) : une entrée par ligne, détails en sous-points, jamais de tableau. */
 export function serialiserPlan(p: Plan): string {
   const ligne = (e: EntreePlan): string => {
     // Entrée mappée : le titre EST le lien — un clic ouvre le cours à l'endroit exact de la marque.
@@ -169,7 +170,7 @@ maj: ${p.maj}
 
 # Tabula — plan de ${p.cours}
 
-> Fichier géré par l'option Plans de MagnaTabula. L'état et « couvert par » sont reconstruits à chaque mise à jour
+> Fichier géré par l'option Plans de SmartExplorerOBS. L'état et « couvert par » sont reconstruits à chaque mise à jour
 > en scannant les marques \`%% plan: ID %%\` des notes du cours — inutile de les tenir à la main.
 > Les \`ID\` sont stables : une renumérotation du prof change le numéro affiché, jamais l'ID ni les marques.
 
@@ -191,7 +192,7 @@ ${p.historique.map(h => `- ${h}`).join('\n')}
 `;
 }
 
-/** Relit notre format ; null si le fichier n'est pas un plan MagnaTabula. */
+/** Relit notre format ; null si le fichier n'est pas un plan SmartExplorerOBS. */
 export function analyserPlan(contenu: string): Plan | null {
   if (!/^genere_par:\s*magna-tabula$/m.test(contenu)) return null;
   const champ = (c: string) => contenu.match(new RegExp(`^${c}:\\s*(.+)$`, 'm'))?.[1]?.trim() ?? '';

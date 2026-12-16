@@ -789,7 +789,7 @@ VAULT_R = os.path.join(BAC, "Vault Test")
 os.makedirs(os.path.join(VAULT_R, "MAS1_IA"))
 ARRIVEE_R = os.path.join(BAC, "Arrivée relais")
 with open(os.path.join(INSTALL, "config.json"), "w", encoding="utf-8-sig") as f:
-    json.dump({"vault": VAULT_R, "arrivee": ARRIVEE_R, "claude": CMD,
+    json.dump({"vault": VAULT_R, "arrivee": ARRIVEE_R, "squelette_auto": False, "claude": CMD,
                "skill": os.path.join(INSTALL, "programme", "skill")}, f, ensure_ascii=False)
 RELAIS = os.path.join(INSTALL, "programme", "relais.py")
 
@@ -931,11 +931,11 @@ try:
 except Exception as e:  # noqa: BLE001
     y1, corps1 = {"erreur": str(e)}, ""
 y1 = y1 if isinstance(y1, dict) else {}
-verif("Placer : en-tête YAML valide, nature et séance", y1.get("nature") == "cas"
+verif("Placer : en-tête YAML valide, nature et séance", y1.get("nature") == "exercice"
       and y1.get("seance") == "4" and y1.get("cours") == "MAS1_IA" and "date_seance" not in y1, y1)
 verif("Placer : sujets en liste de 3 (guillemets et deux-points sûrs)", y1.get("sujets") == ["A 'x'", "B: y", "C"], y1)
 t1 = p1.decode("utf-8")
-verif("Placer : nature et séance écrites entre guillemets", '\nnature: "cas"' in t1.replace("\r", "")
+verif("Placer : nature et séance écrites entre guillemets", '\nnature: "exercice"' in t1.replace("\r", "")
       and '\nseance: "4"' in t1.replace("\r", ""), t1[:400])
 verif("Placer : ligne Repères complète, dans la partie Résumé seulement",
       corps1.count("> **Repères :**") == 1
@@ -1089,7 +1089,7 @@ y5, corps5b = entete_yaml(p5)
 verif("I1 : drapeau placement_en_cours posé pendant le placement", vus3.get("drapeau") is True, vus3)
 verif("I1 : le vault reçoit la note de Placer, pas celle écrite entre-temps", err3 is None
       and y5.get("cours") == "MAS1_IA" and y5.get("conversion") == fr3["id"] and y5.get("titre") == "Cours course"
-      and y5.get("nature") == "cas" and y5.get("date_seance") == "06.10.2026"
+      and y5.get("nature") == "exercice" and y5.get("date_seance") == "06.10.2026"
       and "> **Repères :** MAS1_IA · 06.10.2026 · cas\n" in corps5b and "> Résumé non attendu" in corps5b
       and "à compléter à l'envoi" not in corps5b and "![[doublon.png]]" in origine3
       and "![[doublon.png]]" not in corps5b and re.search(r"!\[\[doublon-\d+\.png\]\]", corps5b), (err3, y5, corps5b[-500:]))
@@ -1148,7 +1148,7 @@ e = []
 placer_mod.poser_liste(e, "sujets", ["a\x07b\x00", "\x1b"])
 verif("M3 : caractères de contrôle retirés des sujets", e == ["sujets:", '  - "ab"'] and yaml.safe_load("\n".join(e)), e)
 verif("M4 : nature sans casse, date impossible refusée, date réelle gardée",
-      placer_mod.etiquettes_du_resume({}, {"nature": "Corrige", "date_seance": "31.02.2026"})[:3] == ("corrige", None, None)
+      placer_mod.etiquettes_du_resume({}, {"nature": "Corrige", "date_seance": "31.02.2026"})[:3] == ("exercice", None, None)
       and placer_mod.etiquettes_du_resume({}, {"date_seance": "29.02.2028"})[2] == "29.02.2028"
       and placer_mod.etiquettes_du_resume({"nature": "cours"}, {"nature": "Roman"})[0] == "cours")
 

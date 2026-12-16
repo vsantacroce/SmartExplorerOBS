@@ -308,8 +308,24 @@ def _yaml(texte):
     return '"' + _plat(texte).replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
+_THEME = re.compile(r"Th[èe]me\s*:\s*(.+?)(?=\s+(?:suite\s+)?(?:Th[ée]orie du cours|Pr[ée]sentation|Cas\b)|$)", re.I | re.S)
+
+
+def theme_section(s):
+    """Thème annoncé dans le texte de la section sur Moodle (« Thème : la fusion Théorie du cours… » → « La fusion »),
+    ou "" s'il n'y en a pas."""
+    m = _THEME.search(_plat(s.get("resume")) or "")
+    t = " ".join(m.group(1).split()).strip(" .:;,-") if m else ""
+    return (t[:1].upper() + t[1:])[:80] if t else ""
+
+
 def _titre_section(s):
-    return _plat(s.get("titre")) or "Section sans titre"
+    """Titre de la section comme sur Moodle ; un titre générique (« Topic 3 ») est complété par le thème annoncé dans
+    le texte de la section : « Topic 3 — La fusion »."""
+    titre, theme = _plat(s.get("titre")) or "Section sans titre", theme_section(s)
+    if theme and theme.casefold() not in titre.casefold():
+        return titre + " — " + theme
+    return titre
 
 
 def _lien(chemin):
@@ -429,4 +445,12 @@ def rendre(carte, bilan, cfg):
         L += ["- " + _libelle_diff(d, carte, titre) for d in courantes] or ["Aucun"]
     else:
         L += ["## Changements depuis la dernière carte", "Première carte du cours."]
+    # Index caché (commentaire Obsidian, invisible en lecture) : numéro Moodle, adresse et nom de chaque ressource, dans
+    # l'ordre des sections. SmartExplorerOBS s'en sert pour savoir quel document une ligne représente (contrats/note.json).
+    L += ["", "%%moodle-index"]
+    for s in sections:
+        for c, r in sorted(vivantes.items(), key=lambda x: int(x[0]) if x[0].isdigit() else 0):
+            if r.get("section") == s["id"]:
+                L.append("\t".join((c, _plat(r.get("url", "")).replace("\t", " "), _plat(r.get("nom", "")).replace("\t", " "))))
+    L.append("%%")
     return "\n".join(L) + "\n"

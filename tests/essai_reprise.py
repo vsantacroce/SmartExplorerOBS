@@ -19,7 +19,7 @@ cmd = os.path.join(ICI, "faux_claude.cmd")
 with open(cmd, "w") as f:
     f.write(f'@echo off\r\n"{sys.executable}" "{os.path.join(ICI, "faux_claude.py")}"\r\n')
 with open(os.path.join(INSTALL, "config.json"), "w", encoding="utf-8-sig") as f:
-    json.dump({"vault": VAULT, "arrivee": ARRIVEE, "claude": cmd,
+    json.dump({"vault": VAULT, "arrivee": ARRIVEE, "squelette_auto": False, "claude": cmd,
                "skill": os.path.join(INSTALL, "programme", "skill")}, f, ensure_ascii=False)
 RELAIS = os.path.join(INSTALL, "programme", "relais.py")
 sys.path.insert(0, os.path.join(INSTALL, "programme"))

@@ -1,0 +1,8 @@
+/* Encadré « ✍️ Mes notes » : > [!mes-notes]
+   Couleur : change les trois nombres (rouge, vert, bleu) de --callout-color. */
+.callout[data-callout="mes-notes"] {
+  --callout-color: 255, 176, 0;
+  --callout-icon: lucide-pencil;
+  background-color: rgba(var(--callout-color), 0.14);
+  border-left: 4px solid rgb(var(--callout-color));
+}

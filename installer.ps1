@@ -170,7 +170,7 @@ $config = [ordered]@{
     tesseract_dossier = $tessDossier
     tessdata          = $tessdata
     modele            = ''
-    modele_resume     = 'sonnet'
+    modele_resume     = 'opus'
     facturation       = 'abonnement'
 }
 if ($ancien) {

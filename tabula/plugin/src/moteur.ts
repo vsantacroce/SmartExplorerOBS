@@ -4,7 +4,7 @@
 // Dépendances : noyau, core, ia, ui, charte. JAMAIS src/options/* (les options sont injectées par main.ts / le banc).
 // Invariants : la note n'est modifiée que par accepter() ; chaque mise à jour de carte passe par maj() ; tout lancement a un run de journal.
 import { EditorView } from '@codemirror/view';
-import { ProfilResume } from './charte';
+import { CHARTE, ProfilResume } from './charte';
 import { ContexteIA, ErreurIA, limiteur } from './ia/api';
 import { Concept, ajouterLienManuel } from './core/concepts';
 import { ErreurProtection } from './core/protection';
@@ -32,7 +32,7 @@ export interface Hote {
   sauvegarder(): void;
   demanderTexte(titre: string, indication: string): Promise<string | null>;
   journal?: Journal;
-  /** Plans : fichier plan MagnaTabula du cours d'une note (null si absent). */
+  /** Plans : fichier plan SmartExplorerOBS du cours d'une note (null si absent). */
   planDe?(cheminNote: string): Promise<{ chemin: string; contenu: string } | null>;
   /** Formules : existence et création de notes du vault. */
   noteExiste?(chemin: string): boolean;
@@ -107,7 +107,7 @@ export class Moteur implements Controleur {
 
   // ───────── lancement depuis la sélection ─────────
   /** Rend les identifiants des cartes créées ([] si rien n'est parti). */
-  async lancer(view: EditorView, action: ActionCarte, opts: { profil?: ProfilResume; consigne?: string; plage?: { from: number; to: number }; auto?: { faites: string[] } } = {}): Promise<string[]> {
+  async lancer(view: EditorView, action: ActionCarte, opts: { profil?: ProfilResume; consigne?: string; plage?: { from: number; to: number }; auto?: { faites: string[] }; unBloc?: boolean } = {}): Promise<string[]> {
     const option = this.optionsParId.get(action);
     if (!option) { this.hote.notifier(`Option inconnue : ${action}.`); return []; }
     const sel = opts.plage ?? view.state.selection.main;
@@ -121,11 +121,13 @@ export class Moteur implements Controleur {
       if (!c) return []; opts.consigne = c;
     }
     const run = this.hote.journal?.demarrer(action, { note: chemin, mots: compterMots(texte), profil: opts.profil?.nom, ...(opts.auto ? { auto: true } : {}) });
-    const tailleMax = option.decoupage === 'unique' ? Number.MAX_SAFE_INTEGER : R.tailleMax;   // Plans : la note entière, sans découpage
+    // Corriger : blocs agrandis par le facteur de la charte. unBloc (bloc « Mes notes ») : toute la plage en une seule carte.
+    const facteur = action === 'correction' ? Math.max(1, Number(CHARTE.blocs.facteur_correction ?? 1)) : 1;
+    const tailleMax = option.decoupage === 'unique' || opts.unBloc ? Number.MAX_SAFE_INTEGER : R.tailleMax * facteur;   // Plans : la note entière, sans découpage
     let blocs: BlocPrepare[];
     try {
       const ia = compterMots(texte) > tailleMax ? { ...this.hote.ia(), noter: run?.noter } : null;
-      blocs = (await preparer(texte, { tailleMax, sensibilite: R.sensibilite, debutDocument: sel.from === 0, ia, action, mode: option.decoupage ? 'taille' : R.modeBlocs, minMots: R.blocMinMots })).blocs;
+      blocs = (await preparer(texte, { tailleMax, sensibilite: R.sensibilite, debutDocument: sel.from === 0, ia, action, mode: option.decoupage || opts.unBloc ? 'taille' : R.modeBlocs, minMots: R.blocMinMots * facteur })).blocs;
     } catch (e: any) {
       run?.noter('error', 'preparation', 'echec', { motif: String(e?.message ?? e) });
       this.hote.notifier(e instanceof ErreurProtection ? e.message : 'Découpage impossible : ' + (e?.message ?? e)); return [];
