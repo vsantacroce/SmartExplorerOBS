@@ -4,7 +4,7 @@ Cette fiche liste tout ce que les deux programmes font, comment on s'en sert, et
 
 **Règle de mise à jour** : toute fonction ajoutée, changée ou retirée est reportée ici dans le même commit. `python contrats/verifier.py` échoue si une action du relais ou une commande du plugin Obsidian n'est pas citée dans cette fiche.
 
-État au 11.12.2026 : SmartExplorerMoodle 0.7.0 et SmartExplorerOBS 0.27.0, **en test** sur le coffre `Obsidian_Vault_Test`. Légende : ✅ en service (avant le 08.12) · 🧪 en test, pas encore vérifié à l'écran · 📋 demandé, pas encore fait.
+État au 11.12.2026 : SmartExplorerMoodle 0.7.0 et SmartExplorerOBS 0.28.0, **en test** sur le coffre `Obsidian_Vault_Test`. Légende : ✅ en service (avant le 08.12) · 🧪 en test, pas encore vérifié à l'écran · 📋 demandé, pas encore fait.
 
 ## 1. Les deux programmes
 
@@ -22,6 +22,9 @@ Ils ne se parlent pas directement : ils partagent le coffre. Ce que l'un écrit 
 |---|---|---|
 | Convertir la page ou le PDF ouvert | bouton « Convertir cette page » ; la conversion tourne par Claude Code (`convertir.py` + skill) | ✅ |
 | Squelette de prise de notes | créé dès la réception d'un PDF : un titre par diapositive | ✅ |
+| Contrôle des doublons | avant de convertir, sur chaque note prête et avant de placer : même fichier (empreinte), même adresse Moodle (sans la révision), même ressource Moodle, ou note du vault portant cette adresse ou cette conversion ; conversion refusée avec « Convertir quand même », note prête marquée d'une pastille orange « Déjà dans Obsidian », « Écarter (déjà envoyée) » en bouton principal, confirmation avant un deuxième placement, pas de squelette d'office (`programme/doublons.py`) | 🧪 |
+| Atelier des défauts | un document qui annonce un défaut connu, qu'on signale, ou dont on ouvre le rapport est mis de côté dans `<arrivée>-Atelier/<id>/` : `rapport.md` en clair, `fiche.json`, `source/` (PDF), `note/` (note convertie et images) ; `index.json` liste tout (statut « à traiter ») ; réglage `atelier` de `config.json` (`programme/atelier.py`) | 🧪 |
+| Annonce d'un défaut connu | une ligne rouge « 🔔 défaut connu — voir » sur la carte ; un clic déplie le détail et le bouton « Ouvrir le rapport » | 🧪 |
 | Titres de diapositive | « Titre (Slide N) » : le numéro à la fin, dans le squelette et dans la note convertie ; les anciens « Diapo N — Titre » restent lus ; `migrer_notes.py` passe les notes existantes à la nouvelle écriture | 🧪 |
 | Squelette placé d'office | quand le cours est connu, le squelette est placé dans le coffre et ouvert dans Obsidian sans clic, avec le cours, la date et la séance proposés (réglage `squelette_auto` de `config.json`, vrai par défaut) ; cours inconnu ou nom déjà pris : à placer à la main comme avant | 🧪 |
 | Bloc « ✍️ Mes notes » vide sous chaque diapositive du squelette | `> [!mes-notes] ✍️ Mes notes` ; on écrit dedans (ou sous le titre, comme avant) | 🧪 |
@@ -69,6 +72,7 @@ Liste des documents placés, réouverture d'une note. ✅
 | Remplir une place | glisser une note sur une ligne grise : elle prend la place du document (propriété `moodle`) | 🧪 |
 | Ouvrir un document manquant | clic sur une ligne grise : ouvre le document sur Moodle | 🧪 |
 | Proposer les correspondances | bouton : compare les noms des notes « Hors Moodle » aux lignes grises, propose des paires à cocher | 🧪 |
+| Liste des cours de l'Arbre | un cours par dossier à la racine du coffre (même sans propriété « cours » dans ses notes) ; les écritures différentes d'un même cours sont ramenées à son dossier ; bascule Moodle / Mes thèmes à deux segments avec icône | 🧪 |
 | Vue Cours | un dossier par thème (📂) — parties de « Plan — <cours> », sinon sections Moodle sans date, plus « + Thème » — puis Cours non classés, Exercices, Annexes, Quiz, Syllabus, Squelettes, Sans tag | 🧪 |
 | Ranger une note | glisser sur une branche (propriétés `section`, `theme`, `nature`) ; glisser sur une note pour l'ordre (`ordre`) | 🧪 |
 | Renommer une branche | clic droit sur son titre ; nom d'affichage gardé dans `arbre.json` | 🧪 |

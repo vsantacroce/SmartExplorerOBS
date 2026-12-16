@@ -13,6 +13,7 @@ import time
 import zipfile
 
 import commun
+import atelier
 import resumer
 
 DUREE_MAX = 3 * 3600
@@ -238,6 +239,11 @@ def main(ident, essai=None):
     if fiche["etat"] == "prete":                # réussite : plus d'erreur ni d'interruption ni de résumé d'un essai précédent
         for cle in ("erreur", "interrompue_le", "contenu", "contenu_erreur", "mesures_resume", "contenu_apres_placement"):
             actuelle.pop(cle, None)
+    if fiche["etat"] == "prete" and actuelle.get("alertes"):     # défaut connu : document mis de côté pour les essais
+        try:
+            atelier.garder(cfg, actuelle, "défaut connu")
+        except Exception as e:  # noqa: BLE001 — ne change jamais le résultat de la conversion
+            commun.journal(cfg, "atelier", f"{ident}\terreur\t{e}")
     commun.ecrire_fiche(cfg, actuelle)
     commun.ajouter_suivi(cfg, actuelle)
     if fiche["etat"] == "prete":

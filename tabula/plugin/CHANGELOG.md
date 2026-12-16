@@ -2,6 +2,11 @@
 
 Format : [Keep a Changelog]. Versions en SemVer (MAJEUR.MINEUR.CORRECTIF). Chaque modification livrée a son entrée : quoi, pourquoi, fichiers touchés. Les décisions de conception restent dans `claude/programme/etat.md` du projet.
 
+## [0.28.0] — 2026-12-16 · Arbre du cours : un nom par cours, bascule à icônes
+### Modifié
+- **Liste des cours de l'Arbre** : chaque dossier de cours à la racine du coffre y figure, même si ses notes n'ont pas la propriété « cours » (MAS1_IA) ; les façons différentes d'écrire un même cours (« Contrôle stratégique », « Contrôle stratégique (MCCF…) ») sont ramenées à son dossier (`core/arbre.ts` : `dossiersDeCours`, `rattacherCours`, `coursDeNote`). Les notes ne sont pas modifiées.
+- **Bascule Moodle / Mes thèmes** : deux segments collés avec icône (globe, arborescence), le segment actif en couleur, aide au survol.
+
 ## [0.27.0] — 2026-12-16 · Logo « arbre et livre » au choix
 ### Ajouté
 - **Logo de SmartExplorerOBS** (arbre rond qui pousse d'un livre) dans le ruban et sur le panneau Arbre du cours (`core/logo.ts`). Trois palettes (Obsidian, par défaut ; Obsidian nuit ; Papier + nuit) et deux formes (carré, rond), réglage Affichage ; prend effet au redémarrage. Mêmes palettes que SmartExplorerMoodle.

@@ -161,3 +161,13 @@ select.tag-nature.nature-squelette, select.tag-nature.sans-nature { color: var(-
 .lien-historique { display: block; width: calc(100% + 20px); margin: 4px -10px -4px; padding: 7px 10px; text-align: left; border: 0; border-top: 1px solid var(--bord); border-radius: 0 0 8px 8px; background: none; color: var(--doux); font-size: 12px; }
 .lien-historique:hover { color: var(--texte); background: var(--bord); }
 .lien-reglages { display: block; margin: 12px auto 0; font-size: 11px; }
+/* Annonce d'un défaut connu : une ligne, le détail se déplie au clic */
+details.annonce { margin-top: 6px; padding: 3px 7px; border-radius: 6px; background: var(--err-fond); color: var(--err); font-size: 11px; }
+details.annonce > summary { cursor: pointer; }
+details.annonce p { margin: 6px 0; color: var(--texte); font-size: 11px; line-height: 1.4; }
+details.annonce .petit { margin-top: 4px; }
+.alertes { color: inherit; }
+/* Note déjà dans Obsidian : signalée, à écarter */
+/* Note déjà dans Obsidian : pastille orange, la raison en petit, « Écarter » en bouton principal */
+.pastille.deja { background: var(--att-fond); color: var(--att); font-weight: 600; }
+.deja-envoye { margin-top: 8px; color: var(--doux); font-size: 11px; }

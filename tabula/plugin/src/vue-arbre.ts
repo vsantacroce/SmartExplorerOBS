@@ -9,8 +9,8 @@
 //              les notes d'un cours sont celles dont la propriété « cours » porte son nom, plus celles sans cette propriété
 //              rangées dans le dossier du cours ; un nom de branche changé est un libellé d'affichage (réglages), pas une donnée.
 import { ID_LOGO } from './core/logo';
-import { App, ItemView, Menu, Modal, Notice, Setting, TFile, WorkspaceLeaf, debounce } from 'obsidian';
-import { adressesAEnvoyer, arbreCours, arbreMoodleComplet, elementsMoodle, proposerCorrespondances, reordonner, sectionsDepuisNote, tagNature, type Branche, type Correspondance, type NoteArbre, type Section } from './core/arbre';
+import { App, ItemView, Menu, Modal, Notice, Setting, TFile, TFolder, WorkspaceLeaf, debounce, setIcon } from 'obsidian';
+import { coursDeNote, dossiersDeCours, adressesAEnvoyer, arbreCours, arbreMoodleComplet, elementsMoodle, proposerCorrespondances, reordonner, sectionsDepuisNote, tagNature, type Branche, type Correspondance, type NoteArbre, type Section } from './core/arbre';
 
 export const VUE_ARBRE = 'magna-tabula-arbre';
 type Mode = 'moodle' | 'cours';
@@ -93,19 +93,33 @@ export class VueArbre extends ItemView {
   private async enregistrer() { try { await this.ctx.sauver(this.reglages); } catch { new Notice('SmartExplorerOBS : réglages de l\'arbre non enregistrés.'); } }
 
   /** Cours connus : valeurs de la propriété « cours » dans le vault, triées. */
+  /** Dossiers de cours à la racine du coffre (MAS1_IA, MAS1_Contrôle-Stratégique…). */
+  private dossiersCours(): string[] {
+    return dossiersDeCours(this.app.vault.getRoot().children.filter(c => c instanceof TFolder).map(c => c.name));
+  }
+
+  /** Cours de la note : propriété « cours » ramenée au dossier du cours, sinon le dossier où elle se trouve. */
+  private coursDuFichier(f: TFile, dossiers = this.dossiersCours()): string | null {
+    return coursDeNote(f.path, nomCours(this.proprietes(f).cours), dossiers);
+  }
+
+  /** Tous les cours : chaque dossier de cours (même sans propriété dans ses notes), plus les cours sans dossier. */
   private tousLesCours(): string[] {
-    const vus = new Set<string>();
-    for (const f of this.app.vault.getMarkdownFiles()) { const c = nomCours(this.proprietes(f).cours); if (c) vus.add(c); }
+    const dossiers = this.dossiersCours();
+    const vus = new Set<string>(dossiers);
+    for (const f of this.app.vault.getMarkdownFiles()) { const c = this.coursDuFichier(f, dossiers); if (c) vus.add(c); }
     return [...vus].sort((a, b) => a.localeCompare(b, 'fr'));
   }
 
   private notesDuCours(cours: string): { notes: NoteArbre[]; moodle: TFile | null; plan: TFile | null } {
     const notes: NoteArbre[] = []; let moodle: TFile | null = null, plan: TFile | null = null;
     const texte = (v: unknown) => (typeof v === 'string' || typeof v === 'number') && String(v).trim() ? String(v).trim() : null;
+    const dossiers = this.dossiersCours();
     for (const f of this.app.vault.getMarkdownFiles()) {
       const p = this.proprietes(f);
-      // Une note est du cours si sa propriété « cours » le dit, ou, sans cette propriété, si elle est dans le dossier du cours.
-      if ((nomCours(p.cours) ?? f.path.split('/')[0]) !== cours) continue;
+      // Une note est du cours si sa propriété « cours » le dit (écrite d'une façon ou d'une autre), ou, sans cette
+      // propriété, si elle est dans le dossier du cours.
+      if (this.coursDuFichier(f, dossiers) !== cours) continue;
       if (p.type === 'carte-moodle') { moodle = f; continue; }
       if (p.type === 'plan-cours') { plan = f; continue; }
       if (TYPES_GENERES.has(String(p.type))) continue;
@@ -170,7 +184,7 @@ export class VueArbre extends ItemView {
     // La note « Moodle — <cours> » est lue avant de vider le panneau, pour ne pas le laisser vide pendant la lecture.
     const tous0 = this.tousLesCours();
     let coursVise = this.cours;
-    if (!this.choisiALaMain) { const actif = this.app.workspace.getActiveFile(); const c = actif ? nomCours(this.proprietes(actif).cours) : null; if (c) coursVise = c; }
+    if (!this.choisiALaMain) { const actif = this.app.workspace.getActiveFile(); const c = actif ? this.coursDuFichier(actif) : null; if (c) coursVise = c; }
     if (!coursVise || !tous0.includes(coursVise)) coursVise = tous0[0] ?? null;
     const noteMoodle = coursVise ? this.notesDuCours(coursVise).moodle : null;
     let texteMoodle: string | null = null;
@@ -182,7 +196,7 @@ export class VueArbre extends ItemView {
     const tous = this.tousLesCours();
     if (!this.choisiALaMain) {
       const actif = this.app.workspace.getActiveFile();
-      const c = actif ? nomCours(this.proprietes(actif).cours) : null;
+      const c = actif ? this.coursDuFichier(actif) : null;
       if (c) this.cours = c;
     }
     if (!this.cours || !tous.includes(this.cours)) this.cours = tous[0] ?? null;
@@ -193,9 +207,16 @@ export class VueArbre extends ItemView {
     const sel = tete.createEl('select', { cls: 'dropdown' });
     for (const c of tous) { const o = sel.createEl('option', { text: c, value: c }); o.selected = c === this.cours; }
     sel.onchange = () => { this.cours = sel.value; this.choisiALaMain = true; this.dessiner(); };
+    // Bascule entre les deux vues : deux boutons collés, chacun avec son icône, celui de la vue affichée en évidence.
     const bascule = tete.createDiv({ cls: 'mt-arbre-bascule' });
-    for (const [m, libelle] of [['moodle', 'Moodle'], ['cours', 'Cours']] as [Mode, string][]) {
-      const b = bascule.createEl('button', { text: libelle, cls: m === this.mode ? 'mod-cta' : '' });
+    const choix = bascule.createDiv({ cls: 'mt-arbre-segments', attr: { role: 'tablist' } });
+    for (const [m, libelle, icone, aide] of [
+      ['moodle', 'Moodle', 'globe', 'Vue Moodle : les sections et documents tels que sur la page Moodle du cours'],
+      ['cours', 'Mes thèmes', 'folder-tree', 'Vue Cours : vos notes rangées par thème du plan, puis exercices, annexes, syllabus'],
+    ] as [Mode, string, string, string][]) {
+      const b = choix.createEl('button', { cls: 'mt-arbre-segment' + (m === this.mode ? ' is-active' : ''), attr: { role: 'tab', 'aria-selected': String(m === this.mode), 'aria-label': aide, title: aide } });
+      setIcon(b.createSpan({ cls: 'mt-arbre-segment-icone' }), icone);
+      b.createSpan({ text: libelle });
       b.onclick = () => { this.mode = m; this.dessiner(); };
     }
     if (this.mode === 'cours') {

@@ -199,3 +199,18 @@ test('arbre : correspondances — synonymes, pluriels, copies de même nom, seco
     { cle: 'reste:hors-moodle', titre: 'Hors Moodle', niveau: 2, notes: hors, genre: 'reste' as const, depot: {} }];
   assert.deepEqual(proposerCorrespondances(branches).map(c => [c.cmid, c.chemin.split('/')[0]]), [['1', 'd0'], ['2', 'd2'], ['3', 'd3']]);
 });
+
+test('cours d\'une note : un seul nom par cours, dossiers de cours compris', async () => {
+  const { dossiersDeCours, rattacherCours, coursDeNote } = await import('../src/core/arbre');
+  const racine = ['(Pièces Jointes)', 'MAS1 Accounting for Financial Instruments 2026-2027', 'MAS1_Contrôle-Stratégique', 'MAS1_IA', 'MAS1_Séminaire de restructuration', 'SmartExplorer', 'VAULT CONCEPTS', '.trash'];
+  const d = dossiersDeCours(racine);
+  assert.deepEqual(d, ['MAS1 Accounting for Financial Instruments 2026-2027', 'MAS1_Contrôle-Stratégique', 'MAS1_IA', 'MAS1_Séminaire de restructuration']);
+  for (const v of ['Contrôle stratégique', 'Contrôle stratégique (MCCF 2026-2027, Prof. D. Oyon)', 'MAS1_Contrôle-Stratégique', 'controle strategique'])
+    assert.equal(rattacherCours(v, d), 'MAS1_Contrôle-Stratégique', v);
+  assert.equal(rattacherCours('Séminaire de restructuration financière', d), 'MAS1_Séminaire de restructuration');
+  assert.equal(rattacherCours('Droit fiscal', d), 'Droit fiscal');                       // cours sans dossier : gardé tel quel
+  assert.equal(coursDeNote('MAS1_IA/Séance 1/Introduction à l\'IA.md', null, d), 'MAS1_IA'); // sans propriété : son dossier
+  assert.equal(coursDeNote('SmartExplorer/Séance 10.md', 'Contrôle stratégique', d), 'MAS1_Contrôle-Stratégique');
+  assert.equal(coursDeNote('SmartExplorer/Libre.md', null, d), null);
+  assert.equal(coursDeNote('Racine.md', null, d), null);
+});

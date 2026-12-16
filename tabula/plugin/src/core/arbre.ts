@@ -316,3 +316,46 @@ export function proposerCorrespondances(branches: Branche[], seuil = 0.6): Corre
   }
   return sortie.sort((a, b) => a.rang - b.rang).map(({ rang: _r, ...c }) => c);
 }
+
+// ───────── cours d'une note : un seul nom par cours ─────────
+// Les notes écrivent le cours de plusieurs façons (« Contrôle stratégique », « MAS1_Contrôle-Stratégique »,
+// « Contrôle stratégique (MCCF 2026-2027, Prof. D. Oyon) ») : on les ramène au dossier du cours à la racine du coffre.
+
+/** Dossiers à la racine qui ne sont pas des cours. */
+export const DOSSIERS_HORS_COURS = ['smartexplorer', 'vault concepts', 'atlas synaptique', 'archiver', 'templates', 'modèles'];
+
+const VIDES = new Set(['mas1', 'de', 'la', 'le', 'les', 'du', 'des', 'et', 'for', 'the', 'of', 'and', 'cours', 'course', 'a', 'l', 'd', 'prof', 'mccf']);
+
+/** Mots significatifs d'un nom de cours (sans accents, sans petits mots, sans nombres) — même règle que le relais. */
+export function motsCours(t: string): Set<string> {
+  const s = t.normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  return new Set(s.split(/[^a-z0-9]+/).filter(m => m.length > 1 && !VIDES.has(m) && !/^\d+$/.test(m)));
+}
+
+/** Les dossiers de cours parmi les dossiers à la racine du coffre. */
+export function dossiersDeCours(racine: string[]): string[] {
+  return racine.filter(d => d && !/^[.(_]/.test(d) && !DOSSIERS_HORS_COURS.includes(d.toLowerCase()));
+}
+
+/** Dossier de cours qui correspond à une valeur de la propriété « cours », sinon la valeur telle quelle.
+ *  Correspondance : même nom, ou tous les mots de l'un contenus dans l'autre ; à égalité, le plus de mots communs. */
+export function rattacherCours(valeur: string, dossiers: string[]): string {
+  if (dossiers.includes(valeur)) return valeur;
+  const v = motsCours(valeur);
+  if (!v.size) return valeur;
+  let meilleur: string | null = null, score = 0;
+  for (const d of dossiers) {
+    const m = motsCours(d);
+    if (!m.size) continue;
+    const communs = [...v].filter(x => m.has(x)).length;
+    if ((communs === v.size || communs === m.size) && communs > score) { meilleur = d; score = communs; }
+  }
+  return meilleur ?? valeur;
+}
+
+/** Cours d'une note : sa propriété « cours » ramenée au dossier du cours, sinon le dossier de cours où elle se trouve. */
+export function coursDeNote(chemin: string, valeur: string | null, dossiers: string[]): string | null {
+  if (valeur) return rattacherCours(valeur, dossiers);
+  const haut = chemin.includes('/') ? chemin.split('/')[0] : null;
+  return haut && dossiers.includes(haut) ? haut : null;
+}

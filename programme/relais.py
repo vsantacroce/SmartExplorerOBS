@@ -15,6 +15,7 @@ Actions :
              → onglet Plan (carte Moodle d'un cours), voir plan_relais.py
 """
 import base64
+import datetime
 import json
 import os
 import struct
@@ -26,7 +27,9 @@ import traceback
 
 import carte
 import commun
+import atelier
 import concepts
+import doublons
 import placer
 import plan
 import plan_relais
@@ -59,7 +62,7 @@ def resume_fiche(f):
             "recu_le", "termine_le", "place_le", "erreur", "interrompue_le", "relances", "alertes", "a_verifier", "resume", "mesures",
             "chemin_vault", "remarques_placement", "signalements", "etape", "pages", "scan", "debut_conversion",
             "squelette", "moodle", "date_proposee", "seance_proposee", "contenu", "contenu_etat", "contenu_erreur", "mesures_resume",
-            "contenu_apres_placement", "plan_reconciliation")
+            "contenu_apres_placement", "plan_reconciliation", "atelier", "atelier_raisons", "nature_proposee")
     r = {k: f.get(k) for k in cles if f.get(k) is not None}
     if plan_relais.reconciliation_interrompue(r.get("plan_reconciliation")):   # affichage seulement : fiche intacte
         r["plan_reconciliation"] = dict(r["plan_reconciliation"], etat="interrompue")
@@ -79,6 +82,31 @@ def decrire_pdf(chemin):
         return None, None
 
 
+def reperes_manquants(f, cartes):
+    """Repères à proposer pour une note reçue avant qu'on les calcule (ou sans cours connu à la réception) :
+    cours, date et numéro de séance, tag, tirés de la carte Moodle du cours et du nom du document. Rien n'est écrit."""
+    m = f.get("moodle") if isinstance(f.get("moodle"), dict) else {}
+    cmid = str(m.get("cmid") or "")
+    noms = (f.get("titre"), f.get("nom_fichier"))
+    c = next((x for x in cartes if cmid and cmid in (x.get("ressources") or {})), None)
+    cours = f.get("cours_propose") or m.get("cours")
+    if not c and cours:
+        c = next((x for x in cartes if x.get("cours_vault") == cours), None)
+    if not c and not cours:                    # cours inconnu : le cours dont une ressource porte ce nom
+        c = next((x for x in cartes if reperes.ressource_par_nom(x, noms)), None)
+    if c and not cmid:
+        cmid = reperes.ressource_par_nom(c, noms) or ""
+    try:
+        jour = datetime.date.fromisoformat(str(f.get("recu_le") or "")[:10])
+    except ValueError:
+        jour = datetime.date.today()
+    p = reperes.proposer(c, cmid, noms, jour)
+    sortie = {k: v for k, v in p.items() if not f.get(k)}
+    if not f.get("cours_propose") and ((c or {}).get("cours_vault") or m.get("cours")):
+        sortie["cours_propose"] = (c or {}).get("cours_vault") or m.get("cours")
+    return sortie
+
+
 def action_etat(cfg, msg):
     fiches = commun.toutes_les_fiches(cfg)
     actives = []
@@ -96,6 +124,29 @@ def action_etat(cfg, msg):
             r["progression"] = commun.progression(cfg, f)
             r["estimation"] = commun.estimation(cfg, f, fiches)
         actives.append(r)
+    # Notes prêtes déjà dans le vault (même fichier, même adresse Moodle) : signalées dans le menu, à écarter.
+    pretes = [r for r in actives if r.get("etat") == "prete"]
+    # Repères manquants (notes reçues avant le calcul des propositions) : proposés quand même dans le menu.
+    if pretes:
+        try:
+            cartes = carte.toutes(cfg)
+            for r in pretes:
+                r.update(reperes_manquants(r, cartes))
+        except (OSError, ValueError) as e:
+            commun.journal(cfg, "erreurs_relais", f"reperes\t{e}")
+    if pretes and os.path.isdir(cfg["vault"]):
+        try:
+            notes, empr = doublons.notes_du_vault(cfg), doublons.empreintes(cfg, fiches)
+            par_id = {f["id"]: f for f in fiches}
+            for r in pretes:
+                f = par_id.get(r["id"], {})
+                deja = doublons.deja_dans_le_vault(doublons.chercher(
+                    cfg, ident=f.get("id"), url=f.get("url"), empreinte=empr.get(f.get("id")),
+                    cmid=(f.get("moodle") or {}).get("cmid"), fiches=fiches, notes=notes, empr=empr))
+                if deja:
+                    r["deja_envoye"] = deja
+        except OSError as e:                   # un contrôle manqué ne vide jamais le menu
+            commun.journal(cfg, "erreurs_relais", f"doublons\t{e}")
     archive = [resume_fiche(f) for f in fiches if f.get("etat") == "placee"][: int(msg.get("archive_max", 40))]
     rep = {"ok": True, "cours": commun.liste_cours(cfg), "depot": cfg["dossier_depot"],
            "vault_ok": os.path.isdir(cfg["vault"]), "actives": actives, "archive": archive}
@@ -226,6 +277,19 @@ def lancer_reconciliation(cfg, ident):
 
 
 def action_envoyer(cfg, msg):
+    # Déjà envoyé (même fichier, même adresse Moodle, même ressource) : pas de deuxième conversion payée sans le savoir.
+    empreinte = None
+    if msg.get("type") in ("pdf", "pptx", "fichier") and msg.get("donnees"):
+        try:
+            empreinte = doublons.empreinte_octets(base64.b64decode(msg["donnees"]))
+        except (ValueError, TypeError):
+            empreinte = None
+    if not msg.get("forcer"):
+        cmid_ = plan_relais.chiffres((msg.get("moodle") or {}).get("cmid")) if isinstance(msg.get("moodle"), dict) else None
+        trouves = doublons.chercher(cfg, url=msg.get("url"), empreinte=empreinte, cmid=cmid_)
+        if trouves:
+            commun.journal(cfg, "envois", f"-\tdoublon refusé\t{msg.get('url')}\t{doublons.phrase(trouves)}")
+            return {"ok": False, "doublon": trouves, "refus": "Pas envoyé : " + doublons.phrase(trouves) + "."}
     ident = commun.nouvel_id()
     src = commun.dossier(cfg, ident, "source")
     os.makedirs(src)
@@ -261,7 +325,7 @@ def action_envoyer(cfg, msg):
     pages, scan = decrire_pdf(os.path.join(src, nom)) if typ == "pdf" else (None, None)
     fiche = {"id": ident, "etat": "recu", "type": typ, "titre": msg.get("titre"), "url": msg.get("url"),
              "nom_fichier": nom, "indices": indices, "recu_le": commun.maintenant(), "pages": pages, "scan": scan,
-             "essai": secrets.token_hex(8),
+             "essai": secrets.token_hex(8), "empreinte": empreinte,
              "cours_propose": commun.proposer_cours(cfg, {**indices, "titre": msg.get("titre"), "url": msg.get("url"),
                                                           "fichier": nom})}
     if typ == "pdf":                       # squelette « titres seulement » : prêt en quelques secondes
@@ -308,6 +372,13 @@ def squelette_auto(cfg, fiche, ouvrir=True):
     sq = fiche.get("squelette") or {}
     if not cfg.get("squelette_auto", True) or sq.get("etat") != "pret" or not fiche.get("cours_propose"):
         return False
+    try:                                   # document déjà dans le vault (envoi forcé) : pas de deuxième squelette d'office
+        if doublons.deja_dans_le_vault(doublons.chercher(cfg, ident=fiche["id"], url=fiche.get("url"),
+                                                         empreinte=fiche.get("empreinte"), cmid=(fiche.get("moodle") or {}).get("cmid"))):
+            commun.journal(cfg, "envois", f"{fiche['id']}\tsquelette non placé d'office\tdocument déjà dans le vault")
+            return False
+    except (OSError, ValueError):
+        pass
     try:
         reperes_ = {"date_seance": fiche.get("date_proposee"), "seance": fiche.get("seance_proposee")}
         placee = placer.placer_squelette(cfg, fiche["id"], sq.get("nom_propose") or "Notes", fiche["cours_propose"], reperes_)
@@ -339,6 +410,12 @@ def action_placer_squelette(cfg, msg):
 
 
 def action_placer(cfg, msg):
+    if not msg.get("forcer"):              # même document déjà dans le vault : confirmation demandée dans le menu
+        f0 = commun.lire_fiche(cfg, msg["id"])
+        deja = doublons.deja_dans_le_vault(doublons.chercher(cfg, ident=f0["id"], url=f0.get("url"), empreinte=f0.get("empreinte"),
+                                                             cmid=(f0.get("moodle") or {}).get("cmid")))
+        if deja:
+            return {"ok": False, "doublon": deja, "refus": doublons.phrase(deja)}
     try:
         etiquettes = msg.get("etiquettes") if isinstance(msg.get("etiquettes"), dict) else None
         fiche = placer.placer(cfg, msg["id"], msg.get("nom", ""), msg.get("cours", ""),
@@ -383,6 +460,10 @@ def action_signaler(cfg, msg):
     if not s["texte"].strip():
         return {"ok": False, "refus": "décrivez le défaut en une phrase"}
     fiche.setdefault("signalements", []).append(s)
+    try:
+        atelier.garder(cfg, fiche, "signalement")         # document mis de côté pour les essais
+    except Exception as e:  # noqa: BLE001 — le signalement est enregistré quoi qu'il arrive
+        commun.journal(cfg, "atelier", f"{msg['id']}\terreur\t{e}")
     commun.ecrire_fiche(cfg, fiche)
     commun.journal(cfg, "signalements", f"{msg['id']}\t{fiche.get('nom') or fiche.get('nom_propose')}\t"
                                         f"p.{s['page']}\t{s['type']}\t{s['texte']}")
@@ -398,6 +479,11 @@ def action_ouvrir(cfg, msg):
         return {"ok": True}
     fiche = commun.lire_fiche(cfg, msg["id"])
     quoi = msg.get("quoi", "note")
+    if quoi == "atelier":                                 # rapport du document, gardé dans l'atelier s'il ne l'est pas encore
+        d = atelier.garder(cfg, fiche, "rapport ouvert")
+        commun.ecrire_fiche(cfg, fiche)
+        os.startfile(os.path.join(d, "rapport.md"))
+        return {"ok": True, "atelier": d}
     if quoi == "squelette":
         p = placer.trouver_squelette(cfg, fiche)
         if not p:

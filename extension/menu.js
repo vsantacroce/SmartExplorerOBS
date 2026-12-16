@@ -109,8 +109,19 @@ async function initPage() {
 async function afficherDernierEnvoi() {
   const { dernierEnvoi } = await chrome.storage.local.get("dernierEnvoi");
   if (!dernierEnvoi || Date.now() - dernierEnvoi.le > 10 * 60 * 1000) return;
-  const type = dernierEnvoi.etat === "erreur" ? "err" : dernierEnvoi.etat === "ok" ? "ok" : "";
+  const type = dernierEnvoi.etat === "erreur" || dernierEnvoi.etat === "doublon" ? "err" : dernierEnvoi.etat === "ok" ? "ok" : "";
   poserStatut($("#statut-envoi"), dernierEnvoi.message, type);
+  // Document déjà envoyé : rien n'est parti ; un bouton permet de convertir quand même.
+  if (dernierEnvoi.etat === "doublon") {
+    const b = document.createElement("button");
+    b.className = "petit-bouton";
+    b.textContent = "Convertir quand même";
+    b.onclick = async () => {
+      const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+      chrome.runtime.sendMessage({ cmd: "convertir", tabId: tab.id, forcer: true });
+    };
+    $("#statut-envoi").append(" ", b);
+  }
   if (dernierEnvoi.etat === "envoi") $("#btn-convertir").disabled = true;
   else if ($("#page-type").textContent !== "Non capturable") $("#btn-convertir").disabled = false;
 }
@@ -183,7 +194,8 @@ function blocResume(d, f) {
   const champs = document.createElement("div");
   champs.className = "champs-resume";
   const nat = document.createElement("select");
-  const natureResume = ANCIENNES_NATURES[c.nature] || c.nature;
+  // Tag : celui que dit le nom du document (« théorie » → cours, « Solution » → exercice…), sinon celui du résumé.
+  const natureResume = f.nature_proposee || ANCIENNES_NATURES[c.nature] || c.nature;
   for (const n of NATURES) { const o = document.createElement("option"); o.value = n; o.textContent = LIBELLES_NATURE[n]; if (n === natureResume) o.selected = true; nat.appendChild(o); }
   const seance = document.createElement("input"); seance.type = "text"; seance.inputMode = "numeric"; seance.maxLength = 4; seance.placeholder = "ex. 10";
   const date = document.createElement("input"); date.type = "text"; date.placeholder = "JJ.MM.AAAA";
@@ -206,6 +218,25 @@ function etiquettesSaisies(d) {
   if (date) e.date_seance = date;
   e.sujets = $(".res-sujets", d).value.split(";").map((s) => s.trim()).filter(Boolean);
   return e;
+}
+
+/** Annonce courte d'un défaut connu ; un clic déplie le détail et donne accès au rapport gardé dans l'atelier. */
+function annonceDefaut(f) {
+  const det = document.createElement("details");
+  det.className = "annonce";
+  const s = document.createElement("summary");
+  const n = f.alertes.length;
+  s.textContent = `🔔 ${n} défaut${n > 1 ? "s" : ""} connu${n > 1 ? "s" : ""} sur cette note — voir`;
+  det.appendChild(s);
+  for (const a of f.alertes) { const p = document.createElement("p"); p.textContent = a; det.appendChild(p); }
+  const b = document.createElement("button");
+  b.className = "petit-bouton";
+  b.textContent = "Ouvrir le rapport";
+  b.title = "Le rapport, le PDF et la note sont gardés dans l'atelier, pour les essais et les réparations.";
+  b.onclick = async () => { const r = await relais({ action: "ouvrir", id: f.id, quoi: "atelier" }); if (!r.ok) b.title = r.refus || r.erreur || ""; };
+  det.appendChild(b);
+  if (f.atelier) { const g = document.createElement("div"); g.className = "petit"; g.textContent = "Gardé dans l'atelier pour les essais."; det.appendChild(g); }
+  return det;
 }
 
 function cartePrete(f) {
@@ -234,7 +265,26 @@ function cartePrete(f) {
   if (r.pages) det.push(`${r.pages} pages`);
   $(".mesures", d).textContent = det.filter(Boolean).join(" · ");
   if (r.a_verifier) $(".a-verifier", d).textContent = `⚠ ${r.a_verifier} valeur(s) à vérifier dans la note`;
-  if ((f.alertes || []).length) $(".alertes", d).textContent = "🔔 Défaut connu : " + f.alertes.join(" ; ");
+  if ((f.alertes || []).length) $(".alertes", d).appendChild(annonceDefaut(f));
+  if ((f.deja_envoye || []).length) {
+    const x = document.createElement("div");
+    x.className = "deja-envoye";
+    const t = f.deja_envoye[0];
+    x.textContent = "Note existante : " + t.chemin.split("/").pop().replace(/\.md$/, "") + " (" + t.raison + ")";
+    x.title = f.deja_envoye.map((e) => e.chemin + " — " + e.raison).join("\n");
+    $(".boutons", d).before(x);
+    d.classList.add("doublon");
+    // Pastille orange « Déjà dans Obsidian » à la place de « Prête à envoyer » ; « Écarter » devient le bouton principal.
+    const pastille = $(".tete-carte .pastille", d);
+    pastille.textContent = "Déjà dans Obsidian";
+    pastille.className = "pastille deja";
+    const ec = $(".ecarter", d), env = $(".envoyer", d);
+    ec.textContent = "Écarter (déjà envoyée)";
+    ec.className = "principal ecarter";
+    env.classList.remove("principal");
+    env.textContent = "Envoyer quand même";
+    $(".boutons", d).prepend(ec);
+  }
   blocResume(d, f);
   const btn = $(".envoyer", d), st = $(".statut", d), sans = $(".envoyer-sans", d);
   const enCours = f.contenu_etat === "en_cours";
@@ -245,10 +295,11 @@ function cartePrete(f) {
     sans.disabled = incomplet;
   };
   $(".nom", d).oninput = verifier; sel.onchange = verifier; verifier();
-  const envoyer = async (sansResume) => {
+  const envoyer = async (sansResume, forcer) => {
     btn.disabled = true; sans.disabled = true;
     poserStatut(st, "Placement…");
     const msg = { action: "placer", id: f.id, nom: $(".nom", d).value.trim(), cours: sel.value };
+    if (forcer) msg.forcer = true;
     if (sansResume) msg.sans_resume = true;
     else if (f.contenu_etat === "pret") {
       const date = $(".res-date", d).value.trim(), sea = $(".res-seance", d).value.trim();
@@ -257,6 +308,12 @@ function cartePrete(f) {
       msg.etiquettes = etiquettesSaisies(d);
     }
     const rep = await relais(msg);
+    if (!rep.ok && rep.doublon) {                // même document déjà dans le vault : on demande avant d'en faire un deuxième
+      poserStatut(st, "");
+      verifier();
+      if (confirm("Cette note est " + rep.refus + ".\n\nL'envoyer quand même (deuxième note) ?")) envoyer(sansResume, true);
+      return;
+    }
     if (rep.ok) {
       const rem = (rep.fiche.remarques_placement || []).join(" ; ");
       poserStatut(st, "Placée dans " + rep.fiche.chemin_vault + (rem ? " — " + rem : ""), "ok");
@@ -266,8 +323,8 @@ function cartePrete(f) {
       verifier();
     }
   };
-  btn.onclick = () => envoyer(false);
-  sans.onclick = () => envoyer(true);
+  btn.onclick = () => envoyer(false, false);
+  sans.onclick = () => envoyer(true, false);
   $(".apercu", d).onclick = () => relais({ action: "ouvrir", id: f.id, quoi: "note" });
   $(".ecarter", d).onclick = async () => {
     if (!confirm("Écarter cette note ? Elle reste dans le dossier d'arrivée, rien n'est supprimé.")) return;
@@ -384,7 +441,9 @@ function afficherActives(force) {
   let titrePrets = false;
   if (autres.length) groupe("En cours de conversion", autres.length);
   for (const f of [...autres, ...prets]) {
-    if (f.etat === "prete" && !titrePrets) { groupe("Prêtes à envoyer dans Obsidian", prets.length); titrePrets = true; }
+    if (f.etat === "prete" && !titrePrets) {
+      groupe("Prêtes à envoyer dans Obsidian", prets.length); titrePrets = true;
+    }
     if (f.etat === "prete") {
       const c = cartePrete(f);
       if (saisies[f.id]) { $(".nom", c).value = saisies[f.id].nom; $(".cours", c).value = saisies[f.id].cours; $(".nom", c).oninput();

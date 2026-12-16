@@ -171,3 +171,10 @@
 .mtb-bouton-mes-notes:hover { opacity: 1; background: var(--background-modifier-hover); }
 /* Étiquette devant le titre des encadrés de leçon : le rôle se lit sans la couleur */
 .mt-etiquette { font-weight: 700; text-transform: uppercase; font-size: 0.82em; letter-spacing: 0.03em; margin-right: 2px; }
+/* Bascule Moodle / Mes thèmes : deux segments collés avec icône, le segment actif en évidence */
+.mt-arbre-segments { display: inline-flex; border: 1px solid var(--background-modifier-border); border-radius: var(--radius-m); overflow: hidden; }
+.mt-arbre-segment { display: inline-flex; align-items: center; gap: 5px; padding: 3px 10px; border: 0; border-radius: 0; box-shadow: none; background: var(--background-primary); color: var(--text-muted); font-size: var(--font-ui-small); cursor: pointer; }
+.mt-arbre-segment + .mt-arbre-segment { border-left: 1px solid var(--background-modifier-border); }
+.mt-arbre-segment.is-active { background: var(--interactive-accent); color: var(--text-on-accent); }
+.mt-arbre-segment-icone { display: inline-flex; }
+.mt-arbre-segment-icone svg { width: 14px; height: 14px; }

@@ -128,7 +128,7 @@ function nomDepuisUrl(url) {
   } catch (e) { return "document.pdf"; }
 }
 
-async function convertir(tab) {
+async function convertir(tab, forcer) {
   await statut("envoi", "Capture de la page…");
   let infos;
   try {
@@ -178,9 +178,11 @@ async function convertir(tab) {
     if (suivi.cours_id) msg.moodle.cours_id = String(suivi.cours_id);
   }
 
+  if (forcer) msg.forcer = true;
   await statut("envoi", "Envoi au relais…");
   const rep = await relais(msg);
   if (rep.ok) await statut("ok", "Envoyé. Conversion en cours (plusieurs minutes).");
+  else if (rep.doublon) await statut("doublon", rep.refus);
   else await statut("erreur", rep.erreur || rep.refus || "échec de l'envoi");
   majBadge();
 }
@@ -351,7 +353,7 @@ chrome.alarms.onAlarm.addListener((a) => { if (a.name === "badge") majBadge(); }
 
 chrome.runtime.onMessage.addListener((m, _exp, repondre) => {
   if (m.cmd === "convertir") {
-    chrome.tabs.get(m.tabId).then((tab) => convertir(tab)).catch((e) => statut("erreur", String(e)));
+    chrome.tabs.get(m.tabId).then((tab) => convertir(tab, m.forcer === true)).catch((e) => statut("erreur", String(e)));
     repondre({ ok: true });
   } else if (m.cmd === "planifier") {
     chrome.tabs.get(m.tabId).then((tab) => planifier(tab)).catch((e) => etatPlan("erreur", String(e)));
