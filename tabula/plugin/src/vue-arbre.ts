@@ -8,6 +8,7 @@
 //              sont écrites, et seulement après un geste de l'utilisateur ; aucune note n'est renommée ni déplacée de dossier ;
 //              les notes d'un cours sont celles dont la propriété « cours » porte son nom, plus celles sans cette propriété
 //              rangées dans le dossier du cours ; un nom de branche changé est un libellé d'affichage (réglages), pas une donnée.
+import { ID_LOGO } from './core/logo';
 import { App, ItemView, Menu, Modal, Notice, Setting, TFile, WorkspaceLeaf, debounce } from 'obsidian';
 import { adressesAEnvoyer, arbreCours, arbreMoodleComplet, elementsMoodle, proposerCorrespondances, reordonner, sectionsDepuisNote, tagNature, type Branche, type Correspondance, type NoteArbre, type Section } from './core/arbre';
 
@@ -71,7 +72,7 @@ export class VueArbre extends ItemView {
   constructor(leaf: WorkspaceLeaf, private ctx: ContexteArbre) { super(leaf); }
   getViewType() { return VUE_ARBRE; }
   getDisplayText() { return 'Arbre du cours'; }
-  getIcon() { return 'list-tree'; }
+  getIcon() { return ID_LOGO; }
 
   async onOpen() {
     try { this.reglages = (await this.ctx.charger()) ?? {}; } catch { this.reglages = {}; }

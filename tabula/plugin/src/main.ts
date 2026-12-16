@@ -3,7 +3,7 @@
 // Entrées : API Obsidian, data.json. · Sorties : plugin chargé ; logs dans <plugin>/logs/.
 // Dépendances : tout (seule couche autorisée à importer options/registre).
 // Invariants : le menu et les commandes viennent du registre filtré par les interrupteurs ; la clé API ne quitte jamais le coffre.
-import { App, MarkdownView, Menu, Modal, Notice, Plugin, Setting, debounce, editorInfoField, parseFrontMatterAliases, requestUrl } from 'obsidian';
+import { App, MarkdownView, addIcon, Menu, Modal, Notice, Plugin, Setting, debounce, editorInfoField, parseFrontMatterAliases, requestUrl } from 'obsidian';
 import { EditorView } from '@codemirror/view';
 import { Moteur, Reglages, reglagesParDefaut, CarteStockee, optionActive } from './moteur';
 import { compterMots } from './core/normalise';
@@ -29,6 +29,7 @@ import { VUE_DISCUSSION, VueDiscussion } from './vue-discussion';
 import { VUE_ARBRE, VueArbre } from './vue-arbre';
 import { boutonMesNotes } from './ui/bouton-mes-notes';
 import { etiquetteEncadre } from './core/etiquettes';
+import { ID_LOGO, svgLogo } from './core/logo';
 import { ENCADRE_MES_NOTES, blocMesNotes } from './options/corriger';
 import type { Run } from './noyau/journal';
 import { CHARTE } from './charte';
@@ -237,7 +238,8 @@ export default class RelectureIA extends Plugin {
       charger: async () => { try { return (await ad().exists(fichierArbre)) ? JSON.parse(await ad().read(fichierArbre)) : {}; } catch { return {}; } },
       sauver: async r => { await ad().write(fichierArbre, JSON.stringify(r, null, 2)); },
     }));
-    this.addRibbonIcon('list-tree', 'SmartExplorerOBS — Arbre du cours', () => this.ouvrirArbre());
+    addIcon(ID_LOGO, svgLogo(this.reglages.affichage.logoPalette, this.reglages.affichage.logoForme));
+    this.addRibbonIcon(ID_LOGO, 'SmartExplorerOBS — Arbre du cours', () => this.ouvrirArbre());
     this.addCommand({ id: 'arbre-cours', name: 'Arbre du cours — ouvrir le panneau', callback: () => this.ouvrirArbre() });
     this.addCommand({ id: 'discussion', name: 'Discussion — ouvrir le panneau', callback: () => this.ouvrirDiscussion() });
 

@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <title>SmartExplorerMoodle — Réglages</title>
+  <link rel="stylesheet" href="menu.css">
+  <style>
+    body { width: auto; max-width: 520px; max-height: none; padding: 16px; }
+    .choix { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 6px 0 14px; }
+    .choix label { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 6px; margin: 0; border: 1px solid var(--bord);
+                   border-radius: 8px; cursor: pointer; font-size: 12px; color: var(--texte); text-align: center; }
+    .choix label:has(input:checked) { border: 2px solid var(--texte); padding: 9px 5px; }
+    .choix input { display: none; }
+    .choix img { width: 48px; height: 48px; }
+  </style>
+</head>
+<body>
+  <h2 style="margin-top:0">Logo de l'extension</h2>
+  <p class="petit">L'icône de la barre de Brave change tout de suite. Les mêmes palettes se choisissent dans SmartExplorerOBS (Réglages → Affichage).</p>
+  <div class="petit">Palette</div>
+  <div class="choix" id="palettes"></div>
+  <div class="petit">Forme</div>
+  <div class="choix" id="formes"></div>
+  <div class="statut" id="statut"></div>
+  <script src="logo.js"></script>
+  <script src="options.js"></script>
+</body>
+</html>

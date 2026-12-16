@@ -1,6 +1,7 @@
 // fond.js — travail en arrière-plan : capture de l'onglet, envoi au relais, badge.
 // La capture tourne ici (et pas dans le menu) pour ne pas être coupée si le menu se ferme.
 
+importScripts("logo.js");                       // palettes du logo (cheminsLogo)
 const HOTE = "com.envoyer_obsidian.relais";
 const MAX_IMAGE = 8 * 1024 * 1024;
 const MAX_IMAGES_TOTAL = 40 * 1024 * 1024;
@@ -336,8 +337,16 @@ async function majBadge() {
   chrome.action.setBadgeBackgroundColor({ color: pretes ? "#15803d" : "#7c3aed" });
 }
 
-chrome.runtime.onInstalled.addListener(() => chrome.alarms.create("badge", { periodInMinutes: 1 }));
-chrome.runtime.onStartup.addListener(() => { chrome.alarms.create("badge", { periodInMinutes: 1 }); majBadge(); });
+chrome.runtime.onInstalled.addListener(() => { chrome.alarms.create("badge", { periodInMinutes: 1 }); poserLogo(); });
+chrome.runtime.onStartup.addListener(() => { chrome.alarms.create("badge", { periodInMinutes: 1 }); majBadge(); poserLogo(); });
+
+// Logo choisi dans les Réglages (palette et forme) : posé au démarrage et dès qu'il change.
+async function poserLogo() {
+  const { logo } = await chrome.storage.local.get("logo");
+  try { await chrome.action.setIcon({ path: cheminsLogo(logo) }); } catch (e) { /* icône absente : Brave garde la précédente */ }
+}
+chrome.storage.onChanged.addListener((ch, zone) => { if (zone === "local" && ch.logo) poserLogo(); });
+poserLogo();
 chrome.alarms.onAlarm.addListener((a) => { if (a.name === "badge") majBadge(); });
 
 chrome.runtime.onMessage.addListener((m, _exp, repondre) => {

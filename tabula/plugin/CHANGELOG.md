@@ -2,6 +2,10 @@
 
 Format : [Keep a Changelog]. Versions en SemVer (MAJEUR.MINEUR.CORRECTIF). Chaque modification livrée a son entrée : quoi, pourquoi, fichiers touchés. Les décisions de conception restent dans `claude/programme/etat.md` du projet.
 
+## [0.27.0] — 2026-12-16 · Logo « arbre et livre » au choix
+### Ajouté
+- **Logo de SmartExplorerOBS** (arbre rond qui pousse d'un livre) dans le ruban et sur le panneau Arbre du cours (`core/logo.ts`). Trois palettes (Obsidian, par défaut ; Obsidian nuit ; Papier + nuit) et deux formes (carré, rond), réglage Affichage ; prend effet au redémarrage. Mêmes palettes que SmartExplorerMoodle.
+
 ## [0.26.0] — 2026-12-11 · Étiquettes des encadrés, propriétés repliées, disque vert, titres « (Slide N) » (en test)
 Pourquoi : avec le thème Primary les couleurs des encadrés se distinguent moins ; le rôle doit se lire dans le titre.
 ### Ajouté

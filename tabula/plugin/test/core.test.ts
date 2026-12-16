@@ -488,3 +488,13 @@ test('plan : les titres de diapositive sont lus dans les deux écritures', () =>
   assert.deepEqual(d.map(x => [x.num, x.reste]), [[1, 'AGENDA'], [2, '10. Le taux'], [3, '(sans titre)'], [4, '']]);
   assert.deepEqual(entreesDepuisTitres(d).numerotees, [{ numero: '10', titre: 'Le taux' }]);
 });
+
+// ───────── logo : palettes et formes ─────────
+import { svgLogo } from '../src/core/logo';
+test('logo : palette et forme, défaut si inconnu', () => {
+  assert.ok(svgLogo().includes('#7F6DF2') && svgLogo().includes('rx="13"'));
+  assert.equal(svgLogo('inconnue', 'x'), svgLogo('obsidian', 'd3'));
+  assert.ok(svgLogo('obsidian-nuit', 'd8').includes('#1E1E1E') && svgLogo('obsidian-nuit', 'd8').includes('rx="31"'));
+  assert.ok(svgLogo('papier-nuit').includes('#2E261F') && svgLogo('papier-nuit').includes('#D7C0A3'));
+  assert.ok(svgLogo().startsWith('<g transform="scale(1.5625)">') && !svgLogo().includes('<svg'));
+});

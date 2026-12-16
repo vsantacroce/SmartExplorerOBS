@@ -3,6 +3,7 @@
 // Entrées : Reglages du plugin. · Sorties : data.json (via sauvegarderMaintenant).
 // Dépendances : application (main), charte. Les options sont listées via le moteur, jamais importées.
 // Invariants : chaque option a son interrupteur ; le niveau de journal s'applique immédiatement ; la clé API n'est jamais écrite dans data.json (coffre à secrets d'Obsidian uniquement).
+import { PALETTES_LOGO, FORMES_LOGO } from './core/logo';
 import { App, Notice, PluginSettingTab, Setting } from 'obsidian';
 import type RelectureIA from './main';
 import type { NomAgent, ProfilResume } from './charte';
@@ -99,6 +100,9 @@ export class OngletReglages extends PluginSettingTab {
     new Setting(c).setName('Affichage').setHeading();
     new Setting(c).setName('Étiquette devant le titre des encadrés').setDesc('« Concept : », « Formule : », « Point clé : » devant le titre, pour reconnaître l\'encadré sans compter sur sa couleur. Affichage seulement : la note n\'est pas modifiée. Rouvrir la note pour voir le changement.')
       .addToggle(t => t.setValue(R.affichage.etiquettes).onChange(async v => { R.affichage.etiquettes = v; await sauver(); }));
+    new Setting(c).setName('Logo').setDesc('Palette et forme du logo de SmartExplorerOBS (ruban de gauche, panneau Arbre du cours). Les mêmes se choisissent dans les Réglages de SmartExplorerMoodle. Prend effet au prochain démarrage d\'Obsidian (ou Ctrl+R).')
+      .addDropdown(d => { for (const [k, v] of Object.entries(PALETTES_LOGO)) d.addOption(k, v); d.setValue(R.affichage.logoPalette).onChange(async v => { R.affichage.logoPalette = v; await sauver(); }); })
+      .addDropdown(d => { for (const [k, v] of Object.entries(FORMES_LOGO)) d.addOption(k, v); d.setValue(R.affichage.logoForme).onChange(async v => { R.affichage.logoForme = v; await sauver(); }); });
     new Setting(c).setName('Propriétés repliées à l\'ouverture').setDesc('À l\'ouverture d\'une note, le bloc des propriétés est replié ; un clic sur « Propriétés » le rouvre.')
       .addToggle(t => t.setValue(R.affichage.proprietesRepliees).onChange(async v => { R.affichage.proprietesRepliees = v; await sauver(); }));
 

@@ -4,7 +4,7 @@ Cette fiche liste tout ce que les deux programmes font, comment on s'en sert, et
 
 **Règle de mise à jour** : toute fonction ajoutée, changée ou retirée est reportée ici dans le même commit. `python contrats/verifier.py` échoue si une action du relais ou une commande du plugin Obsidian n'est pas citée dans cette fiche.
 
-État au 11.12.2026 : SmartExplorerMoodle 0.7.0 et SmartExplorerOBS 0.26.0, **en test** sur le coffre `Obsidian_Vault_Test`. Légende : ✅ en service (avant le 08.12) · 🧪 en test, pas encore vérifié à l'écran · 📋 demandé, pas encore fait.
+État au 11.12.2026 : SmartExplorerMoodle 0.7.0 et SmartExplorerOBS 0.27.0, **en test** sur le coffre `Obsidian_Vault_Test`. Légende : ✅ en service (avant le 08.12) · 🧪 en test, pas encore vérifié à l'écran · 📋 demandé, pas encore fait.
 
 ## 1. Les deux programmes
 
@@ -107,6 +107,7 @@ Liste des documents placés, réouverture d'une note. ✅
 ### Affichage
 | Fonction | État |
 |---|---|
+| Logo « arbre et livre » : trois palettes (Obsidian par défaut, Obsidian nuit, Papier + nuit) et deux formes (carré, rond) ; SmartExplorerMoodle : page Réglages (⚙ en bas de la fenêtre, ou clic droit sur l'icône → Options), icônes dans `extension/icones/` fabriquées par `generer.py` ; SmartExplorerOBS : Réglages → Affichage → Logo | 🧪 |
 | Étiquette devant le titre des encadrés : « Concept : », « Formule : », « Point clé : » (affichage seulement, la note n'est pas modifiée ; réglage Affichage) | 🧪 |
 | Propriétés repliées à l'ouverture d'une note (réglage Affichage) | 🧪 |
 | Tout texte en gras surligné en jaune (lecture et édition), sans rien écrire dans les notes | 🧪 |

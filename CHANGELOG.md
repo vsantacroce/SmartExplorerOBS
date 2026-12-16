@@ -2,7 +2,7 @@
 
 Chaque version porte une étiquette Git (`v0.1.0`, `v0.2.0`…), visible sur GitHub dans l'onglet *Tags*. Pour chaque version : ce qu'elle apporte, ce qu'il faut pour la faire marcher, et ce qui reste limité.
 
-La version de l'extension (champ `version` de `extension/manifest.json`) ne change que lorsque l'extension demande une nouvelle permission. Elle est donc distincte du numéro de version du programme.
+Depuis la 0.7.0, la version de l'extension (champ `version` de `extension/manifest.json`) suit le numéro de version du programme SmartExplorerMoodle (décision du 16.12.2026) : Brave affiche le même numéro que ce journal.
 
 ---
 
@@ -45,6 +45,9 @@ Vos documents, `Documents\Obsidian-Arrivée` et le vault ne sont jamais effacés
 - **Contrats** (`contrats/`) : quatre contrats entre l'extension, le relais et Tabula, vérifiés par `python contrats/verifier.py`.
 - **Plan de cours** : structure Moodle du cours de la page en haut (pastilles ✓ ● ○ ·, clic = ouvrir sur Moodle), autres cours repliés ; pastille rouge « new » sur ce qui est apparu depuis la planification précédente ; titre de section complété par le thème annoncé (« Topic 3 — La fusion ») ; index caché des documents dans la note « Moodle — <cours> ».
 - **Tags** : Cours, Exercice, Syllabus, Annexe, Quiz, Squelette (`programme/tags.py`) ; changement du tag depuis la structure (action `changer_nature`), écrit dans l'en-tête de la note.
+- **Logo « arbre et livre »** pour les deux programmes : trois palettes (Obsidian par défaut, Obsidian nuit, Papier + nuit) et deux formes, au choix dans la nouvelle page Réglages de l'extension (⚙ en bas de la fenêtre) et dans SmartExplorerOBS (Réglages → Affichage). Icônes fabriquées par `extension/icones/generer.py`.
+- **« Envoyer une leçon »** : titre du document sur chaque carte, deux groupes (« En cours de conversion », « Prêtes à envoyer dans Obsidian »), bloc « Derniers envoyés » avec l'accès à l'historique.
+- **Version de l'extension** alignée sur celle du programme (0.7.0).
 - **Fenêtre Brave, direction « Tableau de bord »** : couleurs neutres, compteur « faits / total » et barre d'avancement par cours, compteur par section, pastilles d'état dessinées, tags en couleur, cours repliés avec leur compteur.
 - **« Envoyer une leçon » allégée** : tag, séance et date sur une ligne ; « ⚠ valeurs à vérifier » en évidence ; question, idée centrale, sujets, durée et coût repliés dans « Résumé et détails » ; carte de conversion sur trois lignes (étape, %, minutes restantes).
 - **Titres de diapositive « Titre (Slide N) »** : le numéro à la fin, dans le squelette et la note convertie (`assemble_slides.py`, `squelette.py`) ; les anciens titres restent lus (`squelette.tete`, `resumer._diapo`) ; `migrer_notes.py` convertit les notes existantes.

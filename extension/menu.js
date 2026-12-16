@@ -966,6 +966,7 @@ function montrerVue(vue) {
   if (vue === "plan") chargerPlan();
 }
 document.querySelectorAll(".onglet").forEach((o) => (o.onclick = () => montrerVue(o.dataset.vue)));
+$("#btn-reglages").onclick = () => chrome.runtime.openOptionsPage();
 $("#recherche").oninput = afficherArchive;
 
 initPage().then(() => { afficherDernierEnvoi(); afficherDernierPlan(); });

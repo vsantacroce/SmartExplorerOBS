@@ -28,7 +28,7 @@ export interface Reglages {
   /** Passage automatique sur la note active : hiérarchie correction → formules → concepts, délais réglables. */
   auto: ReglagesAuto;
   /** Affichage : étiquette devant le titre des encadrés ; propriétés repliées à l'ouverture d'une note. */
-  affichage: { etiquettes: boolean; proprietesRepliees: boolean };
+  affichage: { etiquettes: boolean; proprietesRepliees: boolean; logoPalette: string; logoForme: string };
 }
 
 export function reglagesParDefaut(): Reglages {
@@ -58,7 +58,7 @@ export function reglagesParDefaut(): Reglages {
       delaiEntrePassesS: CHARTE.passage_automatique?.delai_entre_passes_s ?? 10,
       minMots: CHARTE.passage_automatique?.min_mots ?? 20,
     },
-    affichage: { etiquettes: true, proprietesRepliees: true },
+    affichage: { etiquettes: true, proprietesRepliees: true, logoPalette: 'obsidian', logoForme: 'd3' },
   };
 }
 

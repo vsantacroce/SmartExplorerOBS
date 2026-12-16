@@ -160,3 +160,4 @@ select.tag-nature.nature-squelette, select.tag-nature.sans-nature { color: var(-
 .dernier-nom { font-size: 12px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .lien-historique { display: block; width: calc(100% + 20px); margin: 4px -10px -4px; padding: 7px 10px; text-align: left; border: 0; border-top: 1px solid var(--bord); border-radius: 0 0 8px 8px; background: none; color: var(--doux); font-size: 12px; }
 .lien-historique:hover { color: var(--texte); background: var(--bord); }
+.lien-reglages { display: block; margin: 12px auto 0; font-size: 11px; }

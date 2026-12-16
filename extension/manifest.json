@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "SmartExplorerMoodle",
-  "version": "0.2.0",
+  "version": "0.7.0",
   "description": "Envoie le PDF ou la page ouverte au convertisseur Obsidian (Claude Code), puis place la note dans le vault sur clic.",
   "key": "MIIBITANBgkqhkiG9w0BAQEFAAOCAQ4AMIIBCQKCAQBswcStiJq2sc6KVCok51O5D/q/aScCWdKdMtU3ww66hT3pBhDosOJjuro28K8ksHdZz4qWvZiM7Es1lyJPw2Ts+kwciTNJwRtwfI+hgxuDrmk8nk9PIUWSpg/JfqMfZzhW9yB61PgY6ja6Bexd69Kt0gha3sEZxN9eZr5kSvDjg+hbYvDugEe8yTrGf2l2rieUPskWymrUbDmSuawSETmLIs1CYdH0CG+5FNRGfk+nwhG32t3DsBqgBroaQoyvsRWiyB1GCsVc+5MsUAOIU3Q6ZX4nDbnRDRU0nE+aQgX5O2kA3m/oLV5CTwgtag7J4sJ1uXzjMTsDjncbAQDHx3HfAgMBAAE=",
   "permissions": ["activeTab", "scripting", "nativeMessaging", "storage", "alarms", "tabs", "webNavigation"],
@@ -13,6 +13,7 @@
     "default_icon": { "16": "icones/icone16.png", "32": "icones/icone32.png", "48": "icones/icone48.png", "128": "icones/icone128.png" }
   },
   "icons": { "16": "icones/icone16.png", "32": "icones/icone32.png", "48": "icones/icone48.png", "128": "icones/icone128.png" },
+  "options_ui": { "page": "options.html", "open_in_tab": false },
   "commands": {
     "_execute_action": { "suggested_key": { "default": "Alt+Shift+O" }, "description": "Ouvrir le menu SmartExplorerMoodle" }
   }
