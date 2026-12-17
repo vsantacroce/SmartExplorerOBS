@@ -9,7 +9,7 @@ import { Moteur, Reglages, reglagesParDefaut, CarteStockee, optionActive } from 
 import { compterMots } from './core/normalise';
 import { Source, analyserPlan, comparer, construirePlan, entreesDepuisListe, entreesDepuisTitres, extraireDiapos, nomFichierPlan, scannerCouverture, serialiserPlan } from './core/plan';
 import { assemblerSynthese, controlerSynthese } from './core/synthese';
-import { choisirNotes, controlerGuide, modeleRegles, poserGuide, rendreGuide, sansGuide, type GuideIA } from './core/guide';
+import { choisirNotes, controlerGuide, messageGuide, modeleRegles, nettoyerGuide, poserGuide, rendreGuide, sansGuide, type GuideIA } from './core/guide';
 import { sansDate, sectionsDepuisNote, tagNature } from './core/arbre';
 import { Extrait, Theme, ajouterAFiche, bandeFormule, blocAtlas, blocsExistants, contenuHub, controlerExtraits, controlerThemes, creerFicheConcept, creerFicheTheme, ficheFormuleAtlas, latexDe } from './core/atlas';
 import { nomFiche } from './core/formules';
@@ -19,7 +19,9 @@ import type { Carte } from './ui/cartes';
 import { champCartes, enregistrerChamp } from './ui/cartes';
 import { pastille } from './ui/pastille';
 import { IndexConcepts } from './index-concepts';
-import { OngletReglages } from './reglages';
+import { OngletReglages, ModalMotDePasse } from './reglages';
+import { CLAUDE_PAR_DEFAUT, choixPreferes, migrerChoix, sansHaiku } from './core/fournisseurs';
+import { chiffrerCoffre, ouvrirCoffre, rechiffrer, reprendreCles, cleClaudeDansStockage, cleClaudeDesTrousseaux, type CoffreOuvert, type FournisseurCle } from './core/coffre';
 import { ContexteIA, Transport, appelerAgent, limiteur, listerModeles } from './ia/api';
 import { OPTIONS } from './options/registre';
 import { Journal, SupportJournal } from './noyau/journal';
@@ -27,6 +29,9 @@ import { Telecommande } from './telecommande';
 import { PasseAuto } from './auto';
 import { VUE_DISCUSSION, VueDiscussion } from './vue-discussion';
 import { VUE_ARBRE, VueArbre } from './vue-arbre';
+import { VUE_BANC, VueBanc } from './vue-banc';
+import { ServiceBanc } from './banc';
+import { PlanMatiereService } from './plan-matiere';
 import { boutonMesNotes } from './ui/bouton-mes-notes';
 import { etiquetteEncadre } from './core/etiquettes';
 import { ID_LOGO, svgLogo } from './core/logo';
@@ -53,6 +58,11 @@ export default class RelectureIA extends Plugin {
   ia!: ContexteIA;
   /** Modèles du compte, récupérés via l'API (jamais écrits à la main) ; null tant que non chargés. */
   modelesDisponibles: { id: string; nom: string }[] | null = null;
+  /** Listes de modèles par fournisseur, récupérées avec « Mettre à jour les listes ». */
+  modelesParFournisseur: Record<string, { id: string; nom: string }[]> = {};
+  /** Coffre des clés ouvert (clé dérivée en mémoire seulement) ; null = fermé. Fermé à chaque démarrage d'Obsidian. */
+  coffreOuvert: CoffreOuvert | null = null;
+  private ouvertureEnCours: Promise<boolean> | null = null;
   private runAuto: Run | null = null;
   private sauverPlusTard = debounce(() => this.sauvegarderMaintenant(), 800, true);
 
@@ -62,6 +72,10 @@ export default class RelectureIA extends Plugin {
     this.reglages = {
       ...def, ...(d.reglages ?? {}),
       modeles: { ...def.modeles, ...(d.reglages?.modeles ?? {}) },
+      choix: migrerChoix({ ...def.modeles, ...(d.reglages?.modeles ?? {}) }, d.reglages?.choix) as Reglages['choix'],
+      coffre: d.reglages?.coffre ?? null,
+      clesReprises: [...(d.reglages?.clesReprises ?? [])],
+      migrations: [...(d.reglages?.migrations ?? [])],
       concepts: { ...def.concepts, ...(d.reglages?.concepts ?? {}) },
       optionsActives: { ...(d.reglages?.optionsActives ?? {}) },
       journal: { ...def.journal, ...(d.reglages?.journal ?? {}) },
@@ -69,6 +83,12 @@ export default class RelectureIA extends Plugin {
       auto: { ...def.auto, ...(d.reglages?.auto ?? {}), options: { ...def.auto.options, ...(d.reglages?.auto?.options ?? {}) } },
       affichage: { ...def.affichage, ...(d.reglages?.affichage ?? {}) },
     };
+    // Plus de Haiku (choix de l'utilisateur, 16.12.2026) : une seule fois, Haiku → modèle de la charte (Sonnet).
+    if (!this.reglages.migrations.includes('sans-haiku')) {
+      const r = sansHaiku(this.reglages.choix, this.reglages.modeles, def.modeles);
+      this.reglages.choix = r.choix as Reglages['choix']; this.reglages.modeles = r.modeles as Reglages['modeles'];
+      this.reglages.migrations.push('sans-haiku');
+    }
     // Migration des profils de résumé (charte v8). On ne remplace que si les profils enregistrés
     // sont EXACTEMENT d'anciens défauts jamais modifiés — sinon on ne touche à rien.
     const ANCIENS_DEFAUTS = [
@@ -110,6 +130,8 @@ export default class RelectureIA extends Plugin {
         catch { return null; }
       },
       modele: a => this.reglages.modeles[a],
+      choix: a => this.reglages.choix[a] ?? { fournisseur: 'anthropic', modele: this.reglages.modeles[a] },
+      fournisseurDe: id => this.fournisseurDe(id),
     };
     this.ia = ia;
     this.moteur = new Moteur({
@@ -233,10 +255,14 @@ export default class RelectureIA extends Plugin {
       if (fichier instanceof TFile && fichier.extension === 'md')
         menu.addItem(i => i.setTitle('SmartExplorerOBS : Guide de résolution de l\'exercice').setIcon('route').onClick(() => void this.guide(fichier)));
     }));
+    // Banc d'essai des modèles (16.12.2026) : une page dans un onglet, résultats dans le dossier du plugin.
+    this.registerView(VUE_BANC, leaf => new VueBanc(leaf, this));
+    this.addCommand({ id: 'banc-essai', name: 'Banc d\'essai des modèles', callback: () => void this.ouvrirBanc() });
     const fichierArbre = `${this.manifest.dir}/arbre.json`;      // noms de branches et thèmes par cours, jamais dans les notes
     this.registerView(VUE_ARBRE, leaf => new VueArbre(leaf, {
       charger: async () => { try { return (await ad().exists(fichierArbre)) ? JSON.parse(await ad().read(fichierArbre)) : {}; } catch { return {}; } },
       sauver: async r => { await ad().write(fichierArbre, JSON.stringify(r, null, 2)); },
+      plan: new PlanMatiereService(this.app, () => this.ia, this.manifest.dir ?? '.obsidian/plugins/magna-tabula'),
     }));
     addIcon(ID_LOGO, svgLogo(this.reglages.affichage.logoPalette, this.reglages.affichage.logoForme));
     this.addRibbonIcon(ID_LOGO, 'SmartExplorerOBS — Arbre du cours', () => this.ouvrirArbre());
@@ -287,7 +313,102 @@ export default class RelectureIA extends Plugin {
     }));
   }
 
-  async onunload() { await this.sauvegarderMaintenant(); }
+  async onunload() { this.coffreOuvert = null; await this.sauvegarderMaintenant(); }
+
+  // ───────── coffre des clés ─────────
+
+  /** Clé Claude rangée dans le coffre à secrets d'Obsidian (ancien emplacement, avant le coffre chiffré). */
+  cleSecretObsidian(): string | null {
+    if (!this.reglages.secretId) return null;
+    try { const v = this.app.secretStorage.getSecret(this.reglages.secretId); return v && v.trim() ? v : null; } catch { return null; }
+  }
+
+  /** Un fournisseur du coffre et sa clé. Coffre fermé : on demande le mot de passe (une seule invite à la fois).
+   *  Sans coffre : le Claude d'origine (clé du coffre d'Obsidian). « anthropic » = le premier fournisseur au format Claude. */
+  async fournisseurDe(id: string): Promise<FournisseurCle | null> {
+    if (!this.reglages.coffre) { const cle = id === 'anthropic' ? this.cleSecretObsidian() : null; return cle ? { ...CLAUDE_PAR_DEFAUT, cle } : null; }
+    if (!this.coffreOuvert && !(await this.demanderMotDePasse())) return null;
+    const l = this.coffreOuvert?.fournisseurs ?? [];
+    return l.find(f => f.id === id) ?? (id === 'anthropic' ? l.find(f => f.format === 'anthropic') ?? null : null);
+  }
+
+  demanderMotDePasse(): Promise<boolean> {
+    if (this.coffreOuvert) return Promise.resolve(true);
+    if (!this.reglages.coffre) return Promise.resolve(false);
+    this.ouvertureEnCours ??= new Promise<boolean>(fin => new ModalMotDePasse(this.app, 'Ouvrir le coffre des clés', async mdp => {
+      this.coffreOuvert = await ouvrirCoffre(this.reglages.coffre!, mdp);   // erreur affichée par la fenêtre, qui reste ouverte
+      try { await this.reprendreClesExistantes(); } catch { /* reprise retentée à l'ouverture de la page */ }
+      await this.appliquerChoixPreferes();
+      window.setTimeout(() => void this.lancerBancSiDemande(), 500);
+    }, ok => { this.ouvertureEnCours = null; fin(ok); }).open());
+    return this.ouvertureEnCours;
+  }
+
+  /** Clé Mistral du plugin d'enregistrement (lue seulement, ce plugin n'est pas modifié). */
+  private async cleMistralEnregistrement(): Promise<string | null> {
+    try {
+      const brut = await this.app.vault.adapter.read(`${this.app.vault.configDir}/plugins/obsrecord/data.json`);
+      const m = String(JSON.parse(brut)?.mistralKey ?? '').trim();
+      return m || null;
+    } catch { return null; }
+  }
+
+  /** Clé Claude qu'Obsidian garde dans le trousseau d'un autre vault de ce PC (stockage local commun aux fenêtres,
+   *  chiffré par le système et déchiffré par Obsidian lui-même). Lecture seule : l'autre vault n'est pas modifié. */
+  private cleClaudeAutreVault(): string | null {
+    try {
+      const s = window.localStorage, e: [string, string][] = [];
+      for (let i = 0; i < s.length; i++) { const k = s.key(i); if (k) e.push([k, s.getItem(k) ?? '']); }
+      const ss = (window as any).electron?.remote?.safeStorage, B = (globalThis as any).Buffer;
+      const dechiffrer = (b64: string): string => ss?.isEncryptionAvailable?.() ? String(ss.decryptString(B.from(b64, 'base64'))) : b64;
+      return cleClaudeDesTrousseaux(e, this.reglages.secretId, dechiffrer, (this.app as any).appId ?? '') ?? cleClaudeDansStockage(e, this.reglages.secretId);
+    } catch { return null; }
+  }
+
+  /** Reprend dans le coffre ouvert les clés déjà rangées ailleurs (Claude : ce vault, sinon un autre vault du PC ;
+   *  Mistral), une fois par source. La clé Claude de ce vault quitte ensuite le coffre à secrets d'Obsidian. Rend les noms ajoutés. */
+  async reprendreClesExistantes(): Promise<string[]> {
+    if (!this.coffreOuvert) return [];
+    const ici = this.cleSecretObsidian();
+    const claude = ici ?? this.cleClaudeAutreVault();
+    const r = reprendreCles(this.coffreOuvert.fournisseurs, { claude, mistral: await this.cleMistralEnregistrement() }, this.reglages.clesReprises ?? []);
+    const change = r.ajoutes.length > 0 || r.faites.length !== (this.reglages.clesReprises ?? []).length;
+    this.reglages.clesReprises = r.faites;
+    if (r.ajoutes.length) await this.ecrireCoffre(r.liste); else if (change) await this.sauvegarderMaintenant();
+    if (ici && r.faites.includes('claude')) { try { this.app.secretStorage.setSecret(this.reglages.secretId, ''); } catch { /* elle reste aussi là : sans danger */ } }
+    return r.ajoutes;
+  }
+
+  /** Crée le coffre, puis y reprend les clés Claude et Mistral déjà présentes. */
+  async creerCoffre(motDePasse: string): Promise<boolean> {
+    this.reglages.coffre = await chiffrerCoffre([], motDePasse);
+    this.coffreOuvert = await ouvrirCoffre(this.reglages.coffre, motDePasse);
+    await this.sauvegarderMaintenant();
+    return (await this.reprendreClesExistantes()).includes('Claude');
+  }
+
+  async ecrireCoffre(f: FournisseurCle[]): Promise<void> {
+    if (!this.coffreOuvert) throw new Error('Coffre fermé.');
+    this.reglages.coffre = await rechiffrer(this.coffreOuvert, f);
+    await this.sauvegarderMaintenant();
+    await this.appliquerChoixPreferes();
+  }
+
+  /** Choix préférés de la charte (correcteur → Luna via OpenRouter), une fois, dès que le fournisseur est dans le coffre. */
+  async appliquerChoixPreferes(): Promise<void> {
+    if (!this.coffreOuvert) return;
+    const r = choixPreferes(this.reglages.choix, this.coffreOuvert.fournisseurs, CHARTE.choix_preferes ?? {}, this.reglages.migrations);
+    if (r.faites.length === this.reglages.migrations.length) return;
+    this.reglages.choix = r.choix as Reglages['choix']; this.reglages.migrations = r.faites;
+    await this.sauvegarderMaintenant();
+  }
+
+  async changerMotDePasse(nouveau: string): Promise<void> {
+    if (!this.coffreOuvert) throw new Error('Coffre fermé.');
+    this.reglages.coffre = await chiffrerCoffre(this.coffreOuvert.fournisseurs, nouveau);
+    this.coffreOuvert = await ouvrirCoffre(this.reglages.coffre, nouveau);
+    await this.sauvegarderMaintenant();
+  }
 
   async sauvegarderMaintenant() {
     const d: Donnees = { reglages: this.reglages, cartes: this.moteur?.store ?? {}, orphelines: this.moteur?.orphelines ?? [] };
@@ -296,6 +417,26 @@ export default class RelectureIA extends Plugin {
 
   private cmDe(v: MarkdownView | null): EditorView | null {
     return ((v?.editor as any)?.cm as EditorView) ?? null;
+  }
+  /** Banc d'essai demandé par fichier (banc/a-lancer.json) : lancé une seule fois, dès que le coffre est ouvert. */
+  async lancerBancSiDemande() {
+    const s = new ServiceBanc(this);
+    if (!this.coffreOuvert || !(await s.demande())) return;
+    await this.ouvrirBanc();
+    const avis = new Notice('Banc d\'essai : lancement demandé…', 0);
+    try {
+      const n = await s.executerDemande(m => avis.setMessage('Banc d\'essai : ' + m));
+      avis.setMessage(`Banc d'essai : ${n} comparaison(s) prête(s).`);
+    } catch (e: any) { avis.setMessage('Banc d\'essai : ' + (e?.message ?? e)); }
+    window.setTimeout(() => avis.hide(), 10000);
+    for (const l of this.app.workspace.getLeavesOfType(VUE_BANC)) void (l.view as VueBanc).recharger();
+  }
+
+  async ouvrirBanc() {
+    const existante = this.app.workspace.getLeavesOfType(VUE_BANC)[0];
+    const leaf = existante ?? this.app.workspace.getLeaf('tab');
+    if (!existante) await leaf.setViewState({ type: VUE_BANC, active: true });
+    this.app.workspace.revealLeaf(leaf);
   }
   /** Ouvre (ou révèle) le panneau Arbre du cours dans la barre latérale gauche. */
   private async ouvrirArbre() {
@@ -696,46 +837,47 @@ export default class RelectureIA extends Plugin {
     return regles;
   }
 
+  /** Message du guide pour une note d'exercice : cours, chapitres, règles, notes de cours choisies, exercice (sans guide).
+   *  Aussi utilisé par le banc d'essai, pour que chaque modèle reçoive exactement le même message. */
+  async preparerGuide(note: TFile): Promise<{ refus: string } | { cours: string; message: string; noms: string[]; chapitres: string[]; ecartees: string[]; regles: TFile | null; exercice: string }> {
+    const C = CHARTE.guide ?? {};
+    const cours = this.coursDe(note);
+    if (!cours) return { refus: 'cette note n\'appartient à aucun cours (propriété « cours » ou dossier du cours).' };
+    const exercice = sansGuide(await this.app.vault.cachedRead(note));
+    if (exercice.length > (C.max_caracteres_exercice ?? 60000)) return { refus: 'note d\'exercice trop longue pour un guide en un morceau.' };
+    const props = (f: TFile) => (this.app.metadataCache.getFileCache(f)?.frontmatter ?? {}) as Record<string, unknown>;
+    const texteProp = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+    // Notes du cours : les notes « cours » ; si aucune n'est taguée, toutes sauf exercices, squelettes et notes générées.
+    const duCours = this.app.vault.getMarkdownFiles().filter(f => f.path !== note.path && this.coursDe(f) === cours
+      && !['carte-moodle', 'plan-cours', 'regles-cours', 'synthese', 'plan'].includes(String(props(f).type)));
+    let sources = duCours.filter(f => tagNature(props(f).nature) === 'cours');
+    if (!sources.length) sources = duCours.filter(f => !['exercice', 'squelette', 'quiz'].includes(String(tagNature(props(f).nature))));
+    // Chapitres : parties de « Plan — <cours> », sinon sections de « Moodle — <cours> » sans leur date.
+    const generee = (type: string) => this.app.vault.getMarkdownFiles().find(f => props(f).type === type && this.coursDe(f) === cours) ?? null;
+    const noteStructure = generee('plan-cours') ?? generee('carte-moodle');
+    const titres = noteStructure ? (this.app.metadataCache.getFileCache(noteStructure)?.headings ?? []).map(h => ({ titre: h.heading, niveau: h.level, ligne: h.position.start.line })) : [];
+    const chapitres = [...new Set(sectionsDepuisNote(titres, []).map(x => sansDate(x.titre)))];
+    const regles = await this.reglesCours(note, false);
+    const texteRegles = regles ? (await this.app.vault.cachedRead(regles)).slice(0, C.max_caracteres_regles ?? 20000) : '';
+    const lues = await Promise.all(sources.map(async f => ({ nom: f.basename, texte: await this.app.vault.cachedRead(f), theme: texteProp(props(f).theme) })));
+    const { envoyees, ecartees } = choisirNotes(lues, texteProp(props(note).theme) ?? texteProp(props(note).chapitre), C.max_caracteres_cours ?? 150000);
+    if (!envoyees.length) return { refus: `aucune note de cours trouvée pour « ${cours} » — le guide a besoin des cours.` };
+    const message = messageGuide({ cours, chapitres, texteRegles, notes: envoyees, titreExercice: note.basename, exercice });
+    return { cours, message, noms: envoyees.map(n => n.nom), chapitres, ecartees, regles, exercice };
+  }
+
   /** Guide de résolution : un appel à l'agent guide, contrôle des sources, aperçu, puis pose en bas de la note d'exercice. */
   private async guide(note: TFile) {
-    const C = CHARTE.guide ?? {};
     const run = this.journal.demarrer('guide', { note: note.path });
     try {
-      const cours = this.coursDe(note);
-      if (!cours) { new Notice('SmartExplorerOBS : cette note n\'appartient à aucun cours (propriété « cours » ou dossier du cours).'); run.finir({ statut: 'refus' }); return; }
-      const exercice = sansGuide(await this.app.vault.cachedRead(note));
-      if (exercice.length > (C.max_caracteres_exercice ?? 60000)) { new Notice('SmartExplorerOBS : note d\'exercice trop longue pour un guide en un morceau.'); run.finir({ statut: 'refus' }); return; }
-      const props = (f: TFile) => (this.app.metadataCache.getFileCache(f)?.frontmatter ?? {}) as Record<string, unknown>;
-      const texteProp = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
-      // Notes du cours : les notes « cours » ; si aucune n'est taguée, toutes sauf exercices, squelettes et notes générées.
-      const duCours = this.app.vault.getMarkdownFiles().filter(f => f.path !== note.path && this.coursDe(f) === cours
-        && !['carte-moodle', 'plan-cours', 'regles-cours', 'synthese', 'plan'].includes(String(props(f).type)));
-      let sources = duCours.filter(f => tagNature(props(f).nature) === 'cours');
-      if (!sources.length) sources = duCours.filter(f => !['exercice', 'squelette', 'quiz'].includes(String(tagNature(props(f).nature))));
-      // Chapitres : parties de « Plan — <cours> », sinon sections de « Moodle — <cours> » sans leur date.
-      const generee = (type: string) => this.app.vault.getMarkdownFiles().find(f => props(f).type === type && this.coursDe(f) === cours) ?? null;
-      const noteStructure = generee('plan-cours') ?? generee('carte-moodle');
-      const titres = noteStructure ? (this.app.metadataCache.getFileCache(noteStructure)?.headings ?? []).map(h => ({ titre: h.heading, niveau: h.level, ligne: h.position.start.line })) : [];
-      const chapitres = [...new Set(sectionsDepuisNote(titres, []).map(x => sansDate(x.titre)))];
-      const regles = await this.reglesCours(note, false);
-      const texteRegles = regles ? (await this.app.vault.cachedRead(regles)).slice(0, C.max_caracteres_regles ?? 20000) : '';
-      const lues = await Promise.all(sources.map(async f => ({ nom: f.basename, texte: await this.app.vault.cachedRead(f), theme: texteProp(props(f).theme) })));
-      const { envoyees, ecartees } = choisirNotes(lues, texteProp(props(note).theme) ?? texteProp(props(note).chapitre), C.max_caracteres_cours ?? 150000);
-      if (!envoyees.length) { new Notice(`SmartExplorerOBS : aucune note de cours trouvée pour « ${cours} » — le guide a besoin des cours.`, 10000); run.finir({ statut: 'refus' }); return; }
-      new Notice(`Guide de « ${note.basename} » en cours… (${envoyees.length} note${envoyees.length > 1 ? 's' : ''} de cours lue${envoyees.length > 1 ? 's' : ''})`, 8000);
-      const message = [`COURS : ${cours}`, '', 'CHAPITRES :', chapitres.length ? chapitres.map(c => '- ' + c).join('\n') : '(aucun)', '',
-        'RÈGLES DU COURS :', texteRegles.trim() || '(aucune règle écrite)', '', 'NOTES DE COURS :',
-        ...envoyees.map(n => `=== ${n.nom} ===\n${n.texte}\n=== fin de ${n.nom} ===`), '', `EXERCICE : ${note.basename}`, exercice].join('\n');
+      const p = await this.preparerGuide(note);
+      if ('refus' in p) { new Notice('SmartExplorerOBS : ' + p.refus, 10000); run.finir({ statut: 'refus' }); return; }
+      const { message, noms, chapitres, ecartees, regles } = p;
+      new Notice(`Guide de « ${note.basename} » en cours… (${noms.length} note${noms.length > 1 ? 's' : ''} de cours lue${noms.length > 1 ? 's' : ''})`, 8000);
       const ia: ContexteIA = { ...this.ia, noter: run.noter };
-      const noms = envoyees.map(n => n.nom);
       const r = await appelerAgent<GuideIA>(ia, 'guide', message, x => controlerGuide(x, noms, chapitres), 1);
       const ecart = controlerGuide(r.res, noms, chapitres);
-      if (ecart && /source/.test(ecart.motif)) {      // source inventée malgré la relance : on la retire plutôt que de poser un lien faux
-        const connues = new Set(noms.map(cle));
-        const nettoyer = (e: GuideIA['exercices'][number]['etapes'][number]) => { if (e.source.trim() && !connues.has(cle(e.source.split('›')[0]))) e.source = ''; (e.sous_etapes ?? []).forEach(nettoyer); };
-        r.res.exercices.forEach(x => x.etapes.forEach(nettoyer));
-      }
-      if (r.res.chapitre.trim() && !chapitres.some(c => cle(c) === cle(r.res.chapitre))) r.res.chapitre = '';
+      nettoyerGuide(r.res, noms, chapitres);
       const date = new Date().toLocaleDateString('fr-CH', { day: '2-digit', month: '2-digit', year: 'numeric' });
       const bloc = rendreGuide(r.res, noms, date);
       run.noter('info', 'guide', 'proposition', { notes_cours: noms.length, ecartees: ecartees.length, regles: !!regles, etapes: r.res.exercices.reduce((t, x) => t + x.etapes.length, 0), essais: r.essais });

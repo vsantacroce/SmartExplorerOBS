@@ -1,10 +1,13 @@
 // ─ Module : ia/api
 // Rôle : appel d'un agent — outil imposé (réponse JSON), validation par schéma, relances limitées, trace au journal.
-// Entrées : ContexteIA (transport, clé, modèle, noter) + message. · Sorties : réponse validée + motif d'écart éventuel.
-// Dépendances : charte, ia/schema, noyau/journal (type Noter).
+//        Fournisseur choisi par outil : Claude (API Messages), Mistral ou ChatGPT (API de chat, outil imposé).
+// Entrées : ContexteIA (transport, clé(s), choix fournisseur + modèle, noter) + message. · Sorties : réponse validée + motif.
+// Dépendances : charte, ia/schema, core/fournisseurs, noyau/journal (type Noter).
 // Invariants : 1 relance de contrôle max (charte) ; chaque appel et chaque relance sont notés au journal ; jamais de clé dans le journal.
 import { CHARTE, NomAgent, PROMPTS } from '../charte';
 import { schemaPourApi, valider } from './schema';
+import { CLAUDE_PAR_DEFAUT, champMaxTokens, modelesDeChat, urlChat, urlModeles, type ChoixModele } from '../core/fournisseurs';
+import type { FournisseurCle } from '../core/coffre';
 import type { Noter } from '../noyau/journal';
 
 export interface RequeteHttp { url: string; method: string; headers: Record<string, string>; body?: string; }
@@ -15,6 +18,10 @@ export interface ContexteIA {
   transport: Transport;
   cle: () => string | null;
   modele: (agent: NomAgent) => string;
+  /** Fournisseur (identifiant) et modèle de l'outil ; absent = Claude avec `modele`. */
+  choix?: (agent: NomAgent) => ChoixModele;
+  /** Fournisseur et sa clé, pris dans le coffre (peut demander le mot de passe) ; absent = Claude avec `cle`. null = introuvable. */
+  fournisseurDe?: (id: string) => Promise<FournisseurCle | null> | FournisseurCle | null;
   attendre?: (ms: number) => Promise<void>;
   noter?: Noter;                   // journal du run en cours (facultatif)
 }
@@ -33,11 +40,25 @@ function extraireJson(texte: string): any {
   return JSON.parse(texte.slice(a, b + 1));
 }
 
-async function requete(ctx: ContexteIA, agent: NomAgent, message: string, vars: Record<string, string> = {}): Promise<any> {
+/** Le fournisseur `id` et sa clé : coffre si le plugin en a un, sinon le Claude d'origine avec `ctx.cle`. */
+async function fournisseur(ctx: ContexteIA, id: string): Promise<FournisseurCle> {
+  if (ctx.fournisseurDe) {
+    const f = await ctx.fournisseurDe(id);
+    if (!f || !f.cle) throw new ErreurIA(`Fournisseur « ${id} » sans clé : ouvre le coffre des clés (réglages du plugin) et vérifie qu'il y est.`);
+    return f;
+  }
   const cle = ctx.cle();
   if (!cle) throw new ErreurIA('Clé API absente : renseigne-la dans les réglages du plugin.');
+  return { ...CLAUDE_PAR_DEFAUT, cle };
+}
+
+async function requete(ctx: ContexteIA, agent: NomAgent, message: string, vars: Record<string, string> = {}): Promise<any> {
+  const choix = ctx.choix?.(agent) ?? { fournisseur: 'anthropic', modele: ctx.modele(agent) };
+  const f = await fournisseur(ctx, choix.fournisseur);
+  if (f.format !== 'anthropic') return requeteChat(ctx, agent, message, vars, f, choix.modele);
+  const cle = f.cle;
   const m = CHARTE.modeles[agent];
-  const model = ctx.modele(agent);
+  const model = choix.modele;
   const auto = modeAuto.has(model);
   const body: any = {
     model,
@@ -55,7 +76,7 @@ async function requete(ctx: ContexteIA, agent: NomAgent, message: string, vars: 
     const t0 = Date.now();
     try {
       rep = await ctx.transport({
-        url: CHARTE.api.url, method: 'POST', body: JSON.stringify(body),
+        url: urlChat(f), method: 'POST', body: JSON.stringify(body),
         headers: { 'content-type': 'application/json', 'x-api-key': cle, 'anthropic-version': CHARTE.api.version },
       });
     } catch (e: any) {
@@ -77,7 +98,7 @@ async function requete(ctx: ContexteIA, agent: NomAgent, message: string, vars: 
       const texte = contenu.filter(c => c.type === 'text').map(c => c.text).join('\n');
       return extraireJson(texte);
     }
-    if (rep.status === 401 || rep.status === 403) throw new ErreurIA('Clé API refusée par Anthropic.');
+    if (rep.status === 401 || rep.status === 403) throw new ErreurIA(`Clé API refusée par ${f.nom}.`);
     if ((rep.status === 429 || rep.status >= 500) && essaiReseau < 2) { await attendre(2000 * (essaiReseau + 1)); continue; }
     if (rep.status === 400 && !auto && /tool_choice|thinking/i.test(msg)) {
       // Ce modèle refuse l'outil imposé : on retient le repli pour toute la session et on le dit au journal,
@@ -87,6 +108,69 @@ async function requete(ctx: ContexteIA, agent: NomAgent, message: string, vars: 
       return requete(ctx, agent, message, vars);
     }
     throw new ErreurIA(`Erreur API ${rep.status} : ${msg}`.slice(0, 300));
+  }
+}
+
+const sansTemperature = new Set<string>();   // modèles qui refusent la température demandée
+
+/** Format « chat » d'OpenAI (OpenRouter, Mistral, ChatGPT…) : réponse imposée par l'outil « repondre » (même schéma que Claude). */
+async function requeteChat(ctx: ContexteIA, agent: NomAgent, message: string, vars: Record<string, string>, F: FournisseurCle, model: string): Promise<any> {
+  if (!model) throw new ErreurIA(`Aucun modèle choisi chez ${F.nom} pour cet outil : coffre → Outils → « Mettre à jour les listes ».`);
+  const cle = F.cle;
+  const m = CHARTE.modeles[agent];
+  const choix = { fournisseur: F.id, modele: model };
+  const auto = modeAuto.has(choix.fournisseur + ':' + model);
+  const body: any = {
+    model,
+    messages: [
+      { role: 'system', content: PROMPTS[agent].system.replace(/\{(\w+)\}/g, (x, k) => vars[k] ?? x) + (auto ? `\n\nRéponds uniquement en appelant l'outil « ${OUTIL} ».` : '') },
+      { role: 'user', content: message },
+    ],
+    tools: [{ type: 'function', function: { name: OUTIL, description: 'Renvoie la réponse structurée.', parameters: schemaPourApi(CHARTE.schemas[agent]) } }],
+    tool_choice: auto ? 'auto' : 'required',
+  };
+  body[champMaxTokens(F)] = m.max_tokens;
+  if (m.temperature !== undefined && !sansTemperature.has(model)) body.temperature = m.temperature;
+
+  const attendre = ctx.attendre ?? (ms => new Promise(r => setTimeout(r, ms)));
+  for (let essaiReseau = 0; ; essaiReseau++) {
+    let rep: ReponseHttp;
+    const t0 = Date.now();
+    try {
+      rep = await ctx.transport({ url: urlChat(F), method: 'POST', body: JSON.stringify(body),
+        headers: { 'content-type': 'application/json', authorization: 'Bearer ' + cle } });
+    } catch (e: any) {
+      ctx.noter?.('warn', 'api', 'reseau', { agent, fournisseur: choix.fournisseur, essai: essaiReseau + 1, motif: String(e?.message ?? e) });
+      if (essaiReseau < 2) { await attendre(1500 * (essaiReseau + 1)); continue; }
+      throw new ErreurIA('Réseau indisponible : ' + (e?.message ?? e));
+    }
+    const msg = String(rep.json?.error?.message ?? rep.json?.message ?? rep.json?.detail ?? rep.text ?? '');
+    ctx.noter?.(rep.status === 200 ? 'debug' : 'warn', 'api', 'reponse', {
+      agent, fournisseur: choix.fournisseur, modele: model, statut: rep.status, duree_ms: Date.now() - t0,
+      tokens_entree: rep.json?.usage?.prompt_tokens, tokens_sortie: rep.json?.usage?.completion_tokens,
+      ...(rep.status === 200 ? {} : { motif: msg.slice(0, 300) }),
+    });
+    if (rep.status === 200) {
+      const reponse = rep.json?.choices?.[0]?.message ?? {};
+      const appels: any[] = reponse.tool_calls ?? [];
+      const outil = appels.find(t => t?.function?.name === OUTIL) ?? appels[0];
+      if (outil) { const a = outil.function?.arguments; return typeof a === 'string' ? JSON.parse(a) : a; }
+      const c = reponse.content;
+      return extraireJson(Array.isArray(c) ? c.map((x: any) => x?.text ?? '').join('\n') : String(c ?? ''));
+    }
+    if (rep.status === 401 || rep.status === 403) throw new ErreurIA(`Clé API refusée par ${F.nom}.`);
+    if ((rep.status === 429 || rep.status >= 500) && essaiReseau < 2) { await attendre(2000 * (essaiReseau + 1)); continue; }
+    if (rep.status === 400 && body.temperature !== undefined && /temperature/i.test(msg)) {
+      sansTemperature.add(model);
+      ctx.noter?.('info', 'api', 'sans_temperature', { agent, fournisseur: choix.fournisseur, modele: model });
+      return requeteChat(ctx, agent, message, vars, F, model);
+    }
+    if (rep.status === 400 && !auto && /tool_choice|tools?\b|function/i.test(msg)) {
+      modeAuto.add(choix.fournisseur + ':' + model);
+      ctx.noter?.('info', 'api', 'mode_auto', { agent, fournisseur: choix.fournisseur, modele: model, motif: 'outil imposé refusé, repli sur tool_choice auto' });
+      return requeteChat(ctx, agent, message, vars, F, model);
+    }
+    throw new ErreurIA(`Erreur ${F.nom} ${rep.status} : ${msg}`.slice(0, 300));
   }
 }
 
@@ -157,8 +241,8 @@ export async function converser(
   supplementSystem?: string,
   maxOutils: number = Number(CHARTE.discussion?.max_outils ?? 12),
 ): Promise<{ texte: string; appelsOutils: number; tokens: { entree: number; sortie: number } }> {
-  const cle = ctx.cle();
-  if (!cle) throw new ErreurIA('Clé API absente : renseigne-la dans les réglages du plugin.');
+  const fc = await fournisseur(ctx, 'anthropic');        // la Discussion reste sur Claude (conversation à outils propre à Claude)
+  const cle = fc.cle;
   // Les blocs de réflexion des tours PRÉCÉDENTS ne sont jamais rejoués (signatures liées à l'historique exact).
   nettoyerPensees(messages);
   const m = CHARTE.modeles[agent];
@@ -176,7 +260,7 @@ export async function converser(
       const t0 = Date.now();
       try {
         rep = await ctx.transport({
-          url: CHARTE.api.url, method: 'POST', body: JSON.stringify(body),
+          url: urlChat(fc), method: 'POST', body: JSON.stringify(body),
           headers: { 'content-type': 'application/json', 'x-api-key': cle, 'anthropic-version': CHARTE.api.version },
         });
       } catch (e: any) {
@@ -217,16 +301,13 @@ export async function converser(
   }
 }
 
-/** Modèles disponibles sur le compte (GET /v1/models) : l'utilisateur choisit dans une liste, il n'écrit jamais un identifiant. */
-export async function listerModeles(ctx: ContexteIA): Promise<{ id: string; nom: string }[]> {
-  const cle = ctx.cle();
-  if (!cle) throw new ErreurIA('Clé API absente : renseigne-la dans les réglages du plugin.');
-  const rep = await ctx.transport({
-    url: String(CHARTE.api.url).replace(/\/messages$/, '/models?limit=100'),
-    method: 'GET', headers: { 'x-api-key': cle, 'anthropic-version': CHARTE.api.version },
-  });
-  if (rep.status !== 200) throw new ErreurIA(`Erreur API ${rep.status} : ${String(rep.json?.error?.message ?? rep.text ?? '').slice(0, 200)}`);
-  return (rep.json?.data ?? []).map((m: any) => ({ id: String(m.id), nom: String(m.display_name ?? m.id) }));
+/** Modèles disponibles chez un fournisseur (GET /models avec sa clé) : on choisit dans une liste, jamais un identifiant écrit. */
+export async function listerModeles(ctx: ContexteIA, id = 'anthropic'): Promise<{ id: string; nom: string }[]> {
+  const f = await fournisseur(ctx, id);
+  const rep = await ctx.transport({ url: urlModeles(f), method: 'GET',
+    headers: f.format === 'anthropic' ? { 'x-api-key': f.cle, 'anthropic-version': CHARTE.api.version } : { authorization: 'Bearer ' + f.cle } });
+  if (rep.status !== 200) throw new ErreurIA(`Erreur ${f.nom} ${rep.status} : ${String(rep.json?.error?.message ?? rep.json?.message ?? rep.text ?? '').slice(0, 200)}`);
+  return f.format === 'anthropic' ? (rep.json?.data ?? []).map((m: any) => ({ id: String(m.id), nom: String(m.display_name ?? m.id) })) : modelesDeChat(f, rep.json?.data ?? []);
 }
 
 /** Limite le nombre d'appels simultanés. */

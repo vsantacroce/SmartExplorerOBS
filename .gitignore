@@ -20,3 +20,4 @@ tabula/plugin/node_modules/
 tabula/plugin/dist/
 tabula/plugin/src/generated/
 tabula/plugin/logs/
+config.test.json

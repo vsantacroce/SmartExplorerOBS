@@ -274,7 +274,8 @@ def note_a_ouvrir(cfg, slug):
     c, p = carte.lire(cfg, slug), plan.lire(cfg, slug)
     if not c and not p:
         return None, "cours sans carte ni plan : " + slug
-    noms = ([plan.nom_note(p)] if p else []) + ([carte.nom_note(c)] if c else [])
+    cours_vault = (c or p or {}).get("cours_vault") or slug
+    noms = ["Plan — " + cours_vault + ".md"] + ([carte.nom_note(c)] if c else [])   # note du plan écrite par Obsidian
     for nom in noms:
         rel = os.path.join(placer.dossier_plan(cfg, slug), nom)
         if os.path.isfile(os.path.join(cfg["vault"], rel)):
@@ -285,15 +286,10 @@ def note_a_ouvrir(cfg, slug):
 def _resume_plan(cfg, slug, c, p, fiches, moodle_en_retard):
     cours_vault = (c or {}).get("cours_vault") or (p or {}).get("cours_vault") or slug
     parties = bool(p and p.get("parties"))
-    props = [{"pid": q.get("pid"), "texte": plan.libelle(q, p), "justification": q.get("justification", ""),
-              "extrait": q.get("extrait", ""), "choix": plan.choix_possibles(q, p)}
-             for q in (p or {}).get("propositions", [])]
+    # Le plan de la matière se construit dans SmartExplorerOBS (16.12.2026) : plus de propositions ici.
+    props = []
     en_retard = bool(moodle_en_retard)
-    if parties:
-        en_retard = (en_retard or not os.path.isfile(chemin_note(cfg, slug, plan.nom_note(p)))
-                     or p.get("empreinte_note") != plan.empreinte(plan.rendre(cfg, p)))
-    message = (carte._plur(len(props), "proposition") + " en attente" if parties or props
-               else "Plan : en attente d'un syllabus ou d'une première séance")
+    message = "Le plan de la matière se construit et avance dans Obsidian : Arbre du cours → Plan de la matière."
     reconciliations = sum(1 for f in fiches if f.get("cours") == slug
                           and isinstance(f.get("plan_reconciliation"), dict)
                           and f["plan_reconciliation"].get("etat") == "en_cours"
@@ -354,8 +350,7 @@ def mettre_a_jour(cfg, msg):
     if c:
         bilan = carte.calculer_etats(cfg, c, commun.toutes_les_fiches(cfg))
         textes[carte.nom_note(c)] = carte.rendre(c, bilan, cfg)
-    if p and p.get("parties"):
-        textes[plan.nom_note(p)] = plan.rendre(cfg, p)
+    # la note « Plan — <cours> » appartient à SmartExplorerOBS : elle n'est plus réécrite ici (16.12.2026)
     if not textes:
         return {"ok": False, "refus": "rien à mettre à jour pour ce cours"}
     try:
@@ -369,16 +364,6 @@ def mettre_a_jour(cfg, msg):
         c["empreinte_note"] = empreinte(textes[carte.nom_note(c)])
         c["note_vue"] = {"cartes": len(c.get("cartes") or []), "differences": len(c.get("differences", []))}
         carte.ecrire(cfg, c, historique=False)
-    if p and plan.nom_note(p) in textes:
-        try:
-            with plan.verrou(cfg, slug):                 # relu sous verrou : une décision a pu passer entre-temps
-                actuel = plan.lire(cfg, slug)
-                if actuel:
-                    actuel["derniere_note"] = commun.maintenant()
-                    actuel["empreinte_note"] = plan.empreinte(textes[plan.nom_note(p)])
-                    plan.ecrire(cfg, slug, actuel)
-        except commun.Occupe:
-            journal_cours(cfg, slug, "mise_a_jour\tempreinte du plan non enregistrée (plan occupé)")
     journal_cours(cfg, slug, "mise_a_jour\t" + " | ".join(chemins))
     return {"ok": True, "chemins": chemins, "lien": placer.lien_obsidian(cfg, {"chemin_vault": chemins[0]})}
 

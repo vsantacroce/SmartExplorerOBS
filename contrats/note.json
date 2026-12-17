@@ -1,6 +1,6 @@
 {
   "nom": "note",
-  "version": 10,
+  "version": 11,
   "entre": [
     "relais",
     "tabula"
@@ -93,5 +93,34 @@
     },
     "regles": "note « Règles — <cours> » (type: regles-cours) à la racine du dossier du cours, écrite par l'utilisateur, lue à chaque guide",
     "ecrit_par": "SmartExplorerOBS, à la demande, après validation ; SmartExplorerMoodle ne lit ni n'écrit ces éléments"
+  },
+  "plan_cours": {
+    "chemin": "SmartExplorer/Plan/<cours>/Plan — <cours>.md",
+    "ecrit_par": "SmartExplorerOBS seul (validation d'une étape, corrections dans l'onglet Plan de la matière) ; SmartExplorerMoodle ne l'écrit plus (décision du 16.12.2026)",
+    "proprietes": {
+      "type": "plan-cours",
+      "cours": "nom du dossier du cours",
+      "semaine_validee": "numéro de la dernière étape validée (0 = syllabus) ; absent = aucune",
+      "ignores": "documents Moodle écartés (✕) : plus jamais proposés (numéro Moodle, sinon nom)",
+      "plus_tard": "documents à reprendre, cochés, à l'étape suivante (? plus tard, ou cochés mais absents du coffre)",
+      "utilises": "documents utilisés dans une étape validée, « S<n>:<document> » : plus proposés, point vert et repère S<n> dans l'onglet Moodle",
+      "mise_a_jour": "JJ.MM.AAAA HH:MM"
+    },
+    "partie": "titre ## (niveau 1), ### (2), #### (3) : symbole (○ prévu, ● vu, ⚠ à vérifier, ↪ repoussé ; ~~titre~~ supprimé), numérotation recalculée, titre",
+    "marque": "%% plan: <id> · <etat> [· prévu S1,S2] [· vu S3] [· à vérifier] [· main] [· repoussé: <texte>] %%",
+    "marque_prefixe": "%% plan: ",
+    "etats": [
+      "prevu",
+      "vu",
+      "repousse",
+      "supprime"
+    ],
+    "rubriques": [
+      "Séances",
+      "Journal"
+    ],
+    "notes": "- Notes : [[note]], [[note|alias]] sous la partie",
+    "garde": "blocs > [!mes-notes] sous une partie, titres et ordre modifiés à la main (main)",
+    "analyses": "SmartExplorer/Plan/<cours>/.recommandations/<conversion ou nom>.json (dossier caché)"
   }
 }

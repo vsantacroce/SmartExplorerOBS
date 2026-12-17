@@ -9,7 +9,7 @@ import promptsJson from './generated/prompts.json';
 export const CHARTE: any = charteJson;
 export const PROMPTS: Record<string, { system: string; relance: string }> = promptsJson as any;
 
-export type NomAgent = 'correcteur' | 'decoupeur' | 'elements_cles' | 'resumeur' | 'reecriture' | 'verificateur' | 'concepts' | 'formules' | 'synthese' | 'guide' | 'cartographe' | 'extracteur' | 'discussion' | 'correcteur_extra';
+export type NomAgent = 'correcteur' | 'decoupeur' | 'elements_cles' | 'resumeur' | 'reecriture' | 'verificateur' | 'concepts' | 'formules' | 'synthese' | 'guide' | 'cartographe' | 'extracteur' | 'discussion' | 'correcteur_extra' | 'plan_lecon' | 'plan_etape';
 
 export interface ProfilResume {
   nom: string;

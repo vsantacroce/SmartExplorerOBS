@@ -2,10 +2,23 @@
 
 Format : [Keep a Changelog]. Versions en SemVer (MAJEUR.MINEUR.CORRECTIF). Chaque modification livrée a son entrée : quoi, pourquoi, fichiers touchés. Les décisions de conception restent dans `claude/programme/etat.md` du projet.
 
+## [0.29.0] — 2026-12-16 · Plan de la matière (version 1)
+Spec : `docs/superpowers/specs/2026-12-16-plan-de-la-matiere-design.md` ; plan : `docs/superpowers/plans/2026-12-16-plan-de-la-matiere.md`.
+### Ajouté
+- **Coffre — clés et modèles** : coffre des clés API chiffré par mot de passe (4 caractères au moins, ouvert une fois par session) avec sa propre page. En haut, une case par fournisseur (nom, début et fin de la clé, corbeille) puis « + Nouveau fournisseur », qui ne demande que la clé : Claude, OpenRouter, ChatGPT ou Mistral sont reconnus seuls. Les clés Claude et Mistral sont reprises à l'ouverture du coffre, une seule fois (une clé retirée ne revient pas) : Claude depuis le trousseau d'Obsidian de ce vault, sinon depuis celui d'un autre vault du PC (stockage local commun aux fenêtres, déchiffré par Obsidian, lecture seule) ; Mistral depuis le plugin d'enregistrement (`core/coffre.ts` : `reprendreCles`, `cleClaudeDesTrousseaux` ; réglage `clesReprises`).
+- **Outils** (en bas de la page du coffre) : une case par outil, colonnes alignées — nom, fournisseur (seulement ceux du coffre, la liste suit le haut de la page), modèle ; listes de modèles chargées d'office chez chaque fournisseur ; fournisseurs compatibles OpenAI par leur API de chat avec réponse imposée par outil.
+- **Banc d'essai des modèles** (commande, ou Réglages → Coffre) : les mêmes notes passent dans plusieurs modèles avec les mêmes consignes ; réponses côte à côte, cachées sous A, B, C jusqu'au choix ; puis nom, temps, changements, blocs reformulés, coût ; score par duel. Duels et prix dans la charte (`banc`) : Correcteur standard, Correcteur Extra, Guide des exercices (même message que le vrai guide grâce à `preparerGuide`, sorti de `guide()` ; nettoyage commun `nettoyerGuide` dans `core/guide.ts`). Morceaux choisis (`banc/morceaux.json` : vrais passages avec fautes, recopiés tels quels) ; lancement demandé par fichier (`banc/a-lancer.json`), exécuté une fois à l'ouverture du coffre puis renommé `lance-<date>.json`. Résultats dans `banc/resultats.json` du dossier du plugin (`core/banc.ts`, `banc.ts`, `vue-banc.ts`).
+- **Plus de Haiku par défaut** (choix de l'utilisateur) : Correcteur, Découpeur, Vérificateur, Concepts et Atlas extracteur passent sur Sonnet 5.5 ; les réglages existants sont convertis une seule fois (`sansHaiku`, réglage `migrations`).
+- **Onglet « Plan de la matière »** dans l'Arbre (bascule Moodle | Plan de la matière | Thèmes du cours) : le plan du cours en arbre, gris (prévu) puis noir (vu), ⚠ à vérifier, avancement, provenance de chaque partie, corrections à la main, « À rattacher », journal.
+- **Mettre à jour — <section Moodle>** : une étape par section du déroulé (semaine 0 = le syllabus où qu'il soit dans Moodle et les Généralités) en quatre temps — choix des documents sur la structure Moodle reprise dans l'onglet Plan (documents proposés surlignés, case ✓ au plan / ? plus tard / ✕ écarté, repères S<n> ensuite), leçons analysées, analyse des manquantes (agent `plan_lecon`), proposition (agent `plan_etape`) avec une case par changement, puis Valider ; « Annuler la dernière étape ».
+- `core/plan-matiere.ts` (format de la note), `core/plan-etapes.ts` (étapes depuis la note Moodle), `core/plan-operations.ts` (vérification des extraits, application, journal), `plan-matiere.ts` (service), `vue-plan-matiere.ts` (onglet) ; agents `plan_lecon`, `plan_etape`, schéma `plan_operations` (charte).
+### Modifié
+- **Thèmes du cours** : les chapitres du plan de la matière quand il existe.
+
 ## [0.28.0] — 2026-12-16 · Arbre du cours : un nom par cours, bascule à icônes
 ### Modifié
 - **Liste des cours de l'Arbre** : chaque dossier de cours à la racine du coffre y figure, même si ses notes n'ont pas la propriété « cours » (MAS1_IA) ; les façons différentes d'écrire un même cours (« Contrôle stratégique », « Contrôle stratégique (MCCF…) ») sont ramenées à son dossier (`core/arbre.ts` : `dossiersDeCours`, `rattacherCours`, `coursDeNote`). Les notes ne sont pas modifiées.
-- **Bascule Moodle / Mes thèmes** : deux segments collés avec icône (globe, arborescence), le segment actif en couleur, aide au survol.
+- **Bascule Moodle / Thèmes du cours** : deux segments collés avec icône (globe, arborescence), le segment actif en couleur, aide au survol.
 
 ## [0.27.0] — 2026-12-16 · Logo « arbre et livre » au choix
 ### Ajouté

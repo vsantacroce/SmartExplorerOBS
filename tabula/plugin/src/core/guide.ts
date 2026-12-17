@@ -16,6 +16,21 @@ export interface GuideIA { demande: string; domaine: string; chapitre: string; d
 const cle = (t: string) => t.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
 const noteDe = (source: string) => source.split('›')[0].trim();
 
+/** Message envoyé à l'agent guide : cours, chapitres, règles du cours, notes de cours encadrées, puis l'exercice. */
+export function messageGuide(o: { cours: string; chapitres: string[]; texteRegles: string; notes: { nom: string; texte: string }[]; titreExercice: string; exercice: string }): string {
+  return [`COURS : ${o.cours}`, '', 'CHAPITRES :', o.chapitres.length ? o.chapitres.map(c => '- ' + c).join('\n') : '(aucun)', '',
+    'RÈGLES DU COURS :', o.texteRegles.trim() || '(aucune règle écrite)', '', 'NOTES DE COURS :',
+    ...o.notes.map(n => `=== ${n.nom} ===\n${n.texte}\n=== fin de ${n.nom} ===`), '', `EXERCICE : ${o.titreExercice}`, o.exercice].join('\n');
+}
+
+/** Avant la pose : une source inventée malgré la relance est retirée (plutôt qu'un lien faux), un chapitre inconnu vidé. */
+export function nettoyerGuide(g: GuideIA, notes: string[], chapitres: string[]): void {
+  const connues = new Set(notes.map(cle));
+  const nettoyer = (e: EtapeGuide) => { if (e.source.trim() && !connues.has(cle(noteDe(e.source)))) e.source = ''; (e.sous_etapes ?? []).forEach(nettoyer); };
+  g.exercices.forEach(x => x.etapes.forEach(nettoyer));
+  if (g.chapitre.trim() && !chapitres.some(c => cle(c) === cle(g.chapitre))) g.chapitre = '';
+}
+
 /** Texte de l'exercice sans le guide déjà posé (pour ne pas le renvoyer à l'IA). */
 export function sansGuide(texte: string): string {
   const i = texte.indexOf(GUIDE_DEBUT), j = i === -1 ? -1 : texte.indexOf(GUIDE_FIN, i);

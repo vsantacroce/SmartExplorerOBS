@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { sansGuide, choisirNotes, controlerGuide, rendreGuide, poserGuide, modeleRegles, GUIDE_DEBUT, GUIDE_FIN, GuideIA } from '../src/core/guide';
+import { sansGuide, choisirNotes, controlerGuide, rendreGuide, poserGuide, modeleRegles, GUIDE_DEBUT, GUIDE_FIN, GuideIA, nettoyerGuide, messageGuide } from '../src/core/guide';
 
 const G: GuideIA = { demande: 'Calculer le rapport\nd\'échange de la fusion.', domaine: 'fusion', chapitre: 'La fusion',
   donnees: [{ nom: 'Bilans des deux sociétés', ou: 'annexe 1' }],
@@ -59,4 +59,19 @@ test('guide : choix des notes de cours — même chapitre d\'abord, budget respe
 test('guide : modèle du document de règles', () => {
   const m = modeleRegles('MAS1_"Cours"');
   assert.ok(m.startsWith('---\ntype: regles-cours\ncours: "MAS1_\'Cours\'"\n---\n# Règles — MAS1_"Cours"') && m.includes('## Conventions') && m.includes('## Erreurs classiques'));
+});
+
+test('nettoyage du guide (comme avant la pose) : source inventée retirée, chapitre inconnu vidé', () => {
+  const g: any = { demande: 'd', domaine: '', chapitre: 'Chapitre inventé', donnees: [], attention: [], manque: [],
+    exercices: [{ titre: 'Ex', etapes: [{ titre: 'a', action: 'b', formule: '', source: 'Cours 1 › Partie 2', sous_etapes: [{ titre: 'c', action: 'd', formule: '', source: 'Note inventée' }] }] }] };
+  nettoyerGuide(g, ['Cours 1'], ['IFRS 9']);
+  assert.equal(g.exercices[0].etapes[0].source, 'Cours 1 › Partie 2');
+  assert.equal(g.exercices[0].etapes[0].sous_etapes[0].source, '');
+  assert.equal(g.chapitre, '');
+});
+
+test('message du guide : cours, chapitres, règles, notes de cours encadrées, puis l\'exercice', () => {
+  const m = messageGuide({ cours: 'AFI', chapitres: ['IFRS 9'], texteRegles: '', notes: [{ nom: 'Cours 1', texte: 'contenu' }], titreExercice: 'Ex 4', exercice: 'Énoncé' });
+  assert.equal(m, 'COURS : AFI\n\nCHAPITRES :\n- IFRS 9\n\nRÈGLES DU COURS :\n(aucune règle écrite)\n\nNOTES DE COURS :\n=== Cours 1 ===\ncontenu\n=== fin de Cours 1 ===\n\nEXERCICE : Ex 4\nÉnoncé');
+  assert.ok(messageGuide({ cours: 'X', chapitres: [], texteRegles: ' R ', notes: [], titreExercice: 'E', exercice: '' }).includes('CHAPITRES :\n(aucun)\n\nRÈGLES DU COURS :\nR\n'));
 });

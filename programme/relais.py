@@ -28,6 +28,7 @@ import traceback
 import carte
 import commun
 import atelier
+import banc_cours
 import concepts
 import doublons
 import placer
@@ -423,15 +424,8 @@ def action_placer(cfg, msg):
                               etiquettes=etiquettes, sans_resume=bool(msg.get("sans_resume")))
     except placer.Refus as e:
         return {"ok": False, "refus": str(e)}
-    if (fiche.get("cours") and fiche.get("contenu_etat") in ("pret", "en_cours")
-            and os.environ.get("SMARTEXPLORER_SANS_RECONCILIATION") != "1"):
-        try:
-            lancer_reconciliation(cfg, fiche["id"])
-        except Exception:                                 # ne gêne jamais la réponse
-            try:
-                commun.journal(cfg, "erreurs_relais", traceback.format_exc().replace("\n", " | "))
-            except Exception:
-                pass
+    # Plus de réconciliation du plan après l'envoi (16.12.2026) : le plan de la matière se construit et avance dans
+    # SmartExplorerOBS, étape par étape (docs/superpowers/specs/2026-12-16-plan-de-la-matiere-design.md).
     lien = placer.lien_obsidian(cfg, fiche)
     if msg.get("ouvrir", True):
         try:
@@ -515,24 +509,97 @@ def action_concepts_decider(cfg, msg):
         return {"ok": False, "refus": str(e)}
 
 
-def action_plan_decider(cfg, msg):
-    slug, pid, choix = msg.get("slug"), msg.get("pid"), msg.get("choix")
-    if not (isinstance(slug, str) and isinstance(pid, str) and isinstance(choix, str)):
-        return {"ok": False, "refus": "décision invalide"}
-    try:
-        return plan.decider(cfg, slug, pid, choix)
-    except commun.Occupe:
-        return {"ok": False, "refus": plan.OCCUPE}
 
+# ── Banc de cours (spec 2026-12-17-environnement-test-cours) ──────────────────
+
+def _copie_sure(cfg, copie):
+    """La copie doit être sous le dossier des copies (banc_cours) : jamais ailleurs sur le disque."""
+    racine = os.path.realpath(cfg["banc_cours"])
+    c = os.path.realpath(copie or "")
+    if not c.startswith(racine + os.sep) or not os.path.isdir(c):
+        raise ValueError("copie inconnue : " + str(copie))
+    return c
+
+
+def action_banc_plan(cfg, msg):
+    import datetime
+    info = banc_cours.elements(msg.get("html") or "", msg.get("url") or "")
+    copie = banc_cours.dossier_copie(cfg["banc_cours"], info["cours"]["nom"], datetime.datetime.now().strftime("%Y-%m-%d %Hh%M"))
+    banc_cours.ecrire_structure(copie, info, msg.get("html") or "")
+    commun.journal(cfg, "banc", f"copie\t{copie}\t{len(info['elements'])} éléments")
+    return {"ok": True, "copie": copie, "cours": info["cours"], "elements": info["elements"]}
+
+
+def action_banc_element(cfg, msg):
+    copie = _copie_sure(cfg, msg.get("copie"))
+    donnees = base64.b64decode(msg["donnees"]) if msg.get("donnees") else None
+    statut = msg.get("statut") or ("telecharge" if donnees else "echec")
+    return {"ok": True, "ligne": banc_cours.enregistrer(copie, msg.get("element") or {}, donnees, statut)}
+
+
+def action_banc_fin(cfg, msg):
+    copie = _copie_sure(cfg, msg.get("copie"))
+    return {"ok": True, "copie": copie, "resume": banc_cours.resume(copie)}
+
+
+def config_test():
+    """Configuration du mode test : config.test.json à la racine ; le vault doit être un vault de test, l'arrivée distincte."""
+    chemin = os.path.join(commun.RACINE, "config.test.json")
+    if not os.path.isfile(chemin):
+        raise ValueError("config.test.json absent (copier config.test.exemple.json)")
+    os.environ["SMARTEXPLORER_CONFIG"] = chemin
+    try:
+        test = commun.charger_config()
+    finally:
+        del os.environ["SMARTEXPLORER_CONFIG"]
+    if "test" not in os.path.basename(os.path.normpath(test["vault"])).lower():
+        raise ValueError("config.test.json doit viser un vault de test (« test » dans son nom) : refusé")
+    reel = commun.charger_config()
+    if os.path.realpath(test["arrivee"]) == os.path.realpath(reel["arrivee"]):
+        raise ValueError("config.test.json doit avoir son propre dossier d'arrivée : refusé")
+    return chemin, test
+
+
+def action_banc_convertir(cfg, msg):
+    copie = _copie_sure(cfg, msg.get("copie"))
+    docs = banc_cours.a_convertir(copie)
+    est = banc_cours.estimer(cfg["arrivee"], len(docs))
+    if not msg.get("confirmer"):
+        return {"ok": True, **est}
+    chemin, test = config_test()
+    os.makedirs(test["arrivee"], exist_ok=True)
+    lancer_banc(chemin, copie)
+    commun.journal(cfg, "banc", f"conversion\t{copie}\t{len(docs)} documents\t~{est['total']} $")
+    return {"ok": True, "lance": True, **est}
+
+
+def lancer_banc(chemin_config, copie):
+    """Processus détaché, configuration de test : conversions une à une (3 à la fois au plus)."""
+    env = dict(os.environ, SMARTEXPLORER_CONFIG=chemin_config)
+    journal_b = open(os.path.join(copie, "conversion.log"), "ab")
+    args = [sys.executable, os.path.join(ICI, "banc_cours.py"), "convertir", copie]
+    base = (subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW) if os.name == "nt" else 0
+    try:
+        for flags in ((base | 0x01000000), base):
+            try:
+                subprocess.Popen(args, cwd=ICI, env=env, stdin=subprocess.DEVNULL, stdout=journal_b, stderr=journal_b,
+                                 creationflags=flags, close_fds=True)
+                return
+            except OSError:
+                continue
+    finally:
+        journal_b.close()
+    raise RuntimeError("impossible de lancer la conversion du banc")
 
 ACTIONS = {"etat": action_etat, "envoyer": action_envoyer, "placer": action_placer, "ecarter": action_ecarter,
            "relancer": action_relancer,
            "placer_squelette": action_placer_squelette,
            "signaler": action_signaler, "ouvrir": action_ouvrir,
            "cartographier": plan_relais.cartographier, "plan_etat": plan_relais.plan_etat, "concepts_decider": action_concepts_decider,
-           "plan_decider": action_plan_decider,
            "rattacher": plan_relais.rattacher, "mettre_a_jour": plan_relais.mettre_a_jour,
-           "dossier_fichiers": plan_relais.dossier_fichiers, "changer_nature": tags.action_changer, "ping": lambda c, m: {"ok": True, "pong": True}}
+           "dossier_fichiers": plan_relais.dossier_fichiers, "changer_nature": tags.action_changer, "ping": lambda c, m: {"ok": True, "pong": True},
+           "banc_plan": action_banc_plan, "banc_element": action_banc_element, "banc_fin": action_banc_fin,
+           "banc_convertir": action_banc_convertir}
 
 
 def main():

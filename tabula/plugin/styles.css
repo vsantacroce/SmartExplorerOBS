@@ -178,3 +178,99 @@
 .mt-arbre-segment.is-active { background: var(--interactive-accent); color: var(--text-on-accent); }
 .mt-arbre-segment-icone { display: inline-flex; }
 .mt-arbre-segment-icone svg { width: 14px; height: 14px; }
+/* Plan de la matière : gris = prévu, noir = vu, orange = à vérifier, barré = supprimé */
+.mt-plan-tete { margin: 8px 0; }
+.mt-plan-avancement { display: flex; justify-content: space-between; font-size: var(--font-ui-small); color: var(--text-muted); }
+.mt-plan-barre { height: 4px; border-radius: 2px; background: var(--background-modifier-border); overflow: hidden; margin: 4px 0 8px; }
+.mt-plan-barre > div { height: 100%; background: var(--color-green); }
+.mt-plan-boutons { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.mt-plan-fini { color: var(--text-muted); font-size: var(--font-ui-small); }
+.mt-plan-racine { font-size: var(--font-ui-smaller); color: var(--text-faint); padding: 2px 4px; border: 1px dashed transparent; }
+.mt-plan-racine:hover { border-color: var(--background-modifier-border); }
+.mt-plan-partie { padding: 3px 4px; border-radius: var(--radius-s); cursor: grab; }
+.mt-plan-niveau-2 { margin-left: 16px; } .mt-plan-niveau-3 { margin-left: 32px; }
+.mt-plan-titre { display: flex; align-items: baseline; gap: 6px; cursor: pointer; }
+.mt-plan-niveau-1 > .mt-plan-titre { font-weight: 600; }
+.mt-plan-symbole { width: 14px; flex: none; text-align: center; }
+.mt-plan-info { margin-left: auto; font-size: var(--font-ui-smaller); color: var(--text-faint); white-space: nowrap; }
+.mt-plan-prevu .mt-plan-titre, .mt-plan-repousse .mt-plan-titre { color: var(--text-faint); }
+.mt-plan-vu .mt-plan-titre { color: var(--text-normal); }
+.mt-plan-a-verifier .mt-plan-symbole { color: var(--color-orange); }
+.mt-plan-supprime .mt-plan-titre { text-decoration: line-through; color: var(--text-faint); }
+.mt-plan-pas-vue .mt-plan-titre { font-style: italic; }
+.mt-plan-notes { margin-left: 20px; font-size: var(--font-ui-small); }
+.mt-plan-notes a { display: block; }
+.mt-plan-provenance { margin: 2px 0 4px 20px; font-size: var(--font-ui-smaller); color: var(--text-muted); border-left: 2px solid var(--background-modifier-border); padding-left: 6px; }
+.mt-plan-ajouter { margin-top: 6px; }
+.mt-plan-a-rattacher, .mt-plan-journal { margin-top: 10px; font-size: var(--font-ui-small); }
+.mt-plan-note-libre { padding: 2px 4px; cursor: grab; }
+.mt-plan-panneau { margin: 10px 0 4px; }
+.mt-plan-op { display: flex; align-items: flex-start; gap: 6px; margin: 4px 0; }
+/* Étape du plan : structure Moodle reprise dans l'onglet Plan, documents proposés surlignés, case à trois états (✓ au plan · ? plus tard · ✕ écarté), repères */
+.mt-plan-structure { margin: 6px 0 4px; }
+.mt-etape-case-vide { visibility: hidden; }
+.mt-plan-structure .mt-arbre-note::before { content: none; }   /* cercles alignés : l'étiquette à droite dit déjà la nature */
+.mt-plan-droite { flex: none; margin-left: auto; display: inline-flex; gap: 4px; align-items: center; }
+.mt-plan-droite .mt-arbre-repere { margin-left: 0; }
+.mt-plan-droite .mt-arbre-repere:empty { display: none; }
+.mt-plan-absente { flex: none; font-size: 10px; font-weight: 400; padding: 0 6px; border-radius: 8px; background: rgba(var(--color-orange-rgb), 0.15); color: var(--color-orange); }
+.mt-plan-propose { background: rgba(var(--color-yellow-rgb), 0.18); border-radius: 4px; }
+.mt-etape-case { flex: none; width: 16px; height: 16px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; color: #fff; cursor: pointer; user-select: none; }
+.mt-etape-case-plan { background: var(--color-green); }
+.mt-etape-case-plus_tard { background: var(--color-orange); }
+.mt-etape-case-ecarte { background: var(--text-normal); color: var(--background-primary); }
+.mt-arbre-repere { flex: none; margin-left: auto; font-size: 10px; padding: 0 6px; border-radius: 8px; background: var(--background-modifier-border); color: var(--text-muted); }
+.mt-arbre-grise .mt-arbre-nom { color: var(--text-faint); }
+.mt-arbre-pt-vert { color: var(--color-green); font-weight: 700; }
+.mt-arbre-pt-noir { color: var(--text-normal); font-weight: 700; }
+.mt-plan-extrait { font-size: var(--font-ui-smaller); color: var(--text-muted); }
+.mt-plan-synthese { font-style: italic; }
+.mt-plan-suivi { color: var(--text-muted); }
+.mt-plan-zone { margin-bottom: 8px; }
+
+/* Page du coffre (réglages → Coffre) : fournisseurs en haut (une ligne chacun, puis « Ajouter »), outils en bas */
+.modal.mt-page-coffre { width: min(900px, 92vw); max-height: 88vh; --mt-coffre-col1: 17em; --mt-coffre-col2: 11em; }
+/* une case par fournisseur et par outil, mêmes colonnes partout : nom | fournisseur (ou clé) | modèle */
+.mt-coffre-fournisseurs, .mt-coffre-grille { display: flex; flex-direction: column; gap: 6px; }
+.mt-coffre-fournisseur, .mt-coffre-outil, .mt-coffre-ajout { padding: 8px 12px; border: 1px solid var(--background-modifier-border); border-radius: 8px; background: var(--background-secondary); min-height: 46px; box-sizing: border-box; }
+.mt-coffre-fournisseur { display: grid; grid-template-columns: var(--mt-coffre-col1) 1fr auto; align-items: center; gap: 10px; }
+.mt-coffre-outil { display: grid; grid-template-columns: var(--mt-coffre-col1) var(--mt-coffre-col2) minmax(0, 1fr); align-items: center; gap: 10px; }
+.mt-coffre-outil select { width: 100%; min-width: 0; }
+.mt-coffre-nom { font-weight: 600; }
+.mt-coffre-cle { font-family: var(--font-monospace); font-size: var(--font-ui-small); color: var(--text-muted); }
+.mt-coffre-ajout { display: flex; align-items: center; gap: 8px; border-style: dashed; background: transparent; padding: 0; }
+.mt-coffre-ajout.mt-saisie { padding: 6px 12px; }
+.mt-coffre-ajout input { flex: 1; }
+.mt-coffre-ajouter { width: 100%; height: 44px; justify-content: flex-start; background: none !important; box-shadow: none !important; border: none; padding: 0 12px; color: var(--text-accent); font-weight: 600; cursor: pointer; }
+.mt-coffre-tete-outils { display: flex; align-items: center; gap: 8px; margin-top: 24px; border-top: 1px solid var(--background-modifier-border); padding-top: 6px; }
+.mt-coffre-vide { color: var(--text-muted); font-size: var(--font-ui-small); padding: 2px 0 6px; }
+.mt-coffre-pied { margin-top: 18px; color: var(--text-muted); }
+
+/* ── Banc d'essai des modèles (16.12.2026) */
+.mt-banc { padding: 16px 22px; }
+.mt-banc h2 { margin: 0 0 2px; }
+.mt-banc-sous, .mt-banc-mut { color: var(--text-muted); font-size: var(--font-ui-small); }
+.mt-banc-onglets { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0 14px; }
+.mt-banc-onglets button[disabled] { opacity: .45; }
+.mt-banc-case { border: 1px solid var(--background-modifier-border); border-radius: 8px; background: var(--background-secondary); padding: 10px 12px; margin-bottom: 8px; display: flex; flex-direction: column; gap: 6px; }
+.mt-banc-case > button { align-self: flex-start; }
+.mt-banc-titre { font-weight: 600; }
+.mt-banc-ligne { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.mt-banc-concurrent { display: grid; grid-template-columns: 13em minmax(0, 1fr); align-items: center; gap: 10px; }
+.mt-banc-concurrent select { width: 100%; }
+.mt-banc-nom { font-weight: 600; }
+.mt-banc-absent, .mt-banc-echec { color: var(--text-error); }
+.mt-banc-lancer { flex-direction: row; align-items: center; gap: 12px; }
+.mt-banc-comparaison { margin: 16px 0; padding-top: 12px; border-top: 1px solid var(--background-modifier-border); display: flex; flex-direction: column; gap: 8px; }
+.mt-banc-original { border: 1px dashed var(--background-modifier-border); border-radius: 8px; padding: 10px 12px; }
+.mt-banc-colonnes { display: grid; gap: 10px; }
+.mt-banc-colonne { border: 1px solid var(--background-modifier-border); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 8px; background: var(--background-primary); }
+.mt-banc-colonne h4 { margin: 0; }
+.mt-banc-colonne > button { margin-top: auto; }
+.mt-banc-gagne { border: 2px solid var(--color-green); }
+.mt-banc-texte { white-space: pre-wrap; line-height: 1.5; }
+.mt-banc-texte del { color: var(--text-error); background: rgba(var(--color-red-rgb), .15); text-decoration: line-through; }
+.mt-banc-texte ins { color: var(--color-green); background: rgba(var(--color-green-rgb), .15); text-decoration: none; }
+.mt-banc-score { display: grid; grid-template-columns: 14em 7em 8em 8em; gap: 4px 10px; }
+.mt-banc-rendu { max-height: 70vh; overflow-y: auto; font-size: var(--font-ui-small); }
+.mt-banc-original summary { cursor: pointer; }

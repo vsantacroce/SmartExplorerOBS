@@ -4,7 +4,7 @@ Cette fiche liste tout ce que les deux programmes font, comment on s'en sert, et
 
 **Règle de mise à jour** : toute fonction ajoutée, changée ou retirée est reportée ici dans le même commit. `python contrats/verifier.py` échoue si une action du relais ou une commande du plugin Obsidian n'est pas citée dans cette fiche.
 
-État au 11.12.2026 : SmartExplorerMoodle 0.7.0 et SmartExplorerOBS 0.28.0, **en test** sur le coffre `Obsidian_Vault_Test`. Légende : ✅ en service (avant le 08.12) · 🧪 en test, pas encore vérifié à l'écran · 📋 demandé, pas encore fait.
+État au 11.12.2026 : SmartExplorerMoodle 0.7.0 et SmartExplorerOBS 0.29.0, **en test** sur le coffre `Obsidian_Vault_Test`. Légende : ✅ en service (avant le 08.12) · 🧪 en test, pas encore vérifié à l'écran · 📋 demandé, pas encore fait.
 
 ## 1. Les deux programmes
 
@@ -45,16 +45,22 @@ Ils ne se parlent pas directement : ils partagent le coffre. Ce que l'un écrit 
 | Autres cours repliés, un bloc par cours | un clic déplie | 🧪 |
 | Changer le tag d'une note depuis la structure | liste à droite de chaque document du coffre ; écrit `nature` dans l'en-tête de la note | 🧪 |
 | Titre de section complété par le thème | « Topic 3 » → « Topic 3 — La fusion » quand Moodle annonce « Thème : … » | 🧪 |
-| Notes générées | « Moodle — <cours> » et « Plan — <cours> » dans `SmartExplorer/Plan/<cours>/`, bouton « Mettre à jour » | ✅ |
+| Notes générées | « Moodle — <cours> » dans `SmartExplorer/Plan/<cours>/`, bouton « Mettre à jour » ; « Plan — <cours> » est écrite par SmartExplorerOBS | ✅ |
 | Index caché des documents Moodle | bloc `%%moodle-index` en bas de « Moodle — <cours> » : numéro, adresse, nom de chaque ressource | 🧪 |
-| Plan du cours | propositions de l'IA à accepter ou refuser (rattacher une leçon à une partie) | ✅ |
+| Plan de la matière | le plan se construit dans Obsidian ; bouton « Ouvrir le plan dans Obsidian » ; plus de propositions ni de réconciliation après l'envoi (16.12.2026) | 🧪 |
 | Notions à réunir | fusion de notions proches du Conceptual Vault | ✅ |
+
+### Banc de cours (page du cours Moodle) 🧪
+Mode débogage, pour Claude : les boutons n'apparaissent que si l'adresse du cours finit par `#smx-banc` (rien d'injecté sur une page ordinaire). Boutons dans la page `course/view.php` : « Télécharger le cours pour le banc » (copie datée de tous les
+documents téléchargeables, avec section, identifiant Moodle et empreinte, dans `Documents\Banc cours\<cours>\`) et
+« Convertir la copie (mode test) » (estimation du coût, puis « Confirmer » : conversion une à une, 3 à la fois, avec
+`config.test.json`, jamais le vault réel).
 
 ### Onglet « Historique »
 Liste des documents placés, réouverture d'une note. ✅
 
 ### Actions du relais (messages extension → programme)
-`etat`, `envoyer`, `placer`, `placer_squelette`, `ecarter`, `relancer`, `signaler`, `ouvrir`, `cartographier`, `plan_etat`, `plan_decider`, `concepts_decider`, `rattacher`, `mettre_a_jour`, `dossier_fichiers`, `changer_nature` (🧪), `ping`. Liste de référence : `contrats/relais.json`.
+`etat`, `envoyer`, `placer`, `placer_squelette`, `ecarter`, `relancer`, `signaler`, `ouvrir`, `cartographier`, `plan_etat`, `concepts_decider`, `rattacher`, `mettre_a_jour`, `dossier_fichiers`, `changer_nature` (🧪), `ping`, `banc_plan`, `banc_element`, `banc_fin`, `banc_convertir` (🧪 banc de cours). Liste de référence : `contrats/relais.json`.
 
 ### Outils en ligne de commande
 | Outil | Usage | État |
@@ -67,13 +73,19 @@ Liste des documents placés, réouverture d'une note. ✅
 ### Panneau « Arbre du cours » — commande `arbre-cours`, icône d'arbre dans le ruban
 | Fonction | Usage | État |
 |---|---|---|
-| Choix du cours et bascule Moodle / Cours | le cours suit la note ouverte | 🧪 |
+| Choix du cours et bascule Moodle / Plan de la matière / Thèmes du cours | le cours suit la note ouverte | 🧪 |
+| Plan de la matière | note « Plan — <cours> » (source unique) : parties en arbre, ○ prévu (gris), ● vu (noir), ⚠ à vérifier, ↪ repoussé, barré supprimé, « pas vue » en italique ; avancement ; journal par étape | 🧪 |
+| Mettre à jour — <section Moodle> | une étape par section Moodle du déroulé ; semaine 0 = le syllabus où qu'il soit dans Moodle et les Généralités. 1. le choix se fait dans l'onglet Plan, sur la structure de l'onglet Moodle reprise telle quelle : documents proposés surlignés, case à trois états (✓ vert au plan → ? orange plus tard → ✕ noir écarté), repère S<n> / plus tard / écarté ; 2. leçons analysées ou non ; 3. analyse des leçons manquantes (agent `plan_lecon`, rangée dans `.recommandations/`) ; 4. mise à jour proposée (agent `plan_etape`), une case par changement, Valider / Refaire / Abandonner ; étape sans note validée sans appel. Après validation, dans cette structure (onglet Plan, étapes suivantes) : utilisé = point vert, grisé, S<n> ; écarté = point noir, grisé ; plus tard = sans couleur ; l'onglet Moodle n'est pas modifié | 🧪 |
+| Vérification des changements de l'IA | chaque changement cite un extrait réel d'une leçon (transcriptions de tableaux et d'images comprises, descriptions exclues) ; les autres sont écartés et comptés | 🧪 |
+| Corrections à la main | clic droit sur une partie : renommer, sous-partie, vue / prévue, vérifiée, supprimer ; glisser pour déplacer ; « + Chapitre » ; une partie modifiée à la main n'est plus renommée ni déplacée par l'IA | 🧪 |
+| À rattacher | notes du cours sans partie ; glisser sur une partie pour l'y rattacher | 🧪 |
+| Annuler la dernière étape | remet la version précédente (gardée dans le dossier du plugin, `plans/<cours>/`) | 🧪 |
 | Vue Moodle | la structure de Moodle telle quelle (🌐) ; dans chaque section, tout ce que Moodle liste : notes du coffre (disque vert ●) et, en gris, ce qui manque (○ à envoyer, ◐ reçu, 🎯 quiz) ; compteur « notes / total » | 🧪 |
 | Remplir une place | glisser une note sur une ligne grise : elle prend la place du document (propriété `moodle`) | 🧪 |
 | Ouvrir un document manquant | clic sur une ligne grise : ouvre le document sur Moodle | 🧪 |
 | Proposer les correspondances | bouton : compare les noms des notes « Hors Moodle » aux lignes grises, propose des paires à cocher | 🧪 |
-| Liste des cours de l'Arbre | un cours par dossier à la racine du coffre (même sans propriété « cours » dans ses notes) ; les écritures différentes d'un même cours sont ramenées à son dossier ; bascule Moodle / Mes thèmes à deux segments avec icône | 🧪 |
-| Vue Cours | un dossier par thème (📂) — parties de « Plan — <cours> », sinon sections Moodle sans date, plus « + Thème » — puis Cours non classés, Exercices, Annexes, Quiz, Syllabus, Squelettes, Sans tag | 🧪 |
+| Liste des cours de l'Arbre | un cours par dossier à la racine du coffre (même sans propriété « cours » dans ses notes) ; les écritures différentes d'un même cours sont ramenées à son dossier ; bascule Moodle / Thèmes du cours à deux segments avec icône | 🧪 |
+| Vue Cours (Thèmes du cours) | un dossier par thème (📂) — chapitres du plan de la matière, sinon sections Moodle sans date, plus « + Thème » — puis Cours non classés, Exercices, Annexes, Quiz, Syllabus, Squelettes, Sans tag | 🧪 |
 | Ranger une note | glisser sur une branche (propriétés `section`, `theme`, `nature`) ; glisser sur une note pour l'ordre (`ordre`) | 🧪 |
 | Renommer une branche | clic droit sur son titre ; nom d'affichage gardé dans `arbre.json` | 🧪 |
 | Icônes par type | cours 📖, exercice 🧮, annexe 📄, quiz 🎯, syllabus 🧭, squelette 🚧, sans tag ❔ | 🧪 |
@@ -99,7 +111,9 @@ Liste des documents placés, réouverture d'une note. ✅
 | Synthèse (note « Synthèse - <note> ») | clic droit sur la note | ✅ |
 | Atlas (thèmes, fiches concept, HUB) | clic droit sur le dossier du cours | ✅ |
 | Discussion sur les notes : la note ouverte part en entier ; le passage sélectionné dans l'éditeur est mis en évidence (⟪ ⟫) ; bouton « 📋 Copier » qui met la réponse dans un encadré `[!ia]` 🤖 | `discussion`, icône dans le ruban | ✅ ; note entière, sélection et copie 🧪 |
-| Un modèle par appel à l'IA | Réglages → Modèles : un choix par agent (correcteur, discussion, guide, synthèse…) | ✅ ; liste complète 🧪 |
+| Coffre des clés API | Réglages → Coffre : coffre chiffré par mot de passe (4 caractères au moins ; AES-GCM, PBKDF2), ouvert une fois par session ; sa page : en haut une case par fournisseur (nom, début et fin de la clé, corbeille) puis « + Nouveau fournisseur » (la clé seule, fournisseur reconnu : Claude, OpenRouter, ChatGPT, Mistral) ; clés Claude (trousseau d'Obsidian de ce vault, sinon d'un autre vault du PC) et Mistral (plugin d'enregistrement) reprises une fois ; changer le mot de passe, verrouiller | 🧪 |
+| Fournisseur et modèle par outil | Page du coffre, en bas : une case par outil, colonnes alignées (nom, fournisseur du coffre, modèle) ; listes chargées d'office ; plus de Haiku par défaut (Sonnet pour les tâches répétées, 16.12) ; les fournisseurs compatibles OpenAI par leur API de chat ; la Discussion reste sur Claude ; les conversions de SmartExplorerMoodle restent sur Claude Code | 🧪 |
+| Banc d'essai des modèles | Commande « Banc d'essai des modèles » (`banc-essai`) ou Réglages → Coffre : les mêmes notes (800 premiers mots, découpe par règles) passent dans plusieurs modèles avec les mêmes consignes ; réponses côte à côte sous A, B, C, original rouge barré / vert ajouté ; le nom, le temps, le nombre de changements, les blocs reformulés et le coût n'apparaissent qu'après le choix ; score par duel. Duels de la charte (`banc`) : Correcteur standard (Claude Haiku 5.5, GPT-6 Luna, Mistral Small 4), Correcteur Extra (Claude Sonnet 5.5, GPT-6.2 Sol, Mistral Medium 3.5), Guide des exercices (Claude Sonnet 5.5, GPT-6.2 Sol ; même message que le vrai guide — cours, chapitres, règles, notes de cours —, mêmes contrôles, rendu comme dans la note, rien n'est posé). Morceaux choisis (`banc/morceaux.json`) ; lancement demandé par fichier (`banc/a-lancer.json`), exécuté une fois à l'ouverture du coffre. Résultats dans `banc/resultats.json` du dossier du plugin, jamais dans les notes | 🧪 |
 | Passage automatique (orthographe → formules → concepts) | réglages | ✅ |
 | Fermer les cartes en attente, suggestions orphelines | `fermer-cartes`, `orphelines` | ✅ |
 
@@ -171,7 +185,7 @@ Modifier un contrat : changer le contrat, `python contrats/verifier.py`, verroui
 
 - Tri du plus récent au plus ancien dans la fenêtre Moodle.
 - Squelette allégé : regrouper les diapositives de même titre.
-- Plusieurs clés API (Claude, ChatGPT, Mistral) et un modèle par action ; banc de comparaison des modèles.
+- Banc de comparaison des modèles ; plugin d'enregistrement branché sur le coffre des clés (son code doit entrer dans le dépôt).
 - Retranscrire une slide depuis le coffre. (Question sur tout le document avec le passage sélectionné : fait dans la Discussion.)
 - Fenêtre Moodle : question à Claude sur la page ouverte.
 - Révision : `last_reviewed` / `next_review`, page d'accueil Dataview du cours, arbre Canvas du plan, panneau interactif d'aide aux exercices.

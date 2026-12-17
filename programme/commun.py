@@ -30,12 +30,18 @@ DELAI_SANS_DEMARRAGE = 10 * 60      # reçu mais jamais démarré (lancement rat
 DELAI_MAX_SANS_PID = 3 * 3600 + 15 * 60   # en conversion sans pid (fiche ancienne) : au-delà du délai de convertir.py (3 h)
 
 
+def chemin_config():
+    """Configuration réelle (config.json), ou de test si SMARTEXPLORER_CONFIG la désigne (banc de cours)."""
+    return os.environ.get("SMARTEXPLORER_CONFIG") or CONFIG
+
+
 def charger_config():
-    with open(CONFIG, encoding="utf-8-sig") as f:      # -sig : PowerShell 5 écrit un BOM
+    with open(chemin_config(), encoding="utf-8-sig") as f:      # -sig : PowerShell 5 écrit un BOM
         c = json.load(f)
     c.setdefault("dossier_depot", "SmartExplorer")
     c.setdefault("exclusions_cours", ["PASS", "(Pièces Jointes)", "VAULT CONCEPTS", "_MagnaTabula_test"])
     c.setdefault("skill", os.path.join(ICI, "skill"))
+    c.setdefault("banc_cours", os.path.join(os.path.expanduser("~"), "Documents", "Banc cours"))
     return c
 
 
@@ -198,7 +204,7 @@ def verrou(chemin, message, attente=10.0, perime=120.0):
 # ── Conversions interrompues ────────────────────────────────────
 # La conversion tourne dans un processus détaché (convertir.py) qui note son numéro (pid) dans la fiche.
 # Si ce processus n'existe plus alors que la fiche dit « en conversion » (ordinateur éteint ou redémarré,
-# processus tué), la conversion est interrompue : rien ne la terminera, Vincent peut la relancer.
+# processus tué), la conversion est interrompue : rien ne la terminera, l'utilisateur peut la relancer.
 
 _K32 = None
 STILL_ACTIVE = 259

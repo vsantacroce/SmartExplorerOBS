@@ -135,6 +135,7 @@ test('arbre : adresses Moodle des documents à envoyer, posées sur les document
   const urls = adressesAEnvoyer(NOTE_MOODLE + '\n## À envoyer\n- [ ] [Pas http](javascript:alert(1)) — x\n');
   assert.deepEqual([...urls], [['Cas A', 'https://m/mod/resource/view.php?id=41']]);
   const a = arbreMoodleComplet(elementsMoodle(NOTE_MOODLE), new Map(), [], urls);
+  assert.deepEqual((a[0].lignes ?? []).map(l => l.cle), elementsMoodle(NOTE_MOODLE)[0].elements.map(e => (e.cmid ?? '').trim() || e.nom));
   assert.deepEqual((a[0].lignes ?? []).map(l => 'absent' in l ? [l.absent.nom, l.absent.url] : null),
     [['Quiz 4 : ACS post', null], ['Slides 1', null], ['Cas A', 'https://m/mod/resource/view.php?id=41'], ['Reçu_B', null], ['Dossier', null]]);
 });
@@ -150,6 +151,7 @@ test('arbre : une note déposée sur un document manquant prend sa place (propri
   // après le dépôt : même nombre de lignes, une note de plus → « 1/5 » ; la note n'est plus dans Hors Moodle
   const apres = arbreMoodleComplet(sections, new Map(), [n('mon cas.md', null, { moodle: '41', section: 'Topic 2' }), n('autre.md', null)], urls);
   assert.deepEqual(lire(apres[0]), ['autre:Quiz 4 : ACS post', 'recue:Slides 1', 'N:mon cas.md', 'recue:Reçu_B', 'recue:Dossier']);
+  assert.equal((apres[0].lignes ?? [])[2].cle, '41');                   // la note qui tient la place du document porte sa clé
   assert.deepEqual([apres[0].notes.length, apres[0].lignes?.length], [1, 5]);
   assert.deepEqual(vue(apres).filter(x => x[0] !== 'Topic 1'), [['Topic 2', []], ['Hors Moodle', ['autre.md']]]);
 });
@@ -213,4 +215,18 @@ test('cours d\'une note : un seul nom par cours, dossiers de cours compris', asy
   assert.equal(coursDeNote('SmartExplorer/Séance 10.md', 'Contrôle stratégique', d), 'MAS1_Contrôle-Stratégique');
   assert.equal(coursDeNote('SmartExplorer/Libre.md', null, d), null);
   assert.equal(coursDeNote('Racine.md', null, d), null);
+});
+
+test('thèmes du cours tirés du plan de la matière', async () => {
+  const { sectionsDuPlan } = await import('../src/core/arbre');
+  const { planVide } = await import('../src/core/plan-matiere');
+  const p = planVide('C');
+  const base = { etat: 'prevu' as const, prevu: [], vu: [], aVerifier: false, main: false, repousseA: null, mesNotes: [] };
+  p.parties = [
+    { ...base, id: 'p1', titre: 'Intro', niveau: 1, parent: null, notes: ['Séance 1'] },
+    { ...base, id: 'p2', titre: 'Leviers', niveau: 2, parent: 'p1', notes: ['Séance 2'] },
+    { ...base, id: 'p3', titre: 'Budget', niveau: 1, parent: null, notes: [], etat: 'supprime' as const },
+  ];
+  const s = sectionsDuPlan(p, n => `C/${n}.md`);
+  assert.deepEqual(s, [{ titre: 'Intro', niveau: 2, chemins: ['C/Séance 1.md', 'C/Séance 2.md'] }]);
 });

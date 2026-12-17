@@ -351,6 +351,104 @@ chrome.storage.onChanged.addListener((ch, zone) => { if (zone === "local" && ch.
 poserLogo();
 chrome.alarms.onAlarm.addListener((a) => { if (a.name === "badge") majBadge(); });
 
+
+// ── Banc de cours (spec 2026-12-17-environnement-test-cours) ─────
+// Boutons dans la page du cours (banc_page.js) → copie complète du cours, avec métadonnées Moodle, rangée par le relais.
+
+function bancEtat(tabId, texte, confirmer) {
+  chrome.tabs.sendMessage(tabId, { banc_etat: texte, banc_confirmer: confirmer === true }).catch(() => {});
+}
+
+function adresseBanc(origine, e) {
+  if (e.type === "resource") return `${origine}/mod/resource/view.php?id=${e.cmid}&redirect=1`;
+  if (e.type === "folder") return `${origine}/mod/folder/download_folder.php?id=${e.cmid}`;
+  if (e.type === "page") return `${origine}/mod/page/view.php?id=${e.cmid}`;
+  if (e.type === "book") return `${origine}/mod/book/tool/print/index.php?id=${e.cmid}`;
+  return null;
+}
+
+function nomBanc(e, rep) {
+  // L'adresse finale (pluginfile.php) porte le nom exact, encodé proprement : on la préfère à l'en-tête.
+  if (/pluginfile\.php/.test(rep.url)) return nomDepuisUrl(rep.url.split("?")[0]);
+  const dispo = rep.headers.get("content-disposition") || "";
+  const etoile = /filename\*=UTF-8''([^;]+)/i.exec(dispo);
+  if (etoile) return decodeURIComponent(etoile[1]);
+  const simple = /filename="?([^";]+)"?/i.exec(dispo);
+  if (simple) {               // octets UTF-8 lus comme Latin-1 par fetch : on les relit en UTF-8
+    try { return decodeURIComponent(escape(simple[1])); } catch (err) { return simple[1]; }
+  }
+  if (e.type === "folder") return e.titre + ".zip";
+  return e.titre + ".html";
+}
+
+async function bancCapturer(tabId, coursId) {
+  bancEtat(tabId, "Lecture du cours…");
+  const page = await executer(tabId, () => ({ html: document.documentElement.outerHTML, url: location.href }));
+  const plan = await relais({ action: "banc_plan", html: page.html, url: page.url });
+  if (!plan.ok) { bancEtat(tabId, "Erreur : " + (plan.erreur || "plan illisible")); return; }
+  const origine = new URL(page.url).origin;
+  const liste = plan.elements;
+  let n = 0;
+  for (const e of liste) {
+    n += 1;
+    const adresse = e.telechargeable ? adresseBanc(origine, e) : null;
+    if (!adresse) {
+      await relais({ action: "banc_element", copie: plan.copie, element: e, statut: "non_telechargeable" });
+      continue;
+    }
+    bancEtat(tabId, `${n}/${liste.length} — ${e.titre}`);
+    let msg = { action: "banc_element", copie: plan.copie, element: e, statut: "echec" };
+    for (let essai = 0; essai < 2; essai++) {
+      try {
+        const rep = await fetch(adresse, { credentials: "include" });
+        if (rep.ok && !/\/login\//.test(rep.url)) {
+          msg = { ...msg, element: { ...e, nom_fichier: nomBanc(e, rep), url_fichier: rep.url },
+                  donnees: enBase64(await rep.arrayBuffer()), statut: "telecharge" };
+          break;
+        }
+      } catch (err) { /* nouvel essai, puis « echec » */ }
+    }
+    const r = await relais(msg);
+    if (!r.ok) bancEtat(tabId, `Erreur sur « ${e.titre} » : ${r.erreur || "?"}`);
+  }
+  const fin = await relais({ action: "banc_fin", copie: plan.copie });
+  const copies = (await chrome.storage.local.get("bancCopies")).bancCopies || {};
+  copies[coursId || plan.cours.id] = plan.copie;
+  await chrome.storage.local.set({ bancCopies: copies });
+  const r = fin.resume || {};
+  bancEtat(tabId, `Copie terminée : ${r.telecharges} téléchargés, ${r.non_telechargeables} non téléchargeables, ${r.echecs} échecs.\n${plan.copie}`);
+}
+
+// Mode débogage seulement : les boutons ne sont posés que si l'adresse du cours finit par #smx-banc (ouverte par Claude).
+// Aucun script permanent dans les pages : rien n'est injecté sur une page de cours ordinaire.
+// (Les filtres d'adresse de Brave ignorent la partie après « # » : on filtre la page, puis on lit le fragment ici.)
+function bancPoser(d) {
+  if (d.frameId === 0 && /#smx-banc$/.test(d.url))
+    chrome.scripting.executeScript({ target: { tabId: d.tabId }, files: ["banc_page.js"] }).catch(() => {});
+}
+const FILTRE_BANC = { url: [{ hostEquals: "moodle.unil.ch", pathEquals: "/course/view.php" }] };
+chrome.webNavigation.onCompleted.addListener(bancPoser, FILTRE_BANC);
+chrome.webNavigation.onReferenceFragmentUpdated.addListener(bancPoser, FILTRE_BANC);
+
+async function bancCopie(coursId) {
+  return ((await chrome.storage.local.get("bancCopies")).bancCopies || {})[coursId];
+}
+
+async function bancEstimer(tabId, coursId) {
+  const copie = await bancCopie(coursId);
+  if (!copie) { bancEtat(tabId, "Aucune copie de ce cours : télécharger d'abord."); return; }
+  const r = await relais({ action: "banc_convertir", copie });
+  if (!r.ok) { bancEtat(tabId, "Erreur : " + (r.erreur || "?")); return; }
+  bancEtat(tabId, `${r.n} documents à convertir, environ ${r.cout_moyen} $ chacun : ~${r.total} $ au total.`, true);
+}
+
+async function bancConvertir(tabId, coursId) {
+  const copie = await bancCopie(coursId);
+  const r = await relais({ action: "banc_convertir", copie, confirmer: true });
+  bancEtat(tabId, r.ok ? `Conversion lancée en mode test (${r.n} documents, 3 à la fois). Suivi : conversion.log dans la copie.`
+                       : "Erreur : " + (r.erreur || "?"));
+}
+
 chrome.runtime.onMessage.addListener((m, _exp, repondre) => {
   if (m.cmd === "convertir") {
     chrome.tabs.get(m.tabId).then((tab) => convertir(tab, m.forcer === true)).catch((e) => statut("erreur", String(e)));
@@ -360,6 +458,11 @@ chrome.runtime.onMessage.addListener((m, _exp, repondre) => {
     repondre({ ok: true });
   } else if (m.cmd === "planifier_confirmer") {
     planifierConfirmer(m.moodle_id, m.cours_vault).catch((e) => etatPlan("erreur", String(e)));
+    repondre({ ok: true });
+  } else if (m.cmd === "banc_capturer" || m.cmd === "banc_estimer" || m.cmd === "banc_convertir") {
+    const tabId = _exp.tab && _exp.tab.id;
+    const f = { banc_capturer: bancCapturer, banc_estimer: bancEstimer, banc_convertir: bancConvertir }[m.cmd];
+    if (tabId) f(tabId, m.coursId).catch((e) => bancEtat(tabId, "Erreur : " + e));
     repondre({ ok: true });
   } else if (m.cmd === "badge") {
     majBadge();

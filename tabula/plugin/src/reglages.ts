@@ -1,38 +1,42 @@
 // ─ Module : reglages (application)
-// Rôle : onglet de réglages — clé API, options (interrupteurs), journal, découpage, profils, concepts, modèles.
+// Rôle : onglet de réglages — fournisseurs et coffre des clés, options (interrupteurs), journal, découpage, profils,
+//        concepts, fournisseur et modèle par outil. Fenêtre du mot de passe du coffre.
 // Entrées : Reglages du plugin. · Sorties : data.json (via sauvegarderMaintenant).
 // Dépendances : application (main), charte. Les options sont listées via le moteur, jamais importées.
-// Invariants : chaque option a son interrupteur ; le niveau de journal s'applique immédiatement ; la clé API n'est jamais écrite dans data.json (coffre à secrets d'Obsidian uniquement).
+// Invariants : chaque option a son interrupteur ; le niveau de journal s'applique immédiatement ; aucune clé API en clair dans
+//              data.json (coffre chiffré par mot de passe, ou ancien coffre à secrets d'Obsidian tant que le coffre n'existe pas).
 import { PALETTES_LOGO, FORMES_LOGO } from './core/logo';
-import { App, Notice, PluginSettingTab, Setting } from 'obsidian';
+import { App, Modal, Notice, PluginSettingTab, Setting } from 'obsidian';
+import { PageCoffre } from './vue-coffre';
+import { cleMasquee } from './core/fournisseurs';
+import { MDP_MIN } from './core/coffre';
 import type RelectureIA from './main';
 import type { NomAgent, ProfilResume } from './charte';
 import type { Niveau } from './noyau/journal';
-import { listerModeles } from './ia/api';
 import { reglagesParDefaut } from './noyau/reglages';
 
-/** Identifiant de secret accepté par Obsidian : minuscules, chiffres et tirets. */
-const ID_SECRET_OK = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+/** Mot de passe du coffre : la fenêtre reste ouverte tant qu'il est faux ; `fin(true)` seulement s'il a ouvert le coffre. */
+export class ModalMotDePasse extends Modal {
+  private reussi = false;
+  constructor(app: App, private titre: string, private essayer: (mdp: string) => Promise<void>, private fin: (ok: boolean) => void) { super(app); }
+  onOpen() {
+    const { contentEl: c } = this;
+    c.createEl('h3', { text: this.titre });
+    const champ = c.createEl('input', { type: 'password', attr: { placeholder: 'Mot de passe du coffre', autocomplete: 'current-password' } });
+    champ.style.width = '100%';
+    const erreur = c.createDiv({ cls: 'mod-warning' });
+    const valider = async () => {
+      try { await this.essayer(champ.value); this.reussi = true; this.close(); }
+      catch (e: any) { erreur.setText(e?.message ?? String(e)); champ.select(); }
+    };
+    champ.addEventListener('keydown', ev => { if (ev.key === 'Enter') void valider(); });
+    new Setting(c).addButton(b => b.setButtonText('Ouvrir').setCta().onClick(() => void valider())).addButton(b => b.setButtonText('Annuler').onClick(() => this.close()));
+    window.setTimeout(() => champ.focus(), 0);
+  }
+  onClose() { this.contentEl.empty(); this.fin(this.reussi); }
+}
 
-import { CHARTE } from './charte';
-// Chaque appel à l'IA a son modèle, choisi ici. La liste suit la charte : un agent ajouté à `modeles` apparaît tout seul.
-const LIBELLES_AGENTS: Record<string, string> = {
-  correcteur: 'Correcteur',
-  correcteur_extra: 'Correcteur — Tentative Extra',
-  decoupeur: 'Découpeur',
-  elements_cles: 'Éléments clés',
-  resumeur: 'Résumeur',
-  reecriture: 'Réécriture (Prompt)',
-  concepts: 'Concepts (formulations différentes)',
-  formules: 'Formules',
-  verificateur: 'Vérificateur',
-  synthese: 'Synthèse',
-  cartographe: 'Atlas — cartographe',
-  extracteur: 'Atlas — extracteur',
-  discussion: 'Discussion (panneau latéral)',
-  guide: 'Guide de résolution des exercices',
-};
-const AGENTS: [NomAgent, string][] = Object.keys(CHARTE.modeles).map(a => [a as NomAgent, LIBELLES_AGENTS[a] ?? a]);
+
 
 export class OngletReglages extends PluginSettingTab {
   constructor(app: App, private plugin: RelectureIA) { super(app, plugin); }
@@ -41,55 +45,7 @@ export class OngletReglages extends PluginSettingTab {
     const R = this.plugin.reglages; const c = this.containerEl; c.empty();
     const sauver = async () => { await this.plugin.sauvegarderMaintenant(); };
 
-    new Setting(c).setName('Clé API Anthropic').setHeading();
-    const cleEnregistree = () => {
-      try { const v = this.app.secretStorage.getSecret(R.secretId); return !!(v && v.trim()); } catch { return false; }
-    };
-    const etat = new Setting(c);
-    const majEtat = () => etat.setDesc(cleEnregistree()
-      ? `✓ Clé enregistrée dans le coffre à secrets d'Obsidian (identifiant « ${R.secretId} »). Elle n'est pas dans les fichiers du plugin.`
-      : 'Aucune clé enregistrée : les actions échoueront. Colle ta clé ci-dessous (console.anthropic.com → API Keys).');
-    majEtat();
-
-    let saisie = '';
-    new Setting(c).setName('Coller la clé').setDesc('Commence par « sk-ant- ». Elle part directement dans le coffre d\'Obsidian et le champ se vide.')
-      .addText(t => {
-        t.setPlaceholder('sk-ant-…').onChange(v => { saisie = v; });
-        t.inputEl.type = 'password';
-        t.inputEl.style.width = '22em';
-        return t;
-      })
-      .addButton(b => b.setButtonText('Enregistrer').setCta().onClick(async () => {
-        const cle = saisie.trim();
-        if (!cle) { new Notice('Champ vide : colle d\'abord ta clé API.', 5000); return; }
-        if (!ID_SECRET_OK.test(R.secretId)) { new Notice(`Identifiant de secret invalide (« ${R.secretId} ») : minuscules, chiffres et tirets seulement.`, 8000); return; }
-        try {
-          this.app.secretStorage.setSecret(R.secretId, cle);
-          saisie = '';
-          new Notice(cle.startsWith('sk-ant-')
-            ? 'Clé enregistrée dans le coffre à secrets d\'Obsidian.'
-            : 'Clé enregistrée, mais elle ne commence pas par « sk-ant- » : vérifie que c\'est bien une clé Anthropic.', 6000);
-          await sauver();
-          this.display();
-        } catch (e: any) {
-          new Notice('Enregistrement refusé par Obsidian : ' + (e?.message ?? e), 8000);
-        }
-      }));
-
-    if (cleEnregistree()) new Setting(c).setName('Retirer la clé').setDesc('Vide le secret ; le plugin ne pourra plus appeler l\'API.')
-      .addButton(b => b.setWarning().setButtonText('Retirer').onClick(async () => {
-        try { this.app.secretStorage.setSecret(R.secretId, ''); new Notice('Clé retirée.', 4000); await sauver(); this.display(); }
-        catch (e: any) { new Notice('Échec : ' + (e?.message ?? e), 6000); }
-      }));
-
-    new Setting(c).setName('Identifiant du secret (avancé)')
-      .setDesc('Nom sous lequel la clé est rangée dans le coffre d\'Obsidian — pas la clé elle-même. Minuscules, chiffres et tirets. À ne changer que si tu veux plusieurs clés.')
-      .addText(t => t.setValue(R.secretId).onChange(async v => {
-        const id = v.trim();
-        t.inputEl.style.borderColor = ID_SECRET_OK.test(id) ? '' : 'var(--text-error)';
-        if (!ID_SECRET_OK.test(id)) return;                 // on n'enregistre jamais un identifiant refusé par Obsidian
-        R.secretId = id; await sauver(); majEtat();
-      }));
+    this.coffre(c);
 
     new Setting(c).setName('Options').setHeading();
     for (const o of this.plugin.moteur.options) {
@@ -178,27 +134,35 @@ export class OngletReglages extends PluginSettingTab {
       .addToggle(t => t.setValue(R.concepts.iaVariantes).onChange(async v => { R.concepts.iaVariantes = v; await sauver(); }));
     new Setting(c).setDesc(`Concepts actuellement reconnus : ${this.plugin.concepts.liste().length}.`);
 
-    new Setting(c).setName('Modèles').setHeading();
-    // La liste vient de l'API Anthropic (GET /v1/models) avec la clé du coffre : on choisit, on n'écrit jamais un identifiant.
-    const dispo = this.plugin.modelesDisponibles;
-    new Setting(c)
-      .setDesc(dispo ? `${dispo.length} modèle(s) disponibles sur ton compte.` : 'Liste des modèles non chargée — elle est récupérée chez Anthropic avec ta clé.')
-      .addButton(b => b.setButtonText(dispo ? 'Rafraîchir la liste' : 'Récupérer la liste').onClick(async () => {
-        try {
-          this.plugin.modelesDisponibles = await listerModeles(this.plugin.ia);
-          new Notice(`${this.plugin.modelesDisponibles.length} modèle(s) disponibles.`);
-        } catch (e: any) { new Notice('Modèles : ' + (e?.message ?? e), 8000); }
-        this.display();
+  }
+
+  /** Coffre : le créer (mot de passe, 4 caractères au moins), l'ouvrir — sa page s'ouvre alors : clés en haut, outils en bas. */
+  private coffre(c: HTMLElement) {
+    const P = this.plugin, R = P.reglages;
+    new Setting(c).setName('Coffre — clés et modèles').setHeading();
+    const ouvrirPage = () => new PageCoffre(this.app, P, () => this.display()).open();
+    if (!R.coffre) {
+      const claude = P.cleSecretObsidian();
+      new Setting(c).setDesc('Les clés API vont dans un coffre chiffré par ton mot de passe, ouvert une fois par session d\'Obsidian. Mot de passe oublié = clés à recoller.'
+        + (claude ? ` Ta clé Claude (${cleMasquee(claude)}) et ta clé Mistral du plugin d'enregistrement y seront reprises.` : ''));
+      let a = '', b = '';
+      const s = new Setting(c).setName('Créer le coffre');
+      for (const [ph, f] of [['Mot de passe', (v: string) => { a = v; }], ['Confirmation', (v: string) => { b = v; }]] as [string, (v: string) => void][])
+        s.addText(t => { t.setPlaceholder(ph).onChange(f); t.inputEl.type = 'password'; return t; });
+      s.addButton(x => x.setButtonText('Créer').setCta().onClick(async () => {
+        if (a.length < MDP_MIN) { new Notice(`Mot de passe trop court : ${MDP_MIN} caractères au moins.`, 5000); return; }
+        if (a !== b) { new Notice('Les deux mots de passe ne sont pas identiques.', 5000); return; }
+        try { await P.creerCoffre(a); this.display(); ouvrirPage(); }
+        catch (e: any) { new Notice('Coffre : ' + (e?.message ?? e), 8000); }
       }));
-    for (const [a, nom] of AGENTS) new Setting(c).setName(nom).addDropdown(d => {
-      const vus = new Set<string>();
-      const ajouter = (id: string, label: string) => { if (id && !vus.has(id)) { vus.add(id); d.addOption(id, label); } };
-      ajouter(R.modeles[a], R.modeles[a] + (dispo?.some(m => m.id === R.modeles[a]) ? '' : ' (réglage actuel)'));
-      const defaut = reglagesParDefaut().modeles[a];
-      ajouter(defaut, defaut + ' (défaut)');
-      for (const m of dispo ?? []) ajouter(m.id, m.nom);
-      d.setValue(R.modeles[a]).onChange(async v => { R.modeles[a] = v; await sauver(); });
-    });
+      return;
+    }
+    const s = new Setting(c).setName(P.coffreOuvert ? 'Coffre ouvert' : 'Coffre fermé')
+      .setDesc('Sa page : en haut les fournisseurs et leurs clés, en bas tous les outils avec leur fournisseur et leur modèle.')
+      .addButton(x => x.setButtonText('Ouvrir le coffre').setCta().onClick(async () => { if (await P.demanderMotDePasse()) ouvrirPage(); this.display(); }));
+    if (P.coffreOuvert) s.addButton(x => x.setButtonText('Verrouiller').onClick(() => { P.coffreOuvert = null; this.display(); }));
+    new Setting(c).setName('Banc d\'essai des modèles').setDesc('Les mêmes notes passent dans plusieurs modèles ; tu choisis la meilleure réponse sans savoir de quel modèle elle vient.')
+      .addButton(x => x.setButtonText('Ouvrir le banc d\'essai').onClick(() => void P.ouvrirBanc()));
   }
 
   private profil(c: HTMLElement, p: ProfilResume, i: number, sauver: () => Promise<void>) {

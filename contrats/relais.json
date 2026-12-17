@@ -1,12 +1,16 @@
 {
   "nom": "relais",
-  "version": 2,
+  "version": 4,
   "entre": [
     "extension",
     "relais"
   ],
   "canal": "messagerie native de Brave (chrome.runtime.sendNativeMessage), message JSON avec un champ « action »",
   "actions": [
+    "banc_convertir",
+    "banc_element",
+    "banc_fin",
+    "banc_plan",
     "cartographier",
     "changer_nature",
     "concepts_decider",
@@ -19,7 +23,6 @@
     "ping",
     "placer",
     "placer_squelette",
-    "plan_decider",
     "plan_etat",
     "rattacher",
     "relancer",

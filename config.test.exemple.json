@@ -1,0 +1,6 @@
+{
+  "_note": "Configuration du mode test (banc de cours). Copier en config.test.json et adapter les chemins. Jamais le vault réel.",
+  "vault": "C:\\Users\\<vous>\\Documents\\Obsidian_Vault_Test",
+  "arrivee": "C:\\Users\\<vous>\\AppData\\Local\\EnvoyerObsidian\\arrivee-test",
+  "banc_cours": "C:\\Users\\<vous>\\Documents\\Banc cours"
+}

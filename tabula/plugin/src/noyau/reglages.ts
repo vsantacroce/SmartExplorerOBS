@@ -6,10 +6,20 @@
 import { CHARTE, NomAgent, ProfilResume } from '../charte';
 import type { Niveau } from './journal';
 import type { ReglagesAuto } from './segments';
+import type { ChoixModele } from '../core/fournisseurs';
+import type { CoffreChiffre } from '../core/coffre';
 
 export interface Reglages {
   secretId: string;
   modeles: Record<NomAgent, string>;
+  /** Fournisseur et modèle par outil (agent) ; Claude + modèle de la charte par défaut. */
+  choix: Record<NomAgent, ChoixModele>;
+  /** Coffre des clés API, chiffré par le mot de passe de l'utilisateur ; null tant qu'il n'est pas créé. Jamais de clé en clair. */
+  coffre: CoffreChiffre | null;
+  /** Sources de clés déjà reprises dans le coffre ('claude', 'mistral') : une clé retirée ensuite ne revient pas. */
+  clesReprises: string[];
+  /** Changements de réglages déjà appliqués une fois (ex. 'sans-haiku') : jamais réappliqués. */
+  migrations: string[];
   tailleMax: number;
   sensibilite: 'souple' | 'stricte';
   /** 'paragraphe' : un bloc par paragraphe, comparable à l'œil (défaut) ; 'taille' : regroupement jusqu'à tailleMax. */
@@ -39,6 +49,10 @@ export function reglagesParDefaut(): Reglages {
   return {
     secretId: 'anthropic-api-key',
     modeles: m,
+    choix: Object.fromEntries(Object.entries<string>(m).map(([k, id]) => [k, { fournisseur: 'anthropic', modele: id }])) as Record<NomAgent, ChoixModele>,
+    coffre: null,
+    clesReprises: [],
+    migrations: [],
     tailleMax: CHARTE.blocs.taille_max_mots,
     sensibilite: CHARTE.blocs.sensibilite,
     modeBlocs: CHARTE.blocs.mode ?? 'paragraphe',

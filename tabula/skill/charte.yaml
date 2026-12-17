@@ -36,23 +36,77 @@ api:
   delai_max_s: 60
   relances_auto: 1                 # par appel, seulement si un contrôle échoue
 
-modeles:                           # réglable par agent dans les options
-  correcteur:    { id: claude-haiku-4-5-20251001, max_tokens: 2000, temperature: 0 }
+modeles:                           # réglable par agent dans les options ; plus de Haiku (choix de l'utilisateur, 16.12.2026 : Sonnet pour les tâches répétées)
+  correcteur:    { id: claude-sonnet-5-5, max_tokens: 2000, temperature: 0 }
   correcteur_extra: { id: claude-sonnet-5-5, max_tokens: 2500, temperature: 0 }   # « Tentative Extra » : modèle renforcé + contexte de la note
-  decoupeur:     { id: claude-haiku-4-5-20251001, max_tokens: 500,  temperature: 0 }
-  verificateur:  { id: claude-haiku-4-5-20251001, max_tokens: 800,  temperature: 0 }
-  concepts:      { id: claude-haiku-4-5-20251001, max_tokens: 800,  temperature: 0 }
+  decoupeur:     { id: claude-sonnet-5-5, max_tokens: 500,  temperature: 0 }
+  verificateur:  { id: claude-sonnet-5-5, max_tokens: 800,  temperature: 0 }
+  concepts:      { id: claude-sonnet-5-5, max_tokens: 800,  temperature: 0 }
   elements_cles: { id: claude-sonnet-5-5, max_tokens: 1000 }
   resumeur:      { id: claude-sonnet-5-5, max_tokens: 2000 }
   reecriture:    { id: claude-sonnet-5-5, max_tokens: 2500 }
   formules:      { id: claude-sonnet-5-5, max_tokens: 1500 }
   synthese:      { id: claude-sonnet-5-5, max_tokens: 8000 }
   cartographe:   { id: claude-sonnet-5-5, max_tokens: 3000 }
-  extracteur:    { id: claude-haiku-4-5-20251001, max_tokens: 4000, temperature: 0 }
+  extracteur:    { id: claude-sonnet-5-5, max_tokens: 4000, temperature: 0 }
   discussion:    { id: claude-sonnet-5-5, max_tokens: 4000 }
   guide:         { id: claude-sonnet-5-5, max_tokens: 6000 }      # guide de résolution d'un exercice
+  plan_lecon:    { id: claude-opus-5-5, max_tokens: 8000 }       # plan de la matière : analyse d'une leçon
+  plan_etape:    { id: claude-opus-5-5, max_tokens: 8000 }       # plan de la matière : mise à jour d'une étape
   # Aucun paramètre de réflexion envoyé (vitesse). Si l'API refuse l'outil imposé, repli automatique
   # sur tool_choice auto, puis lecture du JSON dans le texte.
+
+choix_preferes:                    # appliqués une fois par outil, dès que le fournisseur est dans le coffre ; un changement manuel reste respecté
+  correcteur: { hote: openrouter.ai, modele: openai/gpt-6-luna }   # choix de l'utilisateur, 16.12.2026, après le banc d'essai
+  correcteur_extra: { hote: openrouter.ai, modele: openai/gpt-6.2-sol }   # idem : Sol choisi 4 fois sur 6 au banc
+  guide: { hote: openrouter.ai, modele: openai/gpt-6.2-sol }   # choix de l'utilisateur, 16.12.2026
+
+
+# Banc d'essai (16.12.2026) : mêmes textes, mêmes consignes, modèles cachés jusqu'au choix de l'utilisateur.
+# Concurrents : « hote » désigne le fournisseur du coffre (anthropic = format Claude, openrouter, mistral) ;
+# « motif » choisit le modèle le plus récent dans sa liste, « defaut » sert si la liste n'est pas chargée.
+banc:
+  mots_par_texte: 800
+  textes:
+    - "MAS1_Séminaire de restructuration/Topic 2 - PwC Seminar - Evaluation et M&A/Cas1 Notes - Alpina Robotics.md"
+    - "MAS1_IA/Séance 1/notes Cour 1.md"
+    - "MAS1 Accounting for Financial Instruments 2026-2027/AFI Part 3/Notes cours 3.md"
+  duels:
+    correcteur:
+      titre: Correcteur standard
+      agent: correcteur
+      concurrents:
+        - { nom: Claude Haiku 5.5, hote: anthropic, motif: '^claude-haiku-5-5', defaut: claude-haiku-5-5 }
+        - { nom: GPT-6 Luna, hote: openrouter, motif: '^openai/gpt-6(\.\d+)?-luna$', defaut: openai/gpt-6-luna }
+        - { nom: Mistral Small 4, hote: mistral, motif: '^mistral-small-latest$', defaut: mistral-small-latest }
+    correcteur_extra:
+      titre: Correcteur Extra
+      agent: correcteur_extra
+      concurrents:
+        - { nom: Claude Sonnet 5.5, hote: anthropic, motif: '^claude-sonnet-5-5', defaut: claude-sonnet-5-5 }
+        - { nom: GPT-6.2 Sol, hote: openrouter, motif: '^openai/gpt-6(\.\d+)?-sol$', defaut: openai/gpt-6.2-sol }
+        - { nom: Mistral Medium 3.5, hote: mistral, motif: '^mistral-medium-latest$', defaut: mistral-medium-latest }
+    guide:
+      titre: Guide des exercices
+      agent: guide
+      textes:                       # tes exercices, avec les notes du cours lues comme pour le vrai guide
+        - "MAS1 Accounting for Financial Instruments 2026-2027/Excercies/Excercise 1.md"
+        - "MAS1 Accounting for Financial Instruments 2026-2027/Excercies/Excercie 3.md"
+        - "MAS1 Accounting for Financial Instruments 2026-2027/Excercies/Excercise 4.md"
+      sortie_estimee: 3000          # tokens de réponse comptés dans le coût estimé
+      concurrents:
+        - { nom: Claude Sonnet 5.5, hote: anthropic, motif: '^claude-sonnet-5-5', defaut: claude-sonnet-5-5 }
+        - { nom: GPT-6.2 Sol, hote: openrouter, motif: '^openai/gpt-6(\.\d+)?-sol$', defaut: openai/gpt-6.2-sol }
+        - { nom: Mistral Medium 3.5, hote: mistral, motif: '^mistral-medium-latest$', defaut: mistral-medium-latest }
+  # $ par million de tokens (entrée, sortie), relevés le 16.12.2026 ; clé = motif cherché dans l'identifiant du modèle.
+  prix:
+    'claude-haiku-5': [0.10, 0.50]
+    'claude-sonnet-5': [2, 10]
+    'claude-opus-5': [4, 20]
+    'gpt-6(\.\d+)?-luna': [0.10, 0.50]
+    'gpt-6(\.\d+)?-sol': [2, 10]
+    'mistral-small': [0.15, 0.60]
+    'mistral-medium': [1.50, 7.50]
 
 blocs:
   mode: paragraphe                 # un bloc par paragraphe (comparable à l'œil) ; 'taille' = regroupement jusqu'au max
@@ -192,6 +246,12 @@ guide:                             # guide de résolution en bas d'une note d'ex
   max_caracteres_cours: 150000     # budget total des notes de cours envoyées (celles du même chapitre d'abord)
   max_caracteres_regles: 20000
 
+plan_matiere:                      # onglet « Plan de la matière » de l'Arbre (spec 2026-12-16)
+  max_caracteres_lecon: 120000     # une leçon plus longue est refusée proprement
+  max_caracteres_etape: 200000     # budget des textes de leçons envoyés à plan_etape
+  max_operations: 30
+  dossier_analyses: ".recommandations"   # sous SmartExplorer/Plan/<cours>/
+
 atlas:                             # option Atlas (Programme 3 « Synapse » intégré au plugin)
   racine: "Atlas Synaptique"
   themes: "Atlas Synaptique/Thèmes"
@@ -237,6 +297,28 @@ memorisation:
 
 # Schémas JSON des réponses (outil imposé).
 schemas:
+  plan_operations:
+    type: object
+    required: [synthese, operations]
+    additionalProperties: false
+    properties:
+      synthese: { type: string, description: "une ou deux phrases : le cas reconnu, ce qui change" }
+      operations:
+        type: array
+        maxItems: 30
+        items:
+          type: object
+          required: [op, args, justification, extrait, source]
+          additionalProperties: false
+          properties:
+            op: { type: string, enum: [ajouter_partie, renommer_partie, deplacer_partie, marquer_fait, rattacher_ressource, ajouter_seance, divergence] }
+            ref: { type: string, description: "ajouter_partie seulement : n1, n2…" }
+            args:
+              type: object
+              description: "ajouter_partie {titre, parent (id, ref ou null), ordre, prevu [séances]} · renommer_partie {id, titre} · deplacer_partie {id, parent, ordre} · marquer_fait {id, seance} · rattacher_ressource {id, role: support|lecture|complement|exercice} · ajouter_seance {numero, date JJ.MM.AAAA ou vide, titre} · divergence {id, constat, lectures [{type: sous_point|repousse|supprime|autre, detail}], lecture_proposee}"
+            justification: { type: string }
+            extrait: { type: string, description: "passage recopié mot pour mot de la leçon source, au moins 3 mots" }
+            source: { type: string, description: "nom exact de la leçon" }
   decoupeur:
     type: object
     required: [coupes]

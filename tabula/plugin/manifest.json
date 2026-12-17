@@ -1,7 +1,7 @@
 {
   "id": "magna-tabula",
   "name": "SmartExplorerOBS",
-  "version": "0.28.0",
+  "version": "0.29.0",
   "minAppVersion": "1.11.4",
   "description": "Le côté Obsidian de SmartExplorer : arbre du cours (Moodle / Cours), correction, concepts, formules, plans, synthèse et discussion sur les notes, avec contrôle avant/après.",
   "author": "Go",

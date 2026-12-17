@@ -1,0 +1,5 @@
+#!/bin/sh
+# Garde des contrats (outils/garde.py) : vérificateur, essais des deux côtés des contrats touchés, wiki à jour.
+RACINE="$(git rev-parse --show-toplevel)"
+if command -v python3 >/dev/null 2>&1; then P=python3; else P=python; fi
+exec "$P" "$RACINE/outils/garde.py" --commit

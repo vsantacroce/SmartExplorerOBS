@@ -8,18 +8,21 @@
 //              sont écrites, et seulement après un geste de l'utilisateur ; aucune note n'est renommée ni déplacée de dossier ;
 //              les notes d'un cours sont celles dont la propriété « cours » porte son nom, plus celles sans cette propriété
 //              rangées dans le dossier du cours ; un nom de branche changé est un libellé d'affichage (réglages), pas une donnée.
+import { lirePlan, type PlanMatiere } from './core/plan-matiere';
+import { dessinerPlanMatiere, type PiloteEtape } from './vue-plan-matiere';
+import type { PlanMatiereService, PropositionEtape } from './plan-matiere';
 import { ID_LOGO } from './core/logo';
 import { App, ItemView, Menu, Modal, Notice, Setting, TFile, TFolder, WorkspaceLeaf, debounce, setIcon } from 'obsidian';
-import { coursDeNote, dossiersDeCours, adressesAEnvoyer, arbreCours, arbreMoodleComplet, elementsMoodle, proposerCorrespondances, reordonner, sectionsDepuisNote, tagNature, type Branche, type Correspondance, type NoteArbre, type Section } from './core/arbre';
+import { sectionsDuPlan, coursDeNote, dossiersDeCours, adressesAEnvoyer, arbreCours, arbreMoodleComplet, elementsMoodle, proposerCorrespondances, reordonner, sectionsDepuisNote, tagNature, type Branche, type Correspondance, type NoteArbre, type Section } from './core/arbre';
 
 export const VUE_ARBRE = 'magna-tabula-arbre';
-type Mode = 'moodle' | 'cours';
+type Mode = 'moodle' | 'plan' | 'cours';
 const TYPES_GENERES = new Set(['carte-moodle', 'plan-cours']);
 const LIBELLES: Record<string, string> = { cours: 'Cours', exercice: 'Exercice', syllabus: 'Syllabus', annexe: 'Annexe', quiz: 'Quiz', squelette: 'Squelette' };
 
 /** Réglages de l'arbre, par cours : noms d'affichage des branches (clé de branche → nom) et thèmes ajoutés à la main. */
 export interface ReglagesArbre { [cours: string]: { titres?: Record<string, string>; themes?: string[] } }
-export interface ContexteArbre { charger: () => Promise<ReglagesArbre>; sauver: (r: ReglagesArbre) => Promise<void> }
+export interface ContexteArbre { charger: () => Promise<ReglagesArbre>; sauver: (r: ReglagesArbre) => Promise<void>; plan?: PlanMatiereService }
 
 /** Nom du cours d'une propriété « cours » : texte simple, ou ancien lien "[[<cours> - HUB]]". */
 function nomCours(v: unknown): string | null {
@@ -67,7 +70,10 @@ export class VueArbre extends ItemView {
   private lieesParMoodle = new Set<string>();      // notes que la note « Moodle — <cours> » lie elle-même (placées par SmartExplorerMoodle)
   private readonly etatOuvert = new Map<string, boolean>();
   private tour = 0;
-  private readonly redessiner = debounce(() => void this.dessiner(), 300, true);
+  // Étape du plan de la matière en cours (onglet Plan) : gardée ici pour survivre aux redessins de l'Arbre.
+  private etape: { cours: string; p: PropositionEtape; phase: 'documents' | 'suite' } | null = null;
+  // Une étape du plan de la matière en cours (analyse, aperçu à valider) n'est jamais effacée par un redessin automatique.
+  private readonly redessiner = debounce(() => { if (!this.contentEl.querySelector('.mt-plan-zone[data-occupe="1"]')) void this.dessiner(); }, 300, true);
 
   constructor(leaf: WorkspaceLeaf, private ctx: ContexteArbre) { super(leaf); }
   getViewType() { return VUE_ARBRE; }
@@ -179,6 +185,19 @@ export class VueArbre extends ItemView {
     menu.showAtMouseEvent(ev);
   }
 
+  /** Branches de la vue Moodle : sections de la note « Moodle — <cours> », notes du coffre à la place de leurs documents. */
+  private branchesMoodle(moodle: TFile | null, texteMoodle: string | null, notes: NoteArbre[]): Branche[] {
+    const elements = moodle && texteMoodle !== null ? elementsMoodle(texteMoodle) : [];
+    const chemins = new Map<string, string>();
+    for (const e of elements.flatMap(x => x.elements)) {
+      if (!e.lien || chemins.has(e.lien) || !moodle) continue;
+      const cible = this.app.metadataCache.getFirstLinkpathDest(e.lien.split('#')[0], moodle.path);
+      if (cible) chemins.set(e.lien, cible.path);
+    }
+    this.lieesParMoodle = new Set(chemins.values());
+    return arbreMoodleComplet(elements, chemins, notes, texteMoodle !== null ? adressesAEnvoyer(texteMoodle) : new Map());
+  }
+
   private async dessiner() {
     const tour = ++this.tour;
     // La note « Moodle — <cours> » est lue avant de vider le panneau, pour ne pas le laisser vide pendant la lecture.
@@ -189,6 +208,10 @@ export class VueArbre extends ItemView {
     const noteMoodle = coursVise ? this.notesDuCours(coursVise).moodle : null;
     let texteMoodle: string | null = null;
     if (noteMoodle) { try { texteMoodle = await this.app.vault.cachedRead(noteMoodle); } catch { texteMoodle = null; } }
+    // Plan de la matière (note « Plan — <cours> ») : ses chapitres sont les thèmes du cours.
+    const notePlan = coursVise ? this.notesDuCours(coursVise).plan : null;
+    let planMatiere: PlanMatiere | null = null;
+    if (notePlan) { try { planMatiere = lirePlan(await this.app.vault.cachedRead(notePlan)); } catch { planMatiere = null; } }
     if (tour !== this.tour) return;
     const racine = this.contentEl;
     racine.empty();
@@ -212,7 +235,8 @@ export class VueArbre extends ItemView {
     const choix = bascule.createDiv({ cls: 'mt-arbre-segments', attr: { role: 'tablist' } });
     for (const [m, libelle, icone, aide] of [
       ['moodle', 'Moodle', 'globe', 'Vue Moodle : les sections et documents tels que sur la page Moodle du cours'],
-      ['cours', 'Mes thèmes', 'folder-tree', 'Vue Cours : vos notes rangées par thème du plan, puis exercices, annexes, syllabus'],
+      ['plan', 'Plan de la matière', 'list-tree', 'Plan de la matière : le plan du cours, construit depuis le syllabus et avancé étape par étape'],
+      ['cours', 'Thèmes du cours', 'folder-tree', 'Thèmes du cours : les notes rangées par thème du plan du cours, puis exercices, annexes, syllabus'],
     ] as [Mode, string, string, string][]) {
       const b = choix.createEl('button', { cls: 'mt-arbre-segment' + (m === this.mode ? ' is-active' : ''), attr: { role: 'tab', 'aria-selected': String(m === this.mode), 'aria-label': aide, title: aide } });
       setIcon(b.createSpan({ cls: 'mt-arbre-segment-icone' }), icone);
@@ -224,20 +248,36 @@ export class VueArbre extends ItemView {
       plus.onclick = () => new ModalTexte(this.app, 'Nouveau thème', '', async v => { if (!themes.includes(v)) themes.push(v); await this.enregistrer(); this.dessiner(); }).open();
     }
 
+    if (this.mode === 'plan') {
+      const service = this.ctx.plan, cours = this.cours;
+      if (!service) return;
+      // La structure de l'onglet Moodle, reprise dans l'onglet Plan pour choisir les documents d'une étape.
+      const { notes: notesP, moodle: moodleP } = this.notesDuCours(cours);
+      const structure = moodleP && texteMoodle !== null && moodleP === noteMoodle ? this.branchesMoodle(moodleP, texteMoodle, notesP) : [];
+      const ici = this.etape && this.etape.cours === cours ? this.etape : null;
+      const pilote: PiloteEtape = {
+        enCours: ici ? { p: ici.p, phase: ici.phase } : null,
+        demarrer: async numero => {
+          try { this.etape = { cours, p: await service.preparer(cours, numero), phase: 'documents' }; void this.dessiner(); }
+          catch (e) { new Notice('SmartExplorerOBS : ' + (e as Error).message); }
+        },
+        documents: () => { if (this.etape) { this.etape.phase = 'documents'; void this.dessiner(); } },
+        suite: p => { if (this.etape) { this.etape.p = p; this.etape.phase = 'suite'; void this.dessiner(); } },
+        garder: p => { if (this.etape) this.etape.p = p; },
+        finir: () => { this.etape = null; },
+      };
+      void dessinerPlanMatiere(this.app, racine.createDiv(), cours, service, () => this.dessiner(), pilote, structure);
+      return;
+    }
     const { notes, moodle, plan } = this.notesDuCours(this.cours);
-    const sMoodle = this.sections(moodle), sPlan = this.sections(plan);
+    const sMoodle = this.sections(moodle);
+    const sPlan = planMatiere && planMatiere.parties.length && plan === notePlan
+      ? sectionsDuPlan(planMatiere, n => this.app.metadataCache.getFirstLinkpathDest(n, plan?.path ?? '')?.path ?? null)
+      : this.sections(plan);
     let branches: Branche[];
     if (this.mode === 'moodle') {
       if (!moodle || texteMoodle === null) racine.createEl('p', { cls: 'mt-arbre-vide', text: 'Pas de note « Moodle — ' + this.cours + ' » : planifiez le cours dans SmartExplorerMoodle.' });
-      const elements = moodle && texteMoodle !== null && moodle === noteMoodle ? elementsMoodle(texteMoodle) : [];
-      const chemins = new Map<string, string>();
-      for (const e of elements.flatMap(x => x.elements)) {
-        if (!e.lien || chemins.has(e.lien) || !moodle) continue;
-        const cible = this.app.metadataCache.getFirstLinkpathDest(e.lien.split('#')[0], moodle.path);
-        if (cible) chemins.set(e.lien, cible.path);
-      }
-      this.lieesParMoodle = new Set(chemins.values());
-      branches = arbreMoodleComplet(elements, chemins, notes, texteMoodle !== null ? adressesAEnvoyer(texteMoodle) : new Map());
+      branches = moodle && texteMoodle !== null && moodle === noteMoodle ? this.branchesMoodle(moodle, texteMoodle, notes) : this.branchesMoodle(null, null, notes);
     } else {
       if (!sPlan || !sPlan.length) racine.createEl('p', { cls: 'mt-arbre-vide', text: 'Pas encore de plan du cours : les thèmes sont les sections de Moodle, plus ceux que vous ajoutez.' });
       branches = arbreCours(notes, sPlan && sPlan.length ? sPlan : null, sMoodle, themes);
@@ -278,6 +318,7 @@ export class VueArbre extends ItemView {
         if ('absent' in l) {
           const a = det.createDiv({ cls: 'mt-arbre-absent mt-arbre-absent-' + l.absent.etat });
           a.createSpan({ cls: 'mt-arbre-marque', text: l.absent.genre === 'quiz' ? '🎯' : MARQUES[l.absent.etat][0] });
+          if (l.absent.genre === null && l.absent.etat !== 'autre') a.createSpan({ cls: 'mt-plan-absente', text: 'absente', attr: { title: 'pas encore dans le coffre' } });
           a.createSpan({ cls: 'mt-arbre-nom', text: l.absent.nom });
           const url = l.absent.url;
           a.setAttr('title', l.absent.nom + ' — ' + (l.absent.genre ?? MARQUES[l.absent.etat][1]) + (url ? ' · clic : ouvrir sur Moodle' : ''));

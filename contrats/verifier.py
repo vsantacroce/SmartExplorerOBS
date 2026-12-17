@@ -151,6 +151,16 @@ def verifier_note(r):
     # côté Obsidian, la règle du contrat est « Corriger ne fait que l'orthographe dans le bloc » : c'est l'option Corriger qui compte
     corriger = lire("tabula", "plugin", "src", "options", "corriger.ts")
     juger(r, "note", "encadre_mes_notes", "présent", "présent" if enc in corriger else "absent", ecarts, "tabula")
+    # note du plan de la matière : écrite et lue par SmartExplorerOBS (core/plan-matiere.ts)
+    pc = c.get("plan_cours")
+    if pc:
+        pm_chemin = os.path.join(RACINE, "tabula", "plugin", "src", "core", "plan-matiere.ts")
+        pm = open(pm_chemin, encoding="utf-8").read() if os.path.isfile(pm_chemin) else ""
+        prefixe = re.search(r"MARQUE_PREFIXE = '([^']*)'", pm)
+        juger(r, "note", "plan_cours.marque", pc["marque_prefixe"], prefixe.group(1) if prefixe else "absente", ecarts, "tabula")
+        rub = re.search(r"RUBRIQUES = \[([^\]]*)\]", pm)
+        juger(r, "note", "plan_cours.rubriques", ", ".join(pc["rubriques"]),
+              ", ".join(re.findall(r"'([^']*)'", rub.group(1))) if rub else "absentes", ecarts, "tabula")
     for d in c.get("a_decider", []):
         r.lignes.append(f"  ? note.{d['point']} — à décider : {d['question']}")
 

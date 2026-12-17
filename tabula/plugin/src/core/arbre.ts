@@ -7,6 +7,7 @@
 // Invariants : chaque note du cours apparaît exactement une fois par vue ; le choix fait à la main (propriété de la note)
 //              passe avant le rangement déduit des liens ; les tags sont ceux du contrat contrats/note.json.
 
+import type { PlanMatiere } from './plan-matiere';
 export const TAGS = ['cours', 'exercice', 'syllabus', 'annexe', 'quiz', 'squelette'] as const;
 export type Tag = typeof TAGS[number];
 const ANCIENS: Record<string, Tag> = { corrige: 'exercice', 'corrigé': 'exercice', solution: 'exercice', cas: 'exercice',
@@ -37,7 +38,8 @@ export interface LienNote { chemin: string; ligne: number }
 export interface Section { titre: string; niveau: number; chemins: string[] }
 /** depot : propriétés à écrire dans une note déposée dans la branche (null = retirer la propriété). */
 export interface Absent { nom: string; etat: 'recue' | 'a_envoyer' | 'autre'; genre: string | null; url?: string | null; cmid?: string | null }
-export type Ligne = { note: NoteArbre } | { absent: Absent };
+/** Ligne d'une section Moodle ; cle = clé du document Moodle qu'elle représente (numéro Moodle, sinon nom). */
+export type Ligne = ({ note: NoteArbre } | { absent: Absent }) & { cle?: string };
 /** lignes (vue Moodle) : tout ce que la section contient sur Moodle, dans l'ordre — notes du vault et documents absents. */
 export interface Branche { cle: string; titre: string; niveau: number; notes: NoteArbre[]; genre: 'section' | 'theme' | 'tag' | 'reste';
   depot: Record<string, string | null>; lignes?: Ligne[] }
@@ -213,6 +215,11 @@ export function elementsMoodle(texte: string): SectionMoodle[] {
 /** Vue Moodle complète : comme arbreMoodle, et chaque section liste tout ce que Moodle y contient, dans l'ordre de Moodle —
  *  les notes du vault et, entre elles, les documents pas encore dans le vault. `chemins` : lien d'un élément → chemin de note.
  *  Les notes rangées à la main dans la section viennent à la suite ; si un ordre à la main existe, les notes passent d'abord. */
+/** Clé d'un document Moodle : son numéro (cmid), sinon son nom. */
+export function cleElement(e: ElementMoodle): string {
+  return (e.cmid ?? '').trim() || e.nom;
+}
+
 export function arbreMoodleComplet(sections: SectionMoodle[], chemins: Map<string, string>, notes: NoteArbre[], urls: Map<string, string> = new Map()): Branche[] {
   // Une note qui porte le numéro Moodle d'un document (propriété moodle) tient la place de ce document, même sans lien.
   const parNumero = new Map<string, string>();
@@ -234,14 +241,17 @@ export function arbreMoodleComplet(sections: SectionMoodle[], chemins: Map<strin
     if (!s) continue;
     const absents: Ligne[] = [], dedans = new Map(b.notes.map(n => [n.chemin, n])), lignes: Ligne[] = [], posees = new Set<string>();
     const aLaMain = b.notes.some(n => typeof n.ordre === 'number');
+    const clePar = new Map<string, string>();
+    for (const e of s.elements) { const c = noteDe(e); if (c && !clePar.has(c)) clePar.set(c, cleElement(e)); }
+    const ligneNote = (n: NoteArbre): Ligne => (clePar.has(n.chemin) ? { note: n, cle: clePar.get(n.chemin) } : { note: n });
     for (const e of s.elements) {
       const c = noteDe(e);
-      if (c) { const n = dedans.get(c); if (n && !aLaMain && !posees.has(c)) { posees.add(c); lignes.push({ note: n }); } continue; }
+      if (c) { const n = dedans.get(c); if (n && !aLaMain && !posees.has(c)) { posees.add(c); lignes.push(ligneNote(n)); } continue; }
       const url = e.url ?? urls.get(e.nom) ?? null;
-      const a: Ligne = { absent: { nom: e.nom, etat: e.etat === 'placee' ? 'recue' : e.etat, genre: e.genre, url, cmid: numero(e) } };
+      const a: Ligne = { absent: { nom: e.nom, etat: e.etat === 'placee' ? 'recue' : e.etat, genre: e.genre, url, cmid: numero(e) }, cle: cleElement(e) };
       (aLaMain ? absents : lignes).push(a);
     }
-    b.lignes = aLaMain ? [...b.notes.map(n => ({ note: n })), ...absents] : [...lignes, ...b.notes.filter(n => !posees.has(n.chemin)).map(n => ({ note: n }))];
+    b.lignes = aLaMain ? [...b.notes.map(ligneNote), ...absents] : [...lignes, ...b.notes.filter(n => !posees.has(n.chemin)).map(ligneNote)];
   }
   return branches;
 }
@@ -315,6 +325,18 @@ export function proposerCorrespondances(branches: Branche[], seuil = 0.6): Corre
     notesPrises.add(c.chemin); docsPris.add(c.cmid); sortie.push(c);
   }
   return sortie.sort((a, b) => a.rang - b.rang).map(({ rang: _r, ...c }) => c);
+}
+
+/** Thèmes du cours tirés du plan de la matière : un thème par chapitre (niveau 1, non supprimé), avec les notes de ses
+ *  sous-parties ; `resoudre` donne le chemin d'une note depuis son nom (null : note absente). */
+export function sectionsDuPlan(p: PlanMatiere, resoudre: (nom: string) => string | null): Section[] {
+  const sortie: Section[] = []; let courante: Section | null = null; let supprime = false;
+  for (const x of p.parties) {
+    if (x.niveau === 1) { supprime = x.etat === 'supprime'; courante = supprime ? null : { titre: x.titre, niveau: 2, chemins: [] }; if (courante) sortie.push(courante); }
+    if (!courante || supprime || x.etat === 'supprime') continue;
+    for (const n of x.notes) { const c = resoudre(n); if (c && !courante.chemins.includes(c)) courante.chemins.push(c); }
+  }
+  return sortie;
 }
 
 // ───────── cours d'une note : un seul nom par cours ─────────

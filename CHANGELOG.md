@@ -36,6 +36,15 @@ Vos documents, `Documents\Obsidian-Arrivée` et le vault ne sont jamais effacés
 
 ---
 
+## v0.7.3 — Banc de cours (mode débogage) · 17.12.2026 (en test)
+
+- Copie complète d'un cours Moodle pour les bancs d'essai : page du cours ouverte avec `#smx-banc` → boutons
+  « Télécharger le cours pour le banc » et « Convertir la copie (mode test) » ; rien n'est ajouté à une page ordinaire.
+- Copie datée dans `Documents\Banc cours\<cours>\` : fichiers par section, `structure.json`, `manifeste.json`
+  (identifiant Moodle, taille, empreinte, statut). Conversion de test avec `config.test.json` (vault de test obligatoire,
+  arrivée à part), 3 conversions à la fois au plus, estimation du coût avant confirmation.
+- Relais : actions `banc_plan`, `banc_element`, `banc_fin`, `banc_convertir` (contrat relais v4).
+
 ## v0.7.0 — Encadré « ✍️ Mes notes » et propriété `status` · 11.12.2026 (en test, pas encore étiquetée)
 
 - **Squelette** : un bloc `> [!mes-notes] ✍️ Mes notes` vide sous chaque diapositive ou page. Les notes écrites dedans, ou sous le titre comme avant, sont reprises.
@@ -45,6 +54,7 @@ Vos documents, `Documents\Obsidian-Arrivée` et le vault ne sont jamais effacés
 - **Contrats** (`contrats/`) : quatre contrats entre l'extension, le relais et Tabula, vérifiés par `python contrats/verifier.py`.
 - **Plan de cours** : structure Moodle du cours de la page en haut (pastilles ✓ ● ○ ·, clic = ouvrir sur Moodle), autres cours repliés ; pastille rouge « new » sur ce qui est apparu depuis la planification précédente ; titre de section complété par le thème annoncé (« Topic 3 — La fusion ») ; index caché des documents dans la note « Moodle — <cours> ».
 - **Tags** : Cours, Exercice, Syllabus, Annexe, Quiz, Squelette (`programme/tags.py`) ; changement du tag depuis la structure (action `changer_nature`), écrit dans l'en-tête de la note.
+- **Plan de la matière (version 1)** : le plan se construit dans Obsidian (SmartExplorerOBS 0.29.0) ; SmartExplorerMoodle ne lance plus la réconciliation du plan après chaque envoi, l'écran des propositions est retiré (action `plan_decider` supprimée), « Mettre à jour » ne réécrit plus la note du plan ; bouton « Ouvrir le plan dans Obsidian ».
 - **Champs préremplis pour toutes les notes prêtes**, même reçues avant : cours, séance (« Séance 10 », « Topic 8 », titre de la section Moodle), date de la section Moodle (sinon jour de réception) et tag lu dans le nom (« théorie » → Cours, « Solution » → Exercice, « Plan du cours » → Syllabus), qui passe avant le tag deviné par le résumé. La ressource Moodle est retrouvée par son nom quand l'extension ne l'a pas vue.
 - **Note déjà dans Obsidian** : pastille orange « Déjà dans Obsidian » à la place de « Prête à envoyer », la note existante en petit, « Écarter (déjà envoyée) » en bouton principal et « Envoyer quand même » à côté.
 - **Contrôle des doublons** (`programme/doublons.py`) : un document déjà envoyé est reconnu par son fichier, son adresse Moodle ou sa ressource Moodle (l'identifiant de conversion change à chaque envoi, il ne suffit pas). La conversion est refusée avec un bouton « Convertir quand même » ; une note prête déjà dans Obsidian est marquée et s'écarte d'un clic ; placer un doublon demande confirmation.

@@ -716,17 +716,11 @@ function ligneNotionAReunir(p) {
 function blocPlanCours(p, aCarte) {
   const d = document.createElement("div");
   d.className = "carte bloc-plan-cours";
-  d.appendChild(titreH3("Plan du cours (parties et thèmes) — " + p.cours_vault));
+  d.appendChild(titreH3("Plan de la matière — " + p.cours_vault));
   const msg = document.createElement("div");
   msg.className = "petit";
   msg.textContent = p.message || "";
   d.appendChild(msg);
-  if (p.reconciliations_en_cours > 0) {
-    const r = document.createElement("div");
-    r.className = "petit";
-    r.textContent = "Réconciliation en cours…";
-    d.appendChild(r);
-  }
   if (p.ancienne_note) {
     const a = document.createElement("div");
     a.className = "petit";
@@ -738,49 +732,14 @@ function blocPlanCours(p, aCarte) {
   const garde = messagesDecision[p.slug];
   if (garde && Date.now() - garde.le < DUREE_MESSAGE_PLAN) poserStatut(st, garde.texte, garde.type);
   const dire = (texte, type) => { messagesDecision[p.slug] = { texte, type, le: Date.now() }; poserStatut(st, texte, type); };
-  for (const pr of p.propositions || []) {
-    const c = document.createElement("div");
-    c.className = "proposition-plan";
-    const t = document.createElement("div");
-    const fort = document.createElement("strong");
-    fort.textContent = pr.texte;
-    t.appendChild(fort);
-    c.appendChild(t);
-    if (pr.justification) {
-      const j = document.createElement("div");
-      j.textContent = pr.justification;
-      c.appendChild(j);
-    }
-    if (pr.extrait) {
-      const e = document.createElement("div");
-      e.className = "petit";
-      e.textContent = "« " + pr.extrait + " »";
-      c.appendChild(e);
-    }
-    const boutons = document.createElement("div");
-    boutons.className = "boutons";
-    const btns = [];
-    (pr.choix || []).forEach((ch, i) => {
-      const b = document.createElement("button");
-      b.textContent = ch.libelle;
-      if (i === 0) b.className = "principal";
-      b.onclick = async () => {
-        btns.forEach((x) => { x.disabled = true; });
-        dire("Enregistrement…");
-        const rep = await relais({ action: "plan_decider", slug: p.slug, pid: pr.pid, choix: ch.valeur });
-        if (rep.ok) { dire(rep.texte || "Décision enregistrée.", "ok"); chargerPlan(); }
-        else {
-          dire(rep.refus || rep.erreur, "err");
-          if (String(rep.refus || "").includes("inconnue ou déjà traitée")) chargerPlan();
-          else btns.forEach((x) => { x.disabled = false; });
-        }
-      };
-      btns.push(b);
-      boutons.appendChild(b);
-    });
-    c.appendChild(boutons);
-    d.appendChild(c);
-  }
+  // Le plan de la matière se construit dans Obsidian (16.12.2026) : un bouton pour l'y ouvrir.
+  const ouvrir = document.createElement("button");
+  ouvrir.textContent = "Ouvrir le plan dans Obsidian";
+  ouvrir.onclick = async () => { const rep = await relais({ action: "ouvrir", quoi: "plan", slug: p.slug }); if (!rep.ok) dire(rep.refus || rep.erreur, "err"); };
+  const bo = document.createElement("div");
+  bo.className = "boutons";
+  bo.appendChild(ouvrir);
+  d.appendChild(bo);
   if (!aCarte && p.a_mettre_a_jour) {
     const mj = document.createElement("button");
     mj.className = "principal";

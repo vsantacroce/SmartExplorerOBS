@@ -66,12 +66,12 @@ Le moteur ne connaît aucune option : `main.ts` (ou le banc) lui injecte la list
   "couches": {
     "charte":  { "fichiers": ["src/charte.ts"],          "autorise": ["generated"] },
     "core":    { "fichiers": ["src/core/*"],             "autorise": ["charte", "core"] },
-    "ia":      { "fichiers": ["src/ia/*"],               "autorise": ["charte", "ia", "noyau"] },
+    "ia":      { "fichiers": ["src/ia/*"],               "autorise": ["charte", "core", "ia", "noyau"] },
     "noyau":   { "fichiers": ["src/noyau/*"],            "autorise": ["charte", "core", "ia", "noyau", "ui"] },
     "ui":      { "fichiers": ["src/ui/*"],               "autorise": ["core", "noyau", "ui"] },
     "moteur":  { "fichiers": ["src/moteur.ts"],          "autorise": ["charte", "core", "ia", "noyau", "ui"] },
     "options": { "fichiers": ["src/options/*"],          "autorise": ["charte", "core", "ia", "noyau", "ui"] },
-    "app":     { "fichiers": ["src/main.ts", "src/reglages.ts", "src/index-concepts.ts", "src/telecommande.ts", "src/auto.ts", "src/vue-discussion.ts", "src/vue-arbre.ts"], "autorise": ["charte", "core", "ia", "noyau", "ui", "moteur", "options", "app"] }
+    "app":     { "fichiers": ["src/main.ts", "src/reglages.ts", "src/index-concepts.ts", "src/telecommande.ts", "src/auto.ts", "src/vue-discussion.ts", "src/vue-arbre.ts", "src/plan-matiere.ts", "src/vue-plan-matiere.ts", "src/vue-coffre.ts", "src/banc.ts", "src/vue-banc.ts"], "autorise": ["charte", "core", "ia", "noyau", "ui", "moteur", "options", "app"] }
   },
   "interdits_durs": [
     "une option n'importe jamais une autre option (seul src/options/registre.ts importe les options)",
