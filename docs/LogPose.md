@@ -4,10 +4,32 @@ Journal de bord du projet : une entrée par étape validée. Les entrées les pl
 
 | ID | Date | Étape |
 |---|---|---|
+| LP-0006 | 18.12.2026 | Document Concepts par cours : essai sur la première semaine du Séminaire, concepts à activer |
+| LP-0005 | 18.12.2026 | Envoi sur GitHub des commits Ingot et LogPose |
 | LP-0004 | 18.12.2026 | Format de la table des matières d'un cours, fixé par essais dans le vault de test |
 | LP-0003 | 18.12.2026 | Carte des quatre cours Moodle, catégories des documents et jeu de référence gardé |
 | LP-0002 | 18.12.2026 | v0.7.4 : plugin tiers Ingot 0.2.0 livré avec le paquet |
 | LP-0001 | 17.12.2026 | v0.7.3 : banc d'essai des modèles, coffre des fournisseurs, environnement de test d'un cours |
+
+## LP-0006 — Document Concepts par cours : essai sur la première semaine du Séminaire, concepts à activer · 18.12.2026
+
+- **Type** : décision (essai dans le vault de test, rien dans le plugin).
+- **Ce qu'on a fait** : Un document Concepts a été écrit pour le Séminaire de restructuration à partir du seul support « Évaluation – Théorie – Partie 1 » (35 pages) : fiches `SEM - Concepts - essai 01` à `essai 04` dans le vault de test. Il range 30 concepts sous les sections 1.1.1 à 1.1.9 de la table, avec la définition recopiée du support, un lien vers la page du PDF et, quand un corrigé Excel le montre, les cas qui l'utilisent ; 6 termes cités sans explication sont dans une zone « À classer ». Chaque nom de concept est un lien vers une note du dossier `Concepts SEM (essai)`. Dans la table (fiches `SEM - Table - essai 20` à `23`), le bloc « Concepts » du thème 1 affiche « 30 concepts », lien vers ce document, suivi des huit principaux. L'extrait d'apparence `table-matieres.css` colore ces liens et estompe ceux dont la note n'existe pas.
+- **Pourquoi** : Le bloc « Concepts » de la table était écrit à la main à partir des titres de diapositives, donc pauvre (5 à 6 mots par thème). L'utilisateur voulait qu'il renvoie à un document de concepts par cours.
+- **Dans quel but** : Retrouver, à partir d'une notion, sa définition, la page du support et les exercices qui la travaillent ; et choisir soi-même quels concepts deviennent des notes, en les activant d'un clic.
+- **Preuves** : 30 concepts rangés et 6 « À classer ». Capture de l'utilisateur : un concept non activé apparaît estompé et souligné en pointillé, deux concepts activés en couleur pleine.
+- **Non vérifié / reste à faire** : L'extraction a été faite par Claude en lisant le support, pas par l'outil du plugin ni par le Conceptual Vault (qui ne contient que 11 notions dans le vault de test). La note créée par un clic est vide : le remplissage automatique (définition, source, cas) est à construire dans le plugin. Trois notions n'ont pas de définition dans le support (valeur économique, réserves latentes, impôts latents) : une note explicative de l'outil les remplace, à valider. Aucun seuil sur le nombre de concepts (30 pour une séance). L'emplacement définitif des notes de concept (Conceptual Vault ou dossier par cours) n'est pas décidé. Thèmes 2 à 8 non traités. Le bouton « SmartExplorer Analyse » pour les notes écrites à la main n'est pas commencé.
+- **Décisions de l'utilisateur** : Le bloc « Concepts » de la table renvoie à un document Concepts par cours. Ce document est bâti sur l'extraction existante (Conceptual Vault) et le modèle de la table le range par thème. Les concepts sont des liens de notes qu'on active d'un clic. Couleurs retenues : noms de concept en bleu, texte en italique (notes, « source ») en vert. La forme du document est validée (« c'est super bien »).
+
+## LP-0005 — Envoi sur GitHub des commits Ingot et LogPose · 18.12.2026
+
+- **Type** : envoi.
+- **Ce qu'on a fait** : Les deux commits locaux `518b6fe` (v0.7.4, plugin Ingot livré avec le paquet, LP-0002) et `d0463c8` (LogPose et consigne de la table des matières, LP-0004) ont été envoyés sur la branche `go-0.7.0` du dépôt GitHub.
+- **Pourquoi** : L'utilisateur a donné son accord après le feu vert.
+- **Dans quel but** : Que le dépôt distant porte le paquet avec Ingot, le journal de bord et les règles de la table des matières, pour les reprendre depuis une autre session.
+- **Preuves** : `1d0e119..d0463c8  go-0.7.0 -> go-0.7.0` ; la branche distante pointe sur `d0463c8`. 12 fichiers, 8 588 lignes ajoutées, dont le fichier d'Ingot. Recherche des mots interdits sur les lignes ajoutées : rien trouvé. Auteur des deux commits : `Go`.
+- **Non vérifié / reste à faire** : La branche `main` n'est pas mise à jour. Cette entrée LP-0005 est écrite après l'envoi : elle partira avec le prochain commit.
+- **Décisions de l'utilisateur** : « oui » à l'envoi, puis poursuite du travail.
 
 ## LP-0004 — Format de la table des matières d'un cours, fixé par essais dans le vault de test · 18.12.2026
 
@@ -18,6 +40,7 @@ Journal de bord du projet : une entrée par étape validée. Les entrées les pl
 - **Preuves** : Fiches d'essai 06 à 19 présentes dans le vault de test ; l'utilisateur a validé à l'écran la hiérarchie par la graisse et les retraits (capture du thème 4), puis « Cours · Prise de notes ». Le script a trouvé une page de diapositive pour toutes les sections de cours (aucune section sans page). 47 documents liés. Série complète verte avant le commit (`outils/garde.py --tout` : 20 contrôles ok, 0 rupture, 6 écarts connus ; `tests/essai_tiers.py` : 0 échec).
 - **Non vérifié / reste à faire** : Aucun lien n'a été cliqué par Claude. Les numéros de page viennent d'une recherche du titre de diapositive. Le rattachement des prises de notes aux exercices est fait d'après les noms de fichiers ; deux sont incertains (Quantelis, Avartis) et trois notes sont vides (Veltoris ×2, Derval). Les concepts de la table sont écrits à la main à partir des titres, donc pauvres. La règle « un bloc Cours par document » sépare aussi Partie 1 et Partie 2 d'un même support : à confirmer. La consigne n'est pas branchée au plugin ; aucun banc de modèles n'a été lancé dessus. Le plugin Mindmap NextGen n'a pas été installé (chargement de scripts depuis Internet, fichier distribué en version de développement).
 - **Décisions de l'utilisateur** : Le thème est l'unité de la table. Blocs dans l'ordre Cours, Références, Exercices et cas, Concepts. Numéros discrets devant les thèmes et les éléments, pas devant les blocs ; blocs au même retrait que leurs éléments. Un espace après le dernier bloc Cours et avant Concepts ; Références et Exercices collés. Le titre du thème ouvre le PDF du support ; chaque ligne ouvre son PDF. Sous un exercice : « Prise de notes · énoncé · corrigé · corrigé Excel », sans rappeler les cours du même thème. « Prise de notes » est le seul libellé pour un document annoté, placé à côté de « Cours ». Un bloc Cours par document. Les encadrés de couleur sont réservés aux parties des notes (Formules, Concepts, Résumé), pas à la table. Une fiche par essai. Les règles sont notées à chaque retouche. Pour les concepts : la table renverra à un index par cours bâti sur le Conceptual Vault existant, et un bouton « SmartExplorer Analyse » est envisagé pour les notes écrites à la main (non commencé).
+- **Correction du 18.12.2026** : la règle « un bloc Cours par document » n'est pas « à confirmer ». L'utilisateur l'a validée en demandant que chaque bloc Cours porte son propre lien « Prise de notes » (Partie 1, Partie 2 et PwC séparés).
 
 ## LP-0003 — Carte des quatre cours Moodle, catégories des documents et jeu de référence gardé · 18.12.2026
 
