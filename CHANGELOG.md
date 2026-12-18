@@ -36,6 +36,15 @@ Vos documents, `Documents\Obsidian-Arrivée` et le vault ne sont jamais effacés
 
 ---
 
+## v0.7.4 — Plugin Ingot livré avec le paquet · 18.12.2026 (en test)
+
+- **Classeurs Excel dans Obsidian** : le plugin tiers Ingot 0.2.0 (MIT, `tiers/ingot/`) est livré avec le paquet. Il ouvre
+  les `.xlsx` dans Obsidian, calcule les formules et trace d'où vient chaque chiffre. Les Excel des cours restent tels
+  quels dans le vault, sans conversion.
+- **Installateur** : étape « 8 bis » qui propose de copier Ingot dans `.obsidian\plugins\ingot` du vault et de l'activer.
+- **Provenance et revue** : `tiers/ingot/PROVENANCE.md` (version, licence, revue du code, mise à jour) ; empreintes des
+  fichiers contrôlées par `tests/essai_tiers.py`.
+
 ## v0.7.3 — Banc de cours (mode débogage) · 17.12.2026 (en test)
 
 - Copie complète d'un cours Moodle pour les bancs d'essai : page du cours ouverte avec `#smx-banc` → boutons

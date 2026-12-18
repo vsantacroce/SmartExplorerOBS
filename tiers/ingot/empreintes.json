@@ -1,0 +1,11 @@
+{
+  "plugin": "ingot",
+  "version": "0.2.0",
+  "source": "https://github.com/bkaczko/ingot/releases/tag/0.2.0",
+  "commit": "29753c733131f97ef787995a04c2fc694955c8e3",
+  "sha256": {
+    "main.js": "b89c2a0405de7a6c701dbce1347a5dc00278ba4de11f7cf07306495a0103145e",
+    "manifest.json": "e1203787285a0ba276b4d634be0ea914a870ae999a63fed0c1778ff482e37f03",
+    "styles.css": "97130de41f81814baeca982c808377edc77820d08daad2b7b818cf45ecd866f7"
+  }
+}

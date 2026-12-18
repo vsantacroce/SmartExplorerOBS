@@ -156,6 +156,22 @@ if (-not $vault) { $vault = Read-Host "  ?   Chemin complet du vault Obsidian" }
 if (-not (Test-Path $vault)) { throw "Vault introuvable : $vault" }
 Ok "Vault : $vault"
 
+# ── 8 bis. Plugin tiers Ingot (lecture des classeurs Excel dans Obsidian) ──
+$ingotSource = Join-Path $Source 'tiers\ingot'
+if ((Test-Path (Join-Path $ingotSource 'main.js')) -and (Demander "Installer le plugin Ingot (ouvre les Excel dans Obsidian) dans ce vault ?")) {
+    $ingotCible = Join-Path $vault '.obsidian\plugins\ingot'
+    New-Item -ItemType Directory -Force -Path $ingotCible | Out-Null
+    foreach ($f in @('main.js', 'manifest.json', 'styles.css')) { Copy-Item -Force (Join-Path $ingotSource $f) $ingotCible }
+    $actifsPath = Join-Path $vault '.obsidian\community-plugins.json'
+    $actifs = @()
+    if (Test-Path $actifsPath) { $actifs = @(Get-Content $actifsPath -Raw -Encoding UTF8 | ConvertFrom-Json) }
+    if ($actifs -notcontains 'ingot') {
+        $actifs += 'ingot'
+        Ecrire $actifsPath (ConvertTo-Json -InputObject @($actifs))
+    }
+    Ok "Ingot installé (redémarrer Obsidian pour le charger)"
+}
+
 # ── 9. Configuration ──────────────────────────────────────────────
 Titre "Configuration"
 $docs = [Environment]::GetFolderPath('MyDocuments')
